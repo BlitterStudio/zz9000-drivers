@@ -226,9 +226,9 @@ status. Firmware that reports its patch level shows three numbers, such as
    and image SHA-256. It uploads modules first and `BOOT.bin` last, then
    removes the temporary drawer. Escape or the close gadget cancels the
    download.
-4. Firmware without `ZZ_FW_CAP_FWUP_MODULE_DIR` receives only `BOOT.bin`.
-   Reboot, then run the install again to add the optional modules.
-5. Power-cycle the Amiga to start the new firmware.
+4. Follow [Restarting after a firmware update](#restarting-after-a-firmware-update).
+5. If the previous firmware lacked `ZZ_FW_CAP_FWUP_MODULE_DIR`, run the
+   install again after restarting to add the optional modules.
 
 **Latest** shows the release tag and one of these results:
 
@@ -262,7 +262,7 @@ the previous firmware deletes it.
    wait for the complete transfer. Modules are installed first, then ZZTop
    promotes the image to `BOOT.bin` and saves the previous image as
    `BOOT.bak`. `ZZ9000.CFG` is never installed.
-3. Power-cycle the Amiga to start the new firmware.
+3. Follow [Restarting after a firmware update](#restarting-after-a-firmware-update).
 
 ### Restoring the previous firmware
 
@@ -271,6 +271,19 @@ the current `BOOT.bin` and leaves no backup. It works only while the card can
 boot and communicate with ZZTop; restore an unbootable card's microSD card on
 another computer. Transfers and restore are disabled until the updater probe
 succeeds, and during a transfer.
+
+### Restarting after a firmware update
+
+After ZZTop installs `BOOT.bin` or restores `BOOT.bak`, the card still runs
+the previous image. If that running firmware supports software restart and
+the Amiga has no ZZ9000 Fast RAM configured, ZZTop offers **Restart now**.
+Save your work, close other applications and wait for disk activity to stop
+before choosing it. ZZTop closes its window and restarts the card, then
+cold-reboots the Amiga. The display may go blank while the card restarts.
+
+Choose **Later** to keep working and power-cycle the Amiga when ready. If
+ZZTop does not offer a restart, including when the running firmware is too
+old or the card supplies Fast RAM, power-cycle the Amiga to load the new image.
 
 ## Modules
 

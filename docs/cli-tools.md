@@ -35,8 +35,8 @@ ZZFwUpdate RAM:zz9000-firmware-v2.9.0-zorro3/BOOT.bin
 ```
 
 `ZZ9000.CFG` from a release is never transferred. Firmware that does not
-advertise `ZZ_FW_CAP_FWUP_MODULE_DIR` receives `BOOT.bin` only. Reboot, then
-run the same command again to install the optional modules.
+advertise `ZZ_FW_CAP_FWUP_MODULE_DIR` receives `BOOT.bin` only. Power-cycle
+the Amiga, then run the same command again to install the optional modules.
 
 The existing single-file form derives the card filename from the final
 component of the source path. Give a second argument to choose a different
@@ -81,8 +81,10 @@ to clear at the next boot. A restore therefore needs a running firmware with FWU
 support and a saved backup. It can recover a booting firmware that misbehaves;
 if the card no longer boots, restore the card on another computer.
 
-ZZTop's Firmware page uses the same FWUP protocol for file install and
-restore.
+`ZZFwUpdate` does not restart the card. After installing or restoring
+`BOOT.bin`, power-cycle the Amiga to load it. The
+[ZZTop Firmware page](../ZZTop/README.md#firmware) uses the same FWUP protocol
+and can offer a software restart on supported systems.
 
 ## ZZ9000Net.device: networking
 

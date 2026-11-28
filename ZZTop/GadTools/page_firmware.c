@@ -18,6 +18,7 @@
 #include "fwup_amiga.h"
 #include "fwup_client.h"
 #include "gt.h"
+#include "reboot.h"
 
 #define P GT_PAGE_FIRMWARE
 
@@ -35,6 +36,13 @@ enum {
 	G_STATUS,
 	G_RESTORE,
 	G_RESTORE_NOTE
+};
+
+enum boot_change {
+	BOOT_UNCHANGED,
+	BOOT_INSTALLED,
+	BOOT_MODULES_SKIPPED,
+	BOOT_RESTORED
 };
 
 static struct Gadget *g_installed;
@@ -199,9 +207,38 @@ static void download_progress(void *ctx, ULONG done, LONG total)
 	show_progress("Downloaded ", done, total);
 }
 
+/* Report a completed BOOT.bin change and only then offer to restart. */
+static void finish_boot_change(enum boot_change change, const char *tag)
+{
+	const char *summary;
+
+	if (change == BOOT_UNCHANGED)
+		return;
+	fwonline_record_install(tag);
+	if (change != BOOT_RESTORED)
+		set_progress("Installed");
+
+	if (change == BOOT_RESTORED) {
+		summary = "Previous firmware restored.";
+		set_status("Restored. Power-cycle the Amiga to start it.");
+	} else if (change == BOOT_MODULES_SKIPPED) {
+		summary = "BOOT.bin installed. Repeat the install after restart for modules.";
+		set_status("Power-cycle the Amiga, then repeat the install for modules.");
+	} else {
+		summary = "Firmware installed.";
+		set_status("Installed. Power-cycle the Amiga to start it.");
+	}
+	gt_status("%s Power-cycle the Amiga.", summary);
+	if (zztop_reboot_supported((ULONG)board.regs) &&
+		gt_ask("Restart now|Later", "%s\n\nRestart the ZZ9000 and the Amiga now?\n"
+			"Save your work, close other apps and wait\n"
+			"for disk activity to stop first.", summary) == 1)
+		gt_request_reboot();
+}
+
 /* Transfer a previously inspected release bundle. Modules go first; a module
  * failure leaves BOOT.bin untouched. */
-static BOOL install_bundle(const struct fwup_bundle *bundle, const char *tag)
+static enum boot_change install_bundle(const struct fwup_bundle *bundle)
 {
 	char failed_name[FWUP_MODULE_FILENAME_MAX + 1];
 	int modules_skipped = FALSE;
@@ -219,18 +256,8 @@ static BOOL install_bundle(const struct fwup_bundle *bundle, const char *tag)
 	gt_busy(FALSE);
 	transfer_active = FALSE;
 	update_gate();
-	if (st == FWUP_OK) {
-		fwonline_record_install(tag);
-		set_progress("Installed");
-		if (modules_skipped) {
-			set_status("BOOT.bin installed. Reboot, then run install again for modules.");
-			gt_status("Firmware installed; reboot, then run install again for modules.");
-		} else {
-			set_status("Installed. Power-cycle the Amiga to start it.");
-			gt_status("Firmware installed; power-cycle the Amiga.");
-		}
-		return TRUE;
-	}
+	if (st == FWUP_OK)
+		return modules_skipped ? BOOT_MODULES_SKIPPED : BOOT_INSTALLED;
 	if (failed_name[0]) {
 		snprintf(message, sizeof(message), "Module %s failed: %s (0x%04x). "
 			"BOOT.bin was not installed.", failed_name, fwup_strerror(st),
@@ -242,7 +269,7 @@ static BOOL install_bundle(const struct fwup_bundle *bundle, const char *tag)
 	set_status("Install failed.");
 	gt_ask("OK", "%s", message);
 	gt_status("%s", message);
-	return FALSE;
+	return BOOT_UNCHANGED;
 }
 
 static void describe_bundle_discovery_failure(const char *prefix,
@@ -295,11 +322,11 @@ static void install(void)
 	caps = fwup_board_capabilities((ULONG)board.regs);
 	if (bundle.module_count && (caps & ZZ_FW_CAP_FWUP_MODULE_DIR) == 0)
 		message_append(&used, "\nThis firmware will install BOOT.bin only. "
-			"Reboot, then run the install again for modules.\n");
-	if (gt_ask("Install|Cancel", "%s\nCurrent image kept as BOOT.bak.\n"
-		"Power-cycle Amiga afterwards.", message) != 1)
+			"Restart, then run the install again for modules.\n");
+	if (gt_ask("Install|Cancel", "%s\nCurrent image kept as BOOT.bak.",
+		message) != 1)
 		return;
-	(void)install_bundle(&bundle, NULL);
+	finish_boot_change(install_bundle(&bundle), NULL);
 }
 
 static int wait_keep_running(void *ctx)
@@ -392,6 +419,7 @@ static void update_online(void)
 	struct fwup_bundle bundle;
 	BOOL cancel = FALSE, cancelled;
 	BOOL ok;
+	enum boot_change change = BOOT_UNCHANGED;
 	UWORD st;
 	static char image[256];
 	const char *question;
@@ -413,8 +441,7 @@ static void update_online(void)
 	}
 	snprintf(message, sizeof(message), question, release.tag, release.tag);
 	if (gt_ask("Install|Cancel", "%s\n\nBoard: %s\nCurrent image kept as "
-		"BOOT.bak.\nPower-cycle Amiga afterwards.", message,
-		fwrel_variant_label(variant)) != 1)
+		"BOOT.bak.", message, fwrel_variant_label(variant)) != 1)
 		return;
 
 	image[0] = '\0';
@@ -463,10 +490,11 @@ static void update_online(void)
 		gt_ask("OK", "%s", message);
 		gt_status("%s", message);
 	} else {
-		(void)install_bundle(&bundle, release.tag);
+		change = install_bundle(&bundle);
 	}
 	fwonline_remove_bundle(image);
 	image[0] = '\0';
+	finish_boot_change(change, release.tag);
 }
 
 /* Restore the card's backup firmware after user confirmation. */
@@ -476,8 +504,7 @@ static void restore(void)
 
 	if (!fwup_supported || transfer_active)
 		return;
-	if (gt_ask("Restore|Cancel",
-		"Restore BOOT.bak as active BOOT.bin?\n\nPower-cycle Amiga afterwards.") != 1)
+	if (gt_ask("Restore|Cancel", "Restore BOOT.bak as active BOOT.bin?") != 1)
 		return;
 
 	transfer_active = TRUE;
@@ -489,9 +516,7 @@ static void restore(void)
 	transfer_active = FALSE;
 	update_gate();
 	if (st == FWUP_OK) {
-		fwonline_record_install(NULL);
-		set_status("Restored. Power-cycle the Amiga to start it.");
-		gt_status("Previous firmware restored; power-cycle the Amiga.");
+		finish_boot_change(BOOT_RESTORED, NULL);
 	} else {
 		snprintf(message, sizeof(message), "Firmware restore failed: %s (0x%04x)",
 			fwup_strerror(st), (unsigned)st);

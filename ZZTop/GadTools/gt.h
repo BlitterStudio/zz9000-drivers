@@ -80,7 +80,8 @@ extern struct gt_layout gt_layout;
 
 BOOL gt_create(void);
 const char *gt_create_error(void);
-void gt_run(void);
+BOOL gt_run(void);    /* TRUE when quitting to restart the card and Amiga */
+void gt_request_reboot(void);
 void gt_destroy(void);
 void gt_flush(void);
 void gt_pending_changed(void);
