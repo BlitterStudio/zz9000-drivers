@@ -59,6 +59,8 @@ ZZTOP_SETTINGS_CPPFLAGS := $(CFG_CPPFLAGS) -I../../ZZTop/Core \
 	-DZZTOP_SETTINGS_TEST
 
 ZZTOP_AUDIO_MODEL_TARGET := $(BUILD_DIR)/zztop_audio_model_test
+ZZTOP_REBOOT_TARGET := $(BUILD_DIR)/zztop_reboot_test
+ZZTOP_REBOOT_DIR := ../../ZZTop/Core
 
 # Online firmware update helpers. Production inflates with the vendored
 # miniz tinfl; the test builds its fixture archives with host zlib.
@@ -70,7 +72,7 @@ FW_RELEASE_DEPS := $(COMMON_DIR)/fw_release.h $(COMMON_DIR)/miniz/miniz.h \
 
 .PHONY: test clean
 
-test: $(TARGET) $(CFG_TARGET) $(VCAP_TARGET) $(VCAP_CLIENT_TARGET) $(EDIT_TARGET) $(GAMMA_TARGET) $(GEOMETRY_TARGET) $(CAPTURE_TARGET) $(CAPTURE_LIFECYCLE_TARGET) $(SAMPLING_CALIBRATION_TARGET) $(VCAP_SAMPLING_SCREEN_TARGET) $(ZZTOP_SETTINGS_TARGET) $(ZZTOP_AUDIO_MODEL_TARGET) $(FW_RELEASE_TARGET)
+test: $(TARGET) $(CFG_TARGET) $(VCAP_TARGET) $(VCAP_CLIENT_TARGET) $(EDIT_TARGET) $(GAMMA_TARGET) $(GEOMETRY_TARGET) $(CAPTURE_TARGET) $(CAPTURE_LIFECYCLE_TARGET) $(SAMPLING_CALIBRATION_TARGET) $(VCAP_SAMPLING_SCREEN_TARGET) $(ZZTOP_SETTINGS_TARGET) $(ZZTOP_AUDIO_MODEL_TARGET) $(ZZTOP_REBOOT_TARGET) $(FW_RELEASE_TARGET)
 	$(TARGET)
 	$(CFG_TARGET)
 	$(VCAP_TARGET)
@@ -84,6 +86,7 @@ test: $(TARGET) $(CFG_TARGET) $(VCAP_TARGET) $(VCAP_CLIENT_TARGET) $(EDIT_TARGET
 	$(VCAP_SAMPLING_SCREEN_TARGET)
 	$(ZZTOP_SETTINGS_TARGET)
 	$(ZZTOP_AUDIO_MODEL_TARGET)
+	$(ZZTOP_REBOOT_TARGET)
 	$(FW_RELEASE_TARGET)
 
 $(TARGET): $(SOURCES) $(DEPS)
@@ -111,6 +114,13 @@ $(ZZTOP_AUDIO_MODEL_TARGET): zztop_audio_model_test.c \
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Istubs -I../../ZZTop/Core $(CFLAGS) -std=c99 -Werror -o $@ \
 		zztop_audio_model_test.c
+
+$(ZZTOP_REBOOT_TARGET): zztop_reboot_test.c $(ZZTOP_REBOOT_DIR)/reboot.c \
+	$(ZZTOP_REBOOT_DIR)/reboot.h stubs/zztop_reboot_test_platform.h \
+	stubs/zz9000_hw.h ../../include/zz9000_hw.h ../../include/zzcfg_query.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -Istubs -I../../include -I$(ZZTOP_REBOOT_DIR) $(CFLAGS) -std=c99 \
+		-Werror -DZZTOP_REBOOT_TEST -DZZCFG_TEST_IO -o $@ $(filter %.c,$^)
 
 $(VCAP_TARGET): $(VCAP_SOURCES) $(VCAP_DEPS)
 	@mkdir -p $(BUILD_DIR)

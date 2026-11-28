@@ -58,6 +58,7 @@ static ULONG tick_count;
 static UWORD current_page;
 static BOOL advanced_mode;
 static BOOL quit_requested;
+static BOOL reboot_requested;
 static UWORD busy_depth;
 static struct Requester busy_requester;
 /* A 63-character base title plus the longest pending suffix,
@@ -1262,8 +1263,15 @@ static void handle_message(struct IntuiMessage *message)
 	}
 }
 
+/* Take the normal save/discard path before leaving the frontend to reboot. */
+void gt_request_reboot(void)
+{
+	if (app_quit_allowed())
+		reboot_requested = quit_requested = TRUE;
+}
+
 /* Service 10 Hz ticks and drain GadTools events until quit. */
-void gt_run(void)
+BOOL gt_run(void)
 {
 	ULONG timer_signal;
 	ULONG window_signal;
@@ -1288,9 +1296,10 @@ void gt_run(void)
 				gt_pages[current_page]->tick();
 			timer_arm();
 		}
-		while ((message = GT_GetIMsg(window->UserPort)) != NULL)
+		while (!quit_requested && (message = GT_GetIMsg(window->UserPort)) != NULL)
 			handle_message(message);
 	}
+	return reboot_requested;
 }
 
 /* Release page and frame gadgets plus all supporting resources. */

@@ -19,6 +19,7 @@
 #define ZZ9000_MNT_MANUFACTURER  0x6d6e
 #define ZZ9000_PRODUCT_Z2        3
 #define ZZ9000_PRODUCT_Z3        4
+#define ZZ9000_PRODUCT_Z3_FASTRAM 5  /* separate AutoConfig memory device */
 
 #define ZZ_REG_HW_VERSION        0x00
 #define ZZ_REG_MODE              0x02
@@ -131,6 +132,11 @@
  * is rejected. Reads at these offsets return unrelated data. */
 #define ZZ_REG_VCAP_GEOMETRY_WIDTH  0xA8
 #define ZZ_REG_VCAP_GEOMETRY_COMMIT 0xAA
+
+/* Write-only guarded card reset, advertised through config key 37. */
+#define ZZ_REG_HOST_REBOOT       0xAC
+#define ZZ_HOST_REBOOT_ARM_WORD  0xC0DE
+#define ZZ_HOST_REBOOT_GO_WORD   0xB007
 
 /* Output gamma (firmware issue #130): write-only, gamma in hundredths
  * 20..500; 0 or 100 switch the filter off, out-of-range writes are

@@ -15,6 +15,7 @@
 #include "amiga_stack.h"
 #include "audio.h"
 #include "board.h"
+#include "reboot.h"
 #include "settings.h"
 #include "video.h"
 #include "zztop.h"
@@ -69,6 +70,8 @@ static void zz9k_library_open(void)
 /* Initialise the shared core then run the small-screen GadTools frontend. */
 static int zztop_main(void)
 {
+	BOOL reboot = FALSE;
+
 	IntuitionBase = (struct IntuitionBase *)OpenLibrary(
 		(CONST_STRPTR)"intuition.library", 37);
 	if (!IntuitionBase)
@@ -93,7 +96,7 @@ static int zztop_main(void)
 	audio_init();
 	app_init();
 	if (gt_create())
-		gt_run();
+		reboot = gt_run();
 	else {
 		snprintf(startup_message, sizeof(startup_message), "ZZTop could not open its window.\n\n%s",
 			gt_create_error());
@@ -112,6 +115,11 @@ out:
 		CloseLibrary(GadToolsBase);
 	if (GfxBase)
 		CloseLibrary((struct Library *)GfxBase);
+	if (reboot) {
+		zztop_reboot((ULONG)board.regs);
+		fail("Software restart unavailable.\n\nPower-cycle the Amiga to load "
+			"the installed firmware.");
+	}
 	CloseLibrary((struct Library *)IntuitionBase);
 	return 0;
 }

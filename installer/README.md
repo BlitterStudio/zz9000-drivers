@@ -81,8 +81,10 @@ The installer does not write firmware to the card. Use `ZZTop` or
 `ZZFwUpdate` after installation with an unpacked matching firmware release.
 They install the release's `ZZ9K/*.ZZM` modules before `BOOT.bin` and leave
 the card's `ZZ9000.CFG` unchanged. On firmware that lacks the `ZZ9K/` updater
-capability, install `BOOT.bin`, reboot, then run the same release install
-again to add the optional modules.
+capability, install `BOOT.bin`, restart the card, then run the same release
+install again to add the optional modules. The [ZZTop firmware
+guide](../ZZTop/README.md#firmware) explains when ZZTop can restart the card
+without a power cycle.
 
 ## Configuration, upgrades, and troubleshooting
 
