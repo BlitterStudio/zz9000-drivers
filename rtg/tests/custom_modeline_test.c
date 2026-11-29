@@ -164,6 +164,14 @@ static void test_every_preset_stays_preset(void)
 		CHECK(plan.preset == timing);
 		CHECK(plan.scale == 0);
 
+		/* settings written for the row's earlier clock keep the row */
+		if (timing->previous_pixel_clock_hz != 0) {
+			p96.pixel_clock = timing->previous_pixel_clock_hz;
+			CHECK(zz_p96_plan_modeline(&p96, CUSTOM_CAPS, &plan) == 1);
+			CHECK(plan.action == ZZ_MODELINE_PRESET);
+			CHECK(plan.preset == timing);
+		}
+
 		/* dimension-only legacy path returns the same row even
 		 * with scrambled timing numbers */
 		p96.hor_total = (uint16_t)(timing->htotal + 7);
