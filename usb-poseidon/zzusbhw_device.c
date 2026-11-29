@@ -34,7 +34,11 @@
 #include <devices/timer.h>
 #include <devices/usbhardware.h>
 
+#include <dos/dos.h>
+#include <dos/dosextens.h>
+
 #include <proto/exec.h>
+#include <proto/dos.h>
 #include <proto/expansion.h>
 #include <proto/utility.h>
 
@@ -3117,6 +3121,37 @@ static void ensure_poll_task(struct ZZUSBBase *ZZBase)
     Permit();
 }
 
+/* ENV:ZZ9K_INT2 overrides the card file, as it does in the network and audio
+ * drivers. The card has one interrupt output, so a server on the other line
+ * would leave USB events unacknowledged. A caller that is no DOS process
+ * cannot read the variable; the card file decides there. */
+static uint8_t usb_env_selects_int2(void)
+{
+    struct Process *proc = (struct Process *)FindTask(NULL);
+    struct DosLibrary *DOSBase;
+    APTR saved_window;
+    BPTR fh;
+    uint8_t selected = 0;
+
+    if (proc->pr_Task.tc_Node.ln_Type != NT_PROCESS)
+        return 0;
+    DOSBase = (struct DosLibrary *)OpenLibrary((CONST_STRPTR)"dos.library", 0L);
+    if (!DOSBase)
+        return 0;
+
+    /* A missing ENV: assign must not raise a requester from a device open. */
+    saved_window = proc->pr_WindowPtr;
+    proc->pr_WindowPtr = (APTR)-1;
+    fh = Open((CONST_STRPTR)"ENV:ZZ9K_INT2", MODE_OLDFILE);
+    proc->pr_WindowPtr = saved_window;
+    if (fh) {
+        Close(fh);
+        selected = 1;
+    }
+    CloseLibrary((struct Library *)DOSBase);
+    return selected;
+}
+
 static struct Library* __attribute__((used)) init_device(uint8_t *seg_list asm("a0"), struct Library *dev asm("d0"))
 {
     struct Library* ExpansionBase;
@@ -3162,7 +3197,9 @@ static struct Library* __attribute__((used)) init_device(uint8_t *seg_list asm("
 
     InitSemaphore(&ZZBase->zz_Lock);
     InitSemaphore(&PrimaryMailboxLock);
-    {
+    if (usb_env_selects_int2()) {
+        USBEventIRQInt2 = 1;
+    } else {
         UWORD present = 0;
         UWORD value = zzcfg_query((ULONG)registers, ZZ_CFG_KEY_INT2,
                                   &present);
