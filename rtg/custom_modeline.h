@@ -80,7 +80,9 @@ static inline const struct zz_rtg_mode_timing *zz_p96_preset_for_dimensions(
  * a mode keeps the fixed preset only when its packaged timing (totals,
  * sync offsets and sizes relative to the logical active area, and the
  * pixel clock) is exactly the preset's. Anything else is a genuinely
- * custom modeline and must not be discarded in favour of the preset. */
+ * custom modeline and must not be discarded in favour of the preset.
+ * The clock a preset had in earlier releases counts as the preset's, so
+ * installed settings files do not turn into custom modelines. */
 /* Polarity flags intentionally do not participate: packaged P96 modes
  * historically disagree with the firmware presets' common polarity. */
 static inline const struct zz_rtg_mode_timing *zz_p96_matching_preset(
@@ -102,7 +104,9 @@ static inline const struct zz_rtg_mode_timing *zz_p96_matching_preset(
 		(uint16_t)(timing->vsync_start - p96->height) ||
 	    p96->ver_sync_size !=
 		(uint16_t)(timing->vsync_end - timing->vsync_start) ||
-	    p96->pixel_clock != timing->pixel_clock_hz)
+	    (p96->pixel_clock != timing->pixel_clock_hz &&
+	     (timing->previous_pixel_clock_hz == 0 ||
+	      p96->pixel_clock != timing->previous_pixel_clock_hz)))
 		return NULL;
 
 	return timing;
