@@ -80,6 +80,7 @@ static BOOL release_known;
 
 static BOOL fwup_probed;
 static BOOL fwup_supported;
+static BOOL fwup_verifies;	/* firmware checks transfer CRCs (asked once) */
 static BOOL transfer_active;
 static ULONG progress_max = 1;
 
@@ -168,9 +169,11 @@ static void probe(void)
 		return;
 	fwup_probed = TRUE;
 	fwup_supported = fwup_probe_board((ULONG)board.regs) != 0;
-	snprintf(support_text, sizeof(support_text), "%s", fwup_supported ?
-		"Firmware accepts updates from AmigaOS." :
-		"Firmware cannot update from AmigaOS.");
+	fwup_verifies = fwup_supported && fwup_board_checks_crc((ULONG)board.regs);
+	snprintf(support_text, sizeof(support_text), "%s", !fwup_supported ?
+		"Firmware cannot update from AmigaOS." : fwup_verifies ?
+		"Firmware accepts and verifies updates." :
+		"Firmware accepts updates; no CRC check.");
 	gt_page_set_text(g_support, support_text);
 	update_gate();
 }
@@ -251,8 +254,8 @@ static enum boot_change install_bundle(const struct fwup_bundle *bundle)
 	set_status("Installing...");
 	gt_busy(TRUE);
 	st = fwup_bundle_install((ULONG)board.regs, bundle,
-		fwup_board_capabilities((ULONG)board.regs), progress, NULL,
-		failed_name, sizeof(failed_name), &modules_skipped);
+		fwup_board_capabilities((ULONG)board.regs), fwup_verifies, progress,
+		NULL, failed_name, sizeof(failed_name), &modules_skipped);
 	gt_busy(FALSE);
 	transfer_active = FALSE;
 	update_gate();

@@ -146,7 +146,9 @@ board, firmware, VideoCap, USB, SD, audio, and Ethernet diagnostics.
 `ZZFwUpdate` installs a `BOOT.bin` and, when it has a sibling `ZZ9K/` drawer,
 the release's optional `*.ZZM` modules. It sends modules first and `BOOT.bin`
 last, preserves the card's own `ZZ9000.CFG`, and keeps `BOOT.bak` rollback
-images. It requires firmware with the FWUP protocol. Use the
+images. It requires firmware with the FWUP protocol; firmware that reports the
+CRC check also has every chunk and file verified (see
+[transfer verification](docs/cli-tools.md#transfer-verification)). Use the
 [command-line tool manual](docs/cli-tools.md) for its backup and restore
 procedure. ZZTop's Firmware page uses the same protocol and can also check
 GitHub for a newer firmware release and install the complete bundle.

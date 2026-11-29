@@ -13,6 +13,7 @@
 #include "zz9000_hw.h"
 #include "fwup_client.h"
 #include "fwup_amiga.h"
+#include "zzcfg_query.h"
 
 /* The FWUP status register sits in the cache-inhibit Zorro register
  * window, so plain volatile access is correct with no cache management. */
@@ -24,6 +25,12 @@ static void board_write_cmd(struct fwup_io *io, uint16_t cmd) {
 }
 static void board_write_len(struct fwup_io *io, uint16_t len) {
     *(volatile UWORD *)((ULONG)io->ctx + ZZ_REG_FWUP_LEN) = (UWORD)len;
+}
+static void board_write_crc_hi(struct fwup_io *io, uint16_t hi) {
+    *(volatile UWORD *)((ULONG)io->ctx + ZZ_REG_FWUP_CRC_HI) = (UWORD)hi;
+}
+static void board_write_crc_lo(struct fwup_io *io, uint16_t lo) {
+    *(volatile UWORD *)((ULONG)io->ctx + ZZ_REG_FWUP_CRC_LO) = (UWORD)lo;
 }
 static uint8_t *board_buffer(struct fwup_io *io) {
     return (uint8_t *)((ULONG)io->ctx + ZZ_BUFFER_OFFSET);
@@ -44,6 +51,16 @@ UWORD fwup_board_capabilities(ULONG board) {
     return *(volatile UWORD *)(board + ZZ_REG_FW_CAPABILITIES);
 }
 
+int fwup_board_checks_crc(ULONG board) {
+    UWORD value, present;
+
+    /* The config mailbox's selected key is shared with other tasks. */
+    Forbid();
+    value = zzcfg_query(board, ZZ_CFG_KEY_FWUP_CRC, &present);
+    Permit();
+    return present == 1 && value == ZZ_CFG_FWUP_CRC_ABI;
+}
+
 void fwup_io_init_board(struct fwup_io *io, ULONG board) {
     UWORD caps = fwup_board_capabilities(board);
 
@@ -55,6 +72,10 @@ void fwup_io_init_board(struct fwup_io *io, ULONG board) {
     io->read_mirror = (caps & ZZ_FW_CAP_FWUP_STATUS_MIRROR) ?
                       board_read_mirror : NULL;
     io->idle        = board_idle;
+    io->write_crc_hi = board_write_crc_hi;
+    io->write_crc_lo = board_write_crc_lo;
+    io->verify_crc  = FALSE;
+    io->file_crc    = 0;
 }
 
 UWORD fwup_probe_board(ULONG board) {
@@ -70,7 +91,7 @@ UWORD fwup_restore_board(ULONG board, const char *target) {
 }
 
 UWORD fwup_send_file(ULONG board, const char *src_path, const char *dest_name,
-                     fwup_progress_fn cb, void *ctx) {
+                     int verify_crc, fwup_progress_fn cb, void *ctx) {
     struct fwup_io io;
     BPTR  fh;
     UBYTE *chunk;
@@ -82,6 +103,7 @@ UWORD fwup_send_file(ULONG board, const char *src_path, const char *dest_name,
     if (!fwup_name_valid(dest_name)) return FWUP_ERR_BAD_NAME;
 
     fwup_io_init_board(&io, board);
+    io.verify_crc = verify_crc;
 
     fh = Open((STRPTR)src_path, MODE_OLDFILE);
     if (!fh) return FWUP_ERR_FILE;
@@ -327,8 +349,8 @@ static void amiga_progress(void *ctx, const char *target, uint32_t done,
 }
 
 UWORD fwup_bundle_install(ULONG board, const struct fwup_bundle *bundle,
-                          UWORD fw_caps, fwup_progress_fn cb, void *ctx,
-                          char *failed_name, ULONG failed_name_size,
+                          UWORD fw_caps, int verify_crc, fwup_progress_fn cb,
+                          void *ctx, char *failed_name, ULONG failed_name_size,
                           int *modules_skipped) {
     struct fwup_bundle_files files;
     struct fwup_io io;
@@ -348,6 +370,7 @@ UWORD fwup_bundle_install(ULONG board, const struct fwup_bundle *bundle,
     progress.callback = cb;
     progress.ctx = ctx;
     fwup_io_init_board(&io, board);
+    io.verify_crc = verify_crc;
     status = (UWORD)fwup_install_bundle(&io, fw_caps, bundle->boot_path, &files,
                                         amiga_progress, &progress, &result);
     if (modules_skipped)

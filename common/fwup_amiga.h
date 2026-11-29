@@ -38,14 +38,20 @@ UWORD fwup_bundle_discover(const char *boot_path, struct fwup_bundle *bundle);
 /* Installs modules before BOOT.bin. Firmware without
  * ZZ_FW_CAP_FWUP_MODULE_DIR receives BOOT.bin only; modules_skipped then
  * reports the reboot-and-run-again path. failed_name receives a module
- * filename when a module prevents BOOT.bin from being installed. */
+ * filename when a module prevents BOOT.bin from being installed.
+ * verify_crc is fwup_board_checks_crc() for this board. */
 UWORD fwup_bundle_install(ULONG board, const struct fwup_bundle *bundle,
-                          UWORD fw_caps, fwup_progress_fn cb, void *ctx,
-                          char *failed_name, ULONG failed_name_size,
+                          UWORD fw_caps, int verify_crc, fwup_progress_fn cb,
+                          void *ctx, char *failed_name, ULONG failed_name_size,
                           int *modules_skipped);
 
 /* Read the firmware feature bits used to select optional protocol paths. */
 UWORD fwup_board_capabilities(ULONG board);
+
+/* 1 when the firmware reports ZZ_CFG_KEY_FWUP_CRC, i.e. it verifies the
+ * CRC-32 of each chunk and of the whole file (see fwup_client.h). Ask once
+ * per session and pass the answer to the transfer calls. */
+int   fwup_board_checks_crc(ULONG board);
 
 /* Bind an fwup_io to a ZZ9000 board base (ConfigDev cd_BoardAddr). */
 void  fwup_io_init_board(struct fwup_io *io, ULONG board);
@@ -56,8 +62,11 @@ UWORD fwup_restore_board(ULONG board, const char *target);
 
 /* Read src_path and push it to the card as dest_name, reporting progress
  * via cb. Aborts the partial transfer on any error. Returns an FWUP
- * status (FWUP_OK on success, FWUP_ERR_FILE/NOMEM for client-side faults). */
+ * status (FWUP_OK on success, FWUP_ERR_FILE/NOMEM for client-side faults).
+ * verify_crc is fwup_board_checks_crc() for this board; when set, a status
+ * of FWUP_ERR_CRC means the data was damaged on the way and the file was
+ * not installed. */
 UWORD fwup_send_file(ULONG board, const char *src_path, const char *dest_name,
-                     fwup_progress_fn cb, void *ctx);
+                     int verify_crc, fwup_progress_fn cb, void *ctx);
 
 #endif /* FWUP_AMIGA_H */

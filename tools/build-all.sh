@@ -18,7 +18,7 @@ ZZTop/build-gcc.sh
 "$amiga_docker" ZZFwUpdate m68k-amigaos-gcc -O2 -noixemul -Wall -Wextra \
     -Wstack-usage=2048 -Werror -I../include -I../common \
     -o ZZFwUpdate ZZFwUpdate.c ../common/amiga_stack.c \
-    ../common/fwup_amiga.c ../common/fwup_client.c -lamiga
+    ../common/fwup_amiga.c ../common/fwup_client.c ../common/zz_crc32.c -lamiga
 "$amiga_docker" usb-poseidon ./build.sh
 "$amiga_docker" sd-boot ./build.sh
 "$amiga_docker" net make

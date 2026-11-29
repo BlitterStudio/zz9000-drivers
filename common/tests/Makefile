@@ -17,13 +17,13 @@ GAMMA_TARGET := $(BUILD_DIR)/zz9000_gamma_test
 
 CPPFLAGS += -I$(COMMON_DIR)
 
-SOURCES := fwup_client_test.c $(COMMON_DIR)/fwup_client.c
-DEPS := $(COMMON_DIR)/fwup_client.h
+SOURCES := fwup_client_test.c $(COMMON_DIR)/fwup_client.c $(COMMON_DIR)/zz_crc32.c
+DEPS := $(COMMON_DIR)/fwup_client.h $(COMMON_DIR)/zz_crc32.h
 
 # zzcfg_amiga.c uses stubs/ for AmigaOS types and a simulated board;
 # parse/generate/save run on the host with the real FWUP protocol client.
 CFG_SOURCES := zzcfg_test.c $(COMMON_DIR)/zzcfg_amiga.c \
-	$(COMMON_DIR)/fwup_client.c stubs/fwup_stub.c
+	$(COMMON_DIR)/fwup_client.c $(COMMON_DIR)/zz_crc32.c stubs/fwup_stub.c
 CFG_DEPS := $(COMMON_DIR)/zzcfg_amiga.h $(COMMON_DIR)/../include/zzcfg_query.h \
 	$(COMMON_DIR)/../include/zz9000_gamma.h \
 	$(COMMON_DIR)/fwup_client.h $(COMMON_DIR)/fwup_amiga.h
@@ -52,7 +52,7 @@ VCAP_SAMPLING_SCREEN_CPPFLAGS := -Istubs -I../../common -I../../include \
 ZZTOP_SETTINGS_TARGET := $(BUILD_DIR)/zztop_settings_test
 ZZTOP_SETTINGS_SOURCES := zztop_settings_test.c \
 	../../ZZTop/Core/settings.c $(COMMON_DIR)/zzcfg_amiga.c \
-	$(COMMON_DIR)/fwup_client.c stubs/fwup_stub.c
+	$(COMMON_DIR)/fwup_client.c $(COMMON_DIR)/zz_crc32.c stubs/fwup_stub.c
 ZZTOP_SETTINGS_DEPS := stubs/zztop_settings_test_platform.h \
 	../../ZZTop/Core/settings.h ../../ZZTop/Core/board.h $(CFG_DEPS)
 ZZTOP_SETTINGS_CPPFLAGS := $(CFG_CPPFLAGS) -I../../ZZTop/Core \

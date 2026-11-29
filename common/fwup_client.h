@@ -23,7 +23,7 @@
 #define FWUP_CMD_RESTORE   5
 
 /* Status codes. 0xFFFF means "still in flight"; the firmware-reported
- * results are 0x00..0x0B; 0x00F* are client-side (never seen on the wire). */
+ * results are 0x00..0x0C; 0x00F* are client-side (never seen on the wire). */
 #define FWUP_STATUS_BUSY   0xFFFFu
 #define FWUP_OK            0x0000u
 #define FWUP_ERR_NO_SD     0x0002u
@@ -36,6 +36,7 @@
 #define FWUP_ERR_UNKNOWN   0x0009u
 #define FWUP_ERR_NO_BACKUP 0x000Au
 #define FWUP_ERR_RESTORE   0x000Bu
+#define FWUP_ERR_CRC       0x000Cu /* chunk or file CRC mismatch */
 #define FWUP_ERR_BUNDLE    0x00FBu /* client: invalid firmware module bundle */
 #define FWUP_ERR_CONFIG_SIZE 0x00FCu /* client: generated config does not fit */
 #define FWUP_ERR_NOMEM     0x00FDu /* client: out of memory */
@@ -66,7 +67,17 @@
  * FPGA answers it from card memory, while a status register read waits
  * for the ARM to finish its FatFs call with the Amiga's bus cycle held.
  * A client with a mirror therefore never reads the register while a
- * command runs. `idle` (may be NULL) yields the CPU during long waits. */
+ * command runs. `idle` (may be NULL) yields the CPU during long waits.
+ *
+ * Verified transfers: a caller that finds the firmware reporting
+ * ZZ_CFG_KEY_FWUP_CRC sets `verify_crc` once for the session and the
+ * client then guards every transfer; with it clear no CRC register is
+ * touched. `write_crc_hi` and `write_crc_lo` write the CRC-32 pair
+ * (ZZ_REG_FWUP_CRC_HI, then ZZ_REG_FWUP_CRC_LO); the LO write arms the
+ * value for the next FWUP command only. The firmware checks the CRC-32
+ * (see zz_crc32.h) of the chunk it copied out of the shared buffer on
+ * WRITE, and of all bytes appended since OPEN on CLOSE. fwup_open() starts
+ * `file_crc`, the running CRC of the bytes the firmware has accepted. */
 struct fwup_io {
     uint16_t (*read_status)(struct fwup_io *io);
     void     (*write_cmd)(struct fwup_io *io, uint16_t cmd);
@@ -75,7 +86,16 @@ struct fwup_io {
     void     *ctx;
     uint32_t (*read_mirror)(struct fwup_io *io);
     void     (*idle)(struct fwup_io *io);
+    void     (*write_crc_hi)(struct fwup_io *io, uint16_t hi);
+    void     (*write_crc_lo)(struct fwup_io *io, uint16_t lo);
+    int      verify_crc;
+    uint32_t file_crc;
 };
+
+/* A WRITE answered FWUP_ERR_CRC was not appended and the transfer stays
+ * open, so the client sends the same chunk again, at most this many times
+ * per chunk. */
+#define FWUP_CRC_RETRIES 3
 
 #define FWUP_MIRROR_MAGIC 0x46u
 
@@ -123,7 +143,9 @@ struct fwup_bundle_result {
 
 /* Install all valid sibling ZZ9K module files before BOOT.bin. fw_caps is
  * ZZ_REG_FW_CAPABILITIES; without bit 14 this installs BOOT.bin only and
- * reports FWUP_BUNDLE_BOOT_ONLY_NO_MODULE_DIR. */
+ * reports FWUP_BUNDLE_BOOT_ONLY_NO_MODULE_DIR. With io->verify_crc set,
+ * every file is read into a private buffer and pushed as described at
+ * fwup_write_chunk and fwup_close. */
 uint16_t fwup_install_bundle(struct fwup_io *io, uint16_t fw_caps,
                              const char *boot_host_path,
                              const struct fwup_bundle_files *files,
@@ -131,7 +153,19 @@ uint16_t fwup_install_bundle(struct fwup_io *io, uint16_t fw_caps,
                              struct fwup_bundle_result *result);
 
 /* Protocol primitives: issue the command and poll until the firmware
- * reports a result (or FWUP_STATUS_BUSY on timeout). */
+ * reports a result (or FWUP_STATUS_BUSY on timeout).
+ *
+ * With io->verify_crc set, fwup_write_chunk computes the chunk's CRC from
+ * `data`, stages the chunk and writes CRC HI, CRC LO, LEN, CMD in that
+ * order. FWUP_ERR_CRC means the firmware's copy differs and nothing was
+ * appended, so the chunk is staged again and resent, at most
+ * FWUP_CRC_RETRIES times; the status is then returned and the caller must
+ * abort. Any other status ends the call at once, because the firmware may
+ * already have appended the chunk. `data` must not be the shared buffer
+ * itself: that source may be the damaged copy, so a chunk passed from it
+ * is checked but never resent. fwup_close arms the CRC of every accepted
+ * chunk before CLOSE; FWUP_ERR_CRC there means the firmware discarded the
+ * temporary file, and the transfer is over. */
 uint16_t fwup_probe(struct fwup_io *io);        /* 1 supported, 0 not */
 uint16_t fwup_open(struct fwup_io *io, const char *dest_name);
 uint16_t fwup_write_chunk(struct fwup_io *io, const void *data, uint16_t len);

@@ -65,6 +65,29 @@ byte and percentage progress. On success it prints the bytes written and,
 when measurable, elapsed time and throughput. If a transfer fails after it
 starts, the client aborts the temporary card file.
 
+### Transfer verification
+
+Firmware that reports the FWUP CRC check (config query key
+`ZZ_CFG_KEY_FWUP_CRC`, registers `ZZ_REG_FWUP_CRC_HI` and `_LO`) verifies
+every transfer, and `ZZFwUpdate` starts by printing `Transfer is verified`.
+It computes a CRC-32 from the bytes it read from the source file and sends it
+with each 16 KB chunk, and the CRC-32 of the whole file with the close
+command. The firmware compares both with what it received. Another driver can
+overwrite the card's shared I/O buffer while a transfer runs, which is how a
+chunk can arrive damaged.
+
+A chunk that fails its check is not written. `ZZFwUpdate` sends it again, up
+to three times. If it still fails, or if the whole-file check fails, the
+transfer ends with status `0x000C`, `data damaged on the way to the card`.
+The firmware discards the temporary file and keeps the previous one, so
+nothing was installed; run the command again. For a release bundle, the
+same check covers each module and `BOOT.bin`, and a failed module stops the
+install before `BOOT.bin`. Other errors are not retried.
+
+Firmware without the check verifies nothing. `ZZFwUpdate` prints a note and
+transfers as before, so a damaged chunk would be installed unnoticed. The
+check covers firmware and module transfers, not `ZZ9000.CFG` saves from ZZTop.
+
 ### Backups and rollback
 
 Replacing an existing file preserves the previous file under a derived backup

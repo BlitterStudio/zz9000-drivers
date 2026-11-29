@@ -21,7 +21,7 @@
  *
  * Build: m68k-amigaos-gcc -O2 -noixemul -I../include -I../common
  *        -o ZZFwUpdate ZZFwUpdate.c ../common/fwup_amiga.c \
- *        ../common/fwup_client.c -lamiga
+ *        ../common/fwup_client.c ../common/zz_crc32.c -lamiga
  */
 
 #include <exec/types.h>
@@ -244,10 +244,18 @@ static int do_restore(ULONG board, const char *target, int force) {
     return 1;
 }
 
+static void print_verify_note(int verify_crc) {
+    printf(verify_crc ?
+           "Transfer is verified: CRC-32 per chunk and for the whole file.\n" :
+           "Note: this firmware does not verify transfers; damage on the way "
+           "to the card would not be detected.\n");
+}
+
 static int do_push(ULONG board, const char *src_path, const char *dest_name) {
     struct cli_progress prog = { 0, -1 };
     struct DateStamp started;
     struct DateStamp finished;
+    int verify_crc;
     UWORD st;
 
     if (!fwup_probe_board(board)) {
@@ -258,10 +266,13 @@ static int do_push(ULONG board, const char *src_path, const char *dest_name) {
 
     printf("ZZ9000 at 0x%08lx, pushing %s -> 0:/%s\n",
            (unsigned long)board, src_path, dest_name);
+    verify_crc = fwup_board_checks_crc(board);
+    print_verify_note(verify_crc);
     flush_stdout();
 
     DateStamp(&started);
-    st = fwup_send_file(board, src_path, dest_name, cli_progress_cb, &prog);
+    st = fwup_send_file(board, src_path, dest_name, verify_crc, cli_progress_cb,
+                        &prog);
     DateStamp(&finished);
     printf("\n");
 
@@ -287,6 +298,7 @@ static int do_install_bundle(ULONG board, const char *boot_path) {
     static struct fwup_bundle bundle;
     static char failed_name[FWUP_NAME_MAX + 1];
     struct cli_progress prog = { 0, -1 };
+    int verify_crc;
     UWORD st;
     int modules_skipped = 0;
 
@@ -310,11 +322,13 @@ static int do_install_bundle(ULONG board, const char *boot_path) {
 
     printf("ZZ9000 at 0x%08lx, installing release from %s\n",
            (unsigned long)board, boot_path);
+    verify_crc = fwup_board_checks_crc(board);
+    print_verify_note(verify_crc);
     flush_stdout();
 
     failed_name[0] = '\0';
     st = fwup_bundle_install(board, &bundle, fwup_board_capabilities(board),
-                             cli_progress_cb, &prog, failed_name,
+                             verify_crc, cli_progress_cb, &prog, failed_name,
                              sizeof(failed_name), &modules_skipped);
     printf("\n");
 

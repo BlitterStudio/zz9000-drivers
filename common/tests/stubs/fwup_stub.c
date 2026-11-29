@@ -70,4 +70,8 @@ void fwup_io_init_board(struct fwup_io *io, ULONG board)
     io->ctx = NULL;
     io->read_mirror = NULL;
     io->idle = NULL;
+    io->write_crc_hi = NULL;
+    io->write_crc_lo = NULL;
+    io->verify_crc = 0;
+    io->file_crc = 0;
 }

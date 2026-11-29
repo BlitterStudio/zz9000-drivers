@@ -87,6 +87,11 @@
 #define ZZ_CFG_KEY_HOST_REBOOT     37
 #define ZZ_CFG_HOST_REBOOT_ABI     1U
 
+/* Present with value 1 when the firmware verifies FWUP transfers against the
+ * CRC-32 pair in ZZ_REG_FWUP_CRC_HI/LO. */
+#define ZZ_CFG_KEY_FWUP_CRC        38
+#define ZZ_CFG_FWUP_CRC_ABI        1U
+
 /* ZZ_CFG_KEY_FAST_RAM_OUTCOME values (mirror firmware zz_fastram_outcome). */
 #define ZZ_CFG_FAST_RAM_OUTCOME_PENDING   0
 #define ZZ_CFG_FAST_RAM_OUTCOME_ENABLED   1
