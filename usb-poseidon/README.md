@@ -28,6 +28,15 @@ If Poseidon does not find the driver during a hardware scan, add it in Trident:
 The release installation path is the filesystem copy in `DEVS:USBHardware/`.
 Some firmware images may also expose a ROM copy of the driver.
 
+## Interrupt line
+
+The card has one interrupt output, and jumper J4 routes it to INT6 or INT2.
+The driver installs its event server on INT6 unless `ENV:ZZ9K_INT2` exists or
+`ZZ9000.CFG` contains `int2 = on`. The environment variable takes precedence,
+as it does in the network and audio drivers, so one setting moves every ZZ9000
+driver to the same line. The driver reads the setting once, when it is loaded,
+so reboot after changing it.
+
 ## Driver and firmware compatibility
 
 The recorded matched pair is firmware 2.9 and `zzusbhw.device` 2.2. The driver
