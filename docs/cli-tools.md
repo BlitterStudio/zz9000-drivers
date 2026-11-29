@@ -85,8 +85,9 @@ same check covers each module and `BOOT.bin`, and a failed module stops the
 install before `BOOT.bin`. Other errors are not retried.
 
 Firmware without the check verifies nothing. `ZZFwUpdate` prints a note and
-transfers as before, so a damaged chunk would be installed unnoticed. The
-check covers firmware and module transfers, not `ZZ9000.CFG` saves from ZZTop.
+transfers as before, so a damaged chunk would be installed unnoticed. ZZTop
+saves `ZZ9000.CFG` through the same protocol and its saves are verified in the
+same way.
 
 ### Backups and rollback
 

@@ -1126,6 +1126,7 @@ UWORD zzcfg_save(ULONG board, const struct zzcfg_values *v)
     if (len == 0) return FWUP_ERR_CONFIG_SIZE;
 
     fwup_io_init_board(&io, board);
+    io.verify_crc = fwup_board_checks_crc(board);
 
     st = (UWORD)fwup_open(&io, "ZZ9000.CFG");
     if (st != FWUP_OK) return st;
