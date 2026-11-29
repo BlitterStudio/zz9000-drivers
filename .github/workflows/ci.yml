@@ -90,6 +90,7 @@ jobs:
           make -C common/tests test
           make -C usb-poseidon/tests test
           make -C net/tests test
+          make mhi-tests
           make ahi-voice-tests
           make whdload-audio-tests
           python3 -m unittest tools/tests/test_repo_tooling.py

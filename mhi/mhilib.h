@@ -9,6 +9,7 @@
 
 #include "zz9k/audio.h"
 #include "zz9k/host.h"
+#include "stream_rings.h"
 #include <dos/dos.h>
 
 struct MHI_LibBase {
@@ -60,11 +61,9 @@ struct MhiPlayer {
 	 * and this driver does no per-period work at all.
 	 */
 	ULONG session;               /* 0 = no session open */
-	ZZ9KSharedBuffer staging;    /* 68k -> card chunk transport */
-	ZZ9KSharedBuffer mp3_ring;   /* card-side compressed ring */
-	ZZ9KSharedBuffer pcm_ring;   /* card-side PCM ring (pump-consumed) */
+	struct mhi_ring_set rings;   /* staging, mp3 and pcm shared buffers */
 	ZZ9KAudioStreamResult result;
-	UBYTE rings_allocated;
+	struct mhi_held_sets held;   /* sets whose close the card did not confirm */
 	UBYTE backpressure;          /* card mp3 ring full; retry later */
 	UBYTE have_unfed;            /* queued app data not yet on the card */
 	UBYTE staged_valid;          /* staging holds the chunk keyed below */
