@@ -72,6 +72,12 @@
 #define ZZ_REG_FWUP_LEN          0xCC
 #define ZZ_REG_FWUP_STATUS       0xCE
 
+/* Write-only FWUP CRC-32 pair, advertised through config key 38. Write HI,
+ * then LO: the LO write arms the 32-bit value for the next FWUP command
+ * only. Reads at these offsets return unrelated data. */
+#define ZZ_REG_FWUP_CRC_HI       0xAE
+#define ZZ_REG_FWUP_CRC_LO       0xBE
+
 #define ZZ_REG_USB_BLK_TX_HI     0xD0
 #define ZZ_REG_USB_BLK_TX_LO     0xD2
 #define ZZ_REG_USB_BLK_RX_HI     0xD4

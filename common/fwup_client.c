@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fwup_client.h"
+#include "zz_crc32.h"
 
 /* A non-yielding caller retains the original poll-count timeout. Board
  * callers yield between status reads, so use a bounded 30-second deadline
@@ -92,6 +93,7 @@ const char *fwup_strerror(uint16_t status) {
     case FWUP_ERR_UNKNOWN:   return "unknown FWUP command";
     case FWUP_ERR_NO_BACKUP: return "no backup file found to restore";
     case FWUP_ERR_RESTORE:   return "firmware restore (rename) failed";
+    case FWUP_ERR_CRC:       return "data damaged on the way to the card (CRC mismatch); the file was not installed";
     case FWUP_ERR_BUNDLE:    return "invalid firmware module bundle";
     case FWUP_ERR_CONFIG_SIZE: return "configuration exceeds file size limit";
     case FWUP_ERR_NOMEM:     return "out of memory";
@@ -212,20 +214,56 @@ uint16_t fwup_probe(struct fwup_io *io) {
 
 uint16_t fwup_open(struct fwup_io *io, const char *dest_name) {
     if (!fwup_name_valid(dest_name)) return FWUP_ERR_BAD_NAME;
+    io->file_crc = 0;
     stage_name(io, dest_name);
     return run_command(io, FWUP_CMD_OPEN);
 }
 
+static int crc_checked(const struct fwup_io *io) {
+    return io->verify_crc && io->write_crc_hi && io->write_crc_lo;
+}
+
+/* Write the CRC pair, HI first: the LO write arms the value for the next
+ * command. */
+static void arm_crc(struct fwup_io *io, uint32_t crc) {
+    io->write_crc_hi(io, (uint16_t)(crc >> 16));
+    io->write_crc_lo(io, (uint16_t)(crc & 0xFFFFu));
+}
+
 uint16_t fwup_write_chunk(struct fwup_io *io, const void *data, uint16_t len) {
     uint8_t *buffer;
+    uint32_t crc, file_crc;
+    unsigned retries;
+    uint16_t st;
 
     if (len == 0 || len > FWUP_CHUNK_BYTES) return FWUP_ERR_LEN;
     buffer = io->buffer(io);
-    if (data != buffer) memcpy(buffer, data, len);
-    io->write_len(io, len);
-    return run_command(io, FWUP_CMD_WRITE);
+    if (!crc_checked(io)) {
+        if (data != buffer) memcpy(buffer, data, len);
+        io->write_len(io, len);
+        return run_command(io, FWUP_CMD_WRITE);
+    }
+
+    /* Both CRCs come from the caller's bytes, never from the shared buffer
+     * after the firmware copied it: another driver can overwrite that. */
+    crc = zz_crc32(0, data, len);
+    file_crc = zz_crc32(io->file_crc, data, len);
+    for (retries = 0;; retries++) {
+        if (data != buffer) memcpy(buffer, data, len);
+        arm_crc(io, crc);
+        io->write_len(io, len);
+        st = run_command(io, FWUP_CMD_WRITE);
+        /* Only a CRC mismatch proves nothing was appended; every other
+         * status may follow a copy, so resending could duplicate bytes. */
+        if (st != FWUP_ERR_CRC || data == buffer || retries == FWUP_CRC_RETRIES)
+            break;
+    }
+    if (st == FWUP_OK) io->file_crc = file_crc;
+    return st;
 }
+
 uint16_t fwup_close(struct fwup_io *io) {
+    if (crc_checked(io)) arm_crc(io, io->file_crc);
     return run_command(io, FWUP_CMD_CLOSE);
 }
 
@@ -258,6 +296,7 @@ struct bundle_workspace {
     char module_dir[FWUP_HOST_PATH_MAX];
     char module_path[FWUP_HOST_PATH_MAX];
     char target[FWUP_MODULE_TARGET_MAX + 1];
+    uint8_t chunk[FWUP_CHUNK_BYTES]; /* source bytes of a verified transfer */
 };
 static struct bundle_workspace bundle_workspace;
 
@@ -325,6 +364,9 @@ static uint16_t send_bundle_file(struct fwup_io *io,
                                  const char *host_path, const char *target,
                                  uint32_t *done, uint32_t total,
                                  fwup_bundle_progress_fn progress, void *ctx) {
+    /* A verified transfer needs the source bytes outside the shared buffer
+     * so a damaged chunk can be staged again. */
+    uint8_t *chunk = io->verify_crc ? bundle_workspace.chunk : io->buffer(io);
     void *file;
     uint16_t used, st;
 
@@ -336,7 +378,7 @@ static uint16_t send_bundle_file(struct fwup_io *io,
     }
 
     for (;;) {
-        if (files->read(files->ctx, file, io->buffer(io), FWUP_CHUNK_BYTES,
+        if (files->read(files->ctx, file, chunk, FWUP_CHUNK_BYTES,
                         &used) != 0) {
             st = FWUP_ERR_FILE;
             break;
@@ -345,7 +387,7 @@ static uint16_t send_bundle_file(struct fwup_io *io,
             st = FWUP_OK;
             break;
         }
-        st = fwup_write_chunk(io, io->buffer(io), used);
+        st = fwup_write_chunk(io, chunk, used);
         if (st != FWUP_OK) break;
         *done += used;
         if (progress) progress(ctx, target, *done, total);

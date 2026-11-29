@@ -15,6 +15,8 @@
 #define ZZ_REG_HOST_REBOOT       0xAC
 #define ZZ_HOST_REBOOT_ARM_WORD  0xC0DE
 #define ZZ_HOST_REBOOT_GO_WORD   0xB007
+#define ZZ_REG_FWUP_CRC_HI       0xAE
+#define ZZ_REG_FWUP_CRC_LO       0xBE
 #define ZZ_BUFFER_OFFSET        0xA000
 #define ZZ_REG_CONFIG_FILE      0xEC
 #define ZZ_REG_CONFIG_FILE_LEN  0xEE

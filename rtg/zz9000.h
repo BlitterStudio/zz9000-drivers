@@ -222,7 +222,8 @@ enum zz_reg_offsets {
   REG_ZZ_VCAP_GEOMETRY_WIDTH  = 0xA8,
   REG_ZZ_VCAP_GEOMETRY_COMMIT = 0xAA,
   REG_ZZ_UNUSED_REGAC   = 0xAC,
-  REG_ZZ_UNUSED_REGAE   = 0xAE,
+  /* write-only FWUP CRC-32 high half; the LO write (0xBE) arms the value */
+  REG_ZZ_FWUP_CRC_HI    = 0xAE,
 
   REG_ZZ_ARM_EV_SERIAL  = 0xB0,
   REG_ZZ_ARM_EV_CODE    = 0xB2,
@@ -231,7 +232,7 @@ enum zz_reg_offsets {
   REG_ZZ_UNUSED_REGB8   = 0xB8,
   REG_ZZ_UNUSED_REGBA   = 0xBA,
   REG_ZZ_UNUSED_REGBC   = 0xBC,
-  REG_ZZ_UNUSED_REGBE   = 0xBE,
+  REG_ZZ_FWUP_CRC_LO    = 0xBE,
 
   REG_ZZ_FW_VERSION     = 0xC0,
   REG_ZZ_UNUSED_REGC2   = 0xC2,

@@ -212,6 +212,13 @@ The Firmware page shows the installed firmware version and update-protocol
 status. Firmware that reports its patch level shows three numbers, such as
 `2.8.1`; older firmware shows `2.8`.
 
+The support line reads `Firmware accepts and verifies updates.` when the
+firmware checks transfer CRCs, and `Firmware accepts updates; no CRC check.`
+when it does not. A verified install resends a damaged chunk and, when a
+file still fails its check, reports `data damaged on the way to the card`
+with nothing installed. The checks and limits are described under
+[ZZFwUpdate transfer verification](../docs/cli-tools.md#transfer-verification).
+
 ### Updating online
 
 1. Check that **Board** names the right firmware build. ZZTop selects the
