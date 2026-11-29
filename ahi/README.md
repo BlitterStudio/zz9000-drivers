@@ -213,6 +213,31 @@ cadence, fractional frame carry and ring wrap for changing player frequencies.
 There is one timer pair per transport wake even when it contains several
 mixer chunks. Skips still advance the player ticks.
 
+## MHI stream buffers
+
+Each MHI play uses three buffers on the card: a staging buffer that the
+68000 writes, and a compressed ring and a PCM ring that only the card reads
+and writes. On Zorro II the staging buffer (4 KiB) comes from the 16 KiB
+host window that all SDK clients share, and the rings (8 KiB and 60 KiB) from
+the card's own memory. Stop keeps the three buffers for the next Play and
+frees them with the decoder.
+
+Stop closes the card's audio-stream session before the rings can be reused,
+because the card keeps writing them until it has closed it. When the card
+does not confirm the close (a mailbox timeout, or BUSY that does not clear),
+the driver gives the staging buffer back at once and keeps the two rings and
+the session. It retries the close before the next stream allocates and when
+the decoder is freed, with one attempt per kept set. A set that the card
+never releases is not reused for a new stream, and the next Play is refused
+once the decoder holds four. A set still held when the decoder is freed is
+left to the card, which frees a client's buffers and sessions when the task
+that owns them closes `zz9k.library` for the last time.
+
+The trace build (`mhizz9000.library.trace`, read the output with Sashimi)
+logs `stream_close: close not confirmed; rings held` when this happens, and
+`stream_open: ring allocation failed` when a Play finds no room. Report both
+lines with the `zz9k-info` host-window counters.
+
 ## Firmware audio settings
 
 With `zz9k.library` present and firmware advertising `ZZ9K_CAP_AUDIO_CONTROL`,
@@ -277,6 +302,7 @@ for that pair predates the limiter.
 
 | Symptom | Action |
 |---|---|
+| MHI playback stops with `io-error` in ZZPlay after a few earlier plays | Run the trace build and look for `close not confirmed`. The driver retries the release at the next Play; restart the card if `ring allocation failed` keeps repeating. |
 | Paula is much louder than MP3 or MOD audio | Check for an early R1 board with U4. Use the hardware repair above or calibrate the baseline and ceilings in ZZTop. |
 | AHI output is muffled at low rates | On scene-authority firmware, raise the scene LPF cutoff in ZZTop. Legacy firmware uses the half-rate LPF setting. |
 | ZZTop's Audio button is unavailable | The firmware does not advertise audio control, or the AX daughterboard is absent. Install the matched firmware for scene controls; playback can still work. |

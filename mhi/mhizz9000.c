@@ -43,6 +43,7 @@
 #include "zzcfg_query.h"
 #include "mhizz9000.h"
 #include "transport_geometry.h"
+#include "stream_rings.h"
 
 #include "zz9k/audio.h"
 #include "zz9k/library_vectors.h"
@@ -393,7 +394,8 @@ static void mhi_feed_pending(struct MhiPlayer *mp) {
 		if(!node)
 			return;
 
-		if(chunk > mp->staging.length) chunk = mp->staging.length;
+		if(chunk > mp->rings.staging.length)
+			chunk = mp->rings.staging.length;
 
 		KPrintF("feed: node=0x%08lX idx=%lu chunk=%lu\n",
 		        (ULONG)node, (ULONG)index, (ULONG)chunk);
@@ -405,7 +407,7 @@ static void mhi_feed_pending(struct MhiPlayer *mp) {
 		if(!(mp->staged_valid && mp->staged_gen == gen &&
 		     mp->staged_node == (APTR)node && mp->staged_index == index &&
 		     mp->staged_chunk == chunk)) {
-			if(!zz9k_shared_copy_to(&mp->staging, 0, src, chunk)) return;
+			if(!zz9k_shared_copy_to(&mp->rings.staging, 0, src, chunk)) return;
 			mp->staged_node  = (APTR)node;
 			mp->staged_index = index;
 			mp->staged_chunk = chunk;
@@ -413,7 +415,7 @@ static void mhi_feed_pending(struct MhiPlayer *mp) {
 			mp->staged_valid = TRUE;
 		}
 		if(!zz9k_audio_build_stream_feed_desc(&feed, mp->session,
-		                                      mp->staging.handle, 0,
+		                                      mp->rings.staging.handle, 0,
 		                                      chunk, 0)) return;
 		if(ZZ9KAudioStreamFeed(&feed, &mp->result) != ZZ9K_STATUS_OK)
 			return;
@@ -472,6 +474,39 @@ static void mhi_stream_apply_gain(struct MhiPlayer *mp) {
 	}
 }
 
+// The driver's side of the calls mhi_rings_* makes into zz9k.library; the
+// ring module itself never touches the library, so the host tests can
+// run it against a model of the firmware (mhi/stream_rings_test.c).
+static int mhi_ring_alloc_shared(uint32_t length, uint32_t flags,
+                                 ZZ9KSharedBuffer *out) {
+	return ZZ9KAllocShared(length, 16, flags, out);
+}
+
+static int mhi_ring_free_shared(uint32_t handle) {
+	return ZZ9KFreeShared(handle);
+}
+
+static int mhi_ring_stream_stop(uint32_t session) {
+	ZZ9KAudioStreamResult r;
+
+	return ZZ9KAudioStreamStop(session, 0, &r);
+}
+
+static int mhi_ring_stream_close(uint32_t session) {
+	ZZ9KAudioStreamResult r;
+
+	return ZZ9KAudioStreamClose(session, 0, &r);
+}
+
+static void mhi_ring_delay(void) {
+	Delay(1);
+}
+
+static const struct mhi_stream_ops mhi_ring_ops = {
+	mhi_ring_alloc_shared, mhi_ring_free_shared, mhi_ring_stream_stop,
+	mhi_ring_stream_close, mhi_ring_delay
+};
+
 // Open the SDK session (and, once, the shared buffers backing it).
 static BOOL mhi_stream_open(struct MhiPlayer *mp) {
 	ZZ9KAudioStreamBeginDesc begin;
@@ -480,46 +515,21 @@ static BOOL mhi_stream_open(struct MhiPlayer *mp) {
 
 	if(mp->session != 0) return TRUE;
 
-	if(!mp->rings_allocated) {
-		// The staging buffer is the only one the 68k writes, so it is
-		// the only one that must be CPU-mappable. HOST_WINDOW places it
-		// in the firmware's board-window heap on Zorro 2 (the library
-		// strips the flag on Zorro 3, and pre-host-window-heap firmware
-		// ignores it -- the alloc then fails to map on Z2 exactly like
-		// a plain alloc did). The mp3/pcm rings live card-side only
-		// (decode input, AX playback output): CARD_ONLY skips the
-		// board-window mapping entirely, which is what makes them
-		// allocatable on Z2 in the first place.
-		if(ZZ9KAllocShared(geometry.staging_bytes, 16,
-		                   ZZ9K_ALLOC_HOST_WINDOW,
-		                   &mp->staging) != ZZ9K_STATUS_OK) {
-			KPrintF("stream_open: staging alloc failed\n");
-			return FALSE;
-		}
-		if(ZZ9KAllocShared(geometry.mp3_ring_bytes, 16,
-		                   ZZ9K_ALLOC_CARD_ONLY,
-		                   &mp->mp3_ring) != ZZ9K_STATUS_OK) {
-			KPrintF("stream_open: mp3 ring alloc failed\n");
-			ZZ9KFreeShared(mp->staging.handle);
-			return FALSE;
-		}
-		if(ZZ9KAllocShared(geometry.pcm_ring_bytes, 16,
-		                   ZZ9K_ALLOC_CARD_ONLY,
-		                   &mp->pcm_ring) != ZZ9K_STATUS_OK) {
-			KPrintF("stream_open: pcm ring alloc failed\n");
-			ZZ9KFreeShared(mp->mp3_ring.handle);
-			ZZ9KFreeShared(mp->staging.handle);
-			return FALSE;
-		}
-		mp->rings_allocated = TRUE;
+	// Also retries the release of sets whose close the card did not confirm
+	// earlier (see mhi_stream_close), so they cannot pile up in the card's
+	// small Zorro 2 host window.
+	if(!mhi_rings_acquire(&mhi_ring_ops, &mp->held, &geometry, &mp->rings)) {
+		KPrintF("stream_open: ring allocation failed (%lu sets held)\n",
+		        (ULONG)mp->held.count);
+		return FALSE;
 	}
 
 	// S16LE: the AX audio DMA consumes little-endian samples (the legacy
 	// on-card decoder produced exactly that). low_water is the firmware
 	// pump's PCM refill threshold.
 	if(!zz9k_audio_build_stream_begin_desc(
-	        &begin, mp->mp3_ring.handle, mp->mp3_ring.length,
-	        mp->pcm_ring.handle, mp->pcm_ring.length, 0, 0,
+	        &begin, mp->rings.mp3_ring.handle, mp->rings.mp3_ring.length,
+	        mp->rings.pcm_ring.handle, mp->rings.pcm_ring.length, 0, 0,
 	        ZZ9K_AUDIO_SAMPLE_FORMAT_S16LE,
 	        geometry.pcm_low_water_bytes, 0, 0)) {
 		KPrintF("stream_open: begin desc rejected (client side)\n");
@@ -549,21 +559,13 @@ static BOOL mhi_stream_open(struct MhiPlayer *mp) {
 // Stop AX playback and close the session (Stop/Free semantics; Pause
 // keeps the session so PLAY resumes gaplessly). Task context only.
 static void mhi_stream_close(struct MhiPlayer *mp) {
-	ZZ9KAudioStreamResult r;
-	int tries;
-	int rc = ZZ9K_STATUS_BUSY;
-
 	if(mp->session == 0) return;
-	(void)ZZ9KAudioStreamStop(mp->session, 0, &r);
-	// The firmware answers BUSY while an internal PCM-refill for this
-	// session is still in flight on the card's second core (freeing
-	// the session under it would corrupt decoder state); it drains
-	// within milliseconds, so retry rather than leak the session.
-	for(tries = 25; tries > 0; tries--) {
-		rc = ZZ9KAudioStreamClose(mp->session, 0, &r);
-		if(rc != ZZ9K_STATUS_BUSY)
-			break;
-		Delay(1);
+	// An unconfirmed close leaves the rings, with the session id, in the
+	// decoder's held table; mhi_rings_close_session explains why. The next
+	// open or FreeDecoder retries their release.
+	if(!mhi_rings_close_session(&mhi_ring_ops, &mp->held, &mp->rings,
+	                            mp->session)) {
+		KPrintF("stream_close: close not confirmed; rings held\n");
 	}
 	mp->session = 0;
 	mp->staged_valid = FALSE;
@@ -572,23 +574,6 @@ static void mhi_stream_close(struct MhiPlayer *mp) {
 	mp->drain_requested = FALSE;
 	mp->starvation_polls = 0;
 	mp->submitted_bytes = 0;
-	if(rc != ZZ9K_STATUS_OK && rc != ZZ9K_STATUS_BAD_HANDLE) {
-		// The close was NOT confirmed: either BUSY never drained (a
-		// wedged card) or the transport failed (TIMEOUT/IO_ERROR/...).
-		// Only OK means the card released the session, and BAD_HANDLE
-		// means it is already gone; any other result leaves the card
-		// potentially still owning this session and writing its PCM/mp3
-		// rings. Freeing those rings (FreeDecoder) would be a card-side
-		// use-after-free, and rebinding them to a new session
-		// (mhi_stream_open reuses rings while rings_allocated) would
-		// corrupt the in-flight decode. Abandon the rings instead:
-		// clearing rings_allocated makes the next open allocate a fresh
-		// set and makes FreeDecoder leave these alone. Leaking one ring
-		// set on an already-wedged card is the safe failure.
-		KPrintF("stream_close: close not confirmed (rc=%ld); "
-		        "abandoning rings\n", (LONG)rc);
-		mp->rings_allocated = FALSE;
-	}
 }
 
 #ifdef ZZ_MHI_DIAG_DECODE_ONLY
@@ -1321,11 +1306,11 @@ void i_MHIFreeDecoder(REGA3(APTR mhi_handle), REGA6(struct MHI_LibBase *MHI_LibB
 	// inherited "running" decoder crashed ahi.device with trap 0x80000006
 	// on warm boot after an MP3 -> MOD session, reproduced on PR #3).
 	mhi_stream_close(mp);
-	if(mp->rings_allocated) {
-		ZZ9KFreeShared(mp->pcm_ring.handle);
-		ZZ9KFreeShared(mp->mp3_ring.handle);
-		ZZ9KFreeShared(mp->staging.handle);
-		mp->rings_allocated = FALSE;
+	// What the card still holds now is dropped with the decoder; the
+	// firmware frees it when the client that owns it goes away.
+	if(mhi_rings_release(&mhi_ring_ops, &mp->held, &mp->rings) != 0) {
+		KPrintF("FreeDecoder: %lu ring sets still held by the card\n",
+		        (ULONG)mp->held.count);
 	}
 
 	// Release the control-plane trim claimed at allocate: submit the

@@ -27,11 +27,17 @@ rtg-tests:
 net-tests:
 	$(MAKE) -C net/tests test
 
+# The MHI transport geometry, and the stream buffer lifecycle against a model
+# of the firmware (needs the staged zz9k.library client headers).
 mhi-tests:
+	./tools/stage-zz9k-headers.sh mhi/zz9k-headers .
 	$(CC) -std=c99 -O2 -Wall -Wextra -Werror \
 		-o mhi/transport_geometry_test mhi/transport_geometry_test.c
 	./mhi/transport_geometry_test
-	rm -f mhi/transport_geometry_test
+	$(CC) -std=c99 -O2 -Wall -Wextra -Werror -Imhi -Imhi/zz9k-headers \
+		-o mhi/stream_rings_test mhi/stream_rings_test.c mhi/stream_rings.c
+	./mhi/stream_rings_test
+	rm -f mhi/transport_geometry_test mhi/stream_rings_test
 
 # The AHI hardware-mixing channel model, against the real voice engine.
 ahi-voice-tests:
