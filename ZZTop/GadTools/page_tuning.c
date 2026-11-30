@@ -290,12 +290,17 @@ static BOOL tuning_create(struct gt_page *page)
 	cal_note = gt_add_note(page, G_CAL_NOTE, left, 9, width, cal_note_buffer);
 
 	/* Row 10: Stereo separation (whole card output, not per scene) */
-	ng.ng_LeftEdge = (WORD)(left + left_lbl);
-	ng.ng_TopEdge = gt_row(10);
-	ng.ng_Width = (WORD)(half - left_lbl - vol_val_w);
-	ng.ng_GadgetText = (STRPTR)"Separation";
-	ng.ng_GadgetID = GT_GID(P, G_SEPARATION);
-	separation = gt_page_add(page, SLIDER_KIND, &ng, vol_tags);
+	{
+		static const char label[] = "Separation";
+		WORD label_w = (WORD)(gt_text_width(label) + MAX_WORD(6, gt_layout.font_x));
+
+		ng.ng_LeftEdge = (WORD)(left + label_w);
+		ng.ng_TopEdge = gt_row(10);
+		ng.ng_Width = (WORD)(half - label_w - vol_val_w);
+		ng.ng_GadgetText = (STRPTR)label;
+		ng.ng_GadgetID = GT_GID(P, G_SEPARATION);
+		separation = gt_page_add(page, SLIDER_KIND, &ng, vol_tags);
+	}
 
 	page->rows = 11;
 	return scene && name && lpf && volume && prefactor && pan && separation && note &&
