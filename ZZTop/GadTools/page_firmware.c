@@ -18,6 +18,7 @@
 #include "fwup_amiga.h"
 #include "fwup_client.h"
 #include "gt.h"
+#include "https.h"
 #include "reboot.h"
 
 #define P GT_PAGE_FIRMWARE
@@ -81,6 +82,7 @@ static BOOL release_known;
 static BOOL fwup_probed;
 static BOOL fwup_supported;
 static BOOL fwup_verifies;	/* firmware checks transfer CRCs (asked once) */
+static BOOL online_available;	/* AmiSSL 6.1 or later is installed */
 static BOOL transfer_active;
 static ULONG progress_max = 1;
 
@@ -103,7 +105,7 @@ static void set_attr(struct Gadget *gadget, ULONG tag, ULONG value)
 static void update_gate(void)
 {
 	gt_page_set_disabled(g_variant, transfer_active);
-	gt_page_set_disabled(g_check, transfer_active);
+	gt_page_set_disabled(g_check, transfer_active || !online_available);
 	gt_page_set_disabled(g_update, transfer_active || !fwup_supported ||
 		!release_known);
 	gt_page_set_disabled(g_choose, transfer_active || !fwup_supported);
@@ -169,6 +171,14 @@ static void probe(void)
 		return;
 	fwup_probed = TRUE;
 	fwup_supported = fwup_probe_board((ULONG)board.regs) != 0;
+	/* The update check is the only user of AmiSSL. Without it the
+	 * Latest line says why Check online is disabled. */
+	online_available = https_available();
+	if (!online_available) {
+		snprintf(latest_text, sizeof(latest_text), "%s",
+			"Needs AmiSSL 6.1 or later");
+		gt_page_set_text(g_latest, latest_text);
+	}
 	fwup_verifies = fwup_supported && fwup_board_checks_crc((ULONG)board.regs);
 	snprintf(support_text, sizeof(support_text), "%s", !fwup_supported ?
 		"Firmware cannot update from AmigaOS." : fwup_verifies ?
@@ -345,7 +355,7 @@ static void check_online(void)
 	BOOL cancel = FALSE, cancelled;
 	BOOL ok;
 
-	if (transfer_active)
+	if (transfer_active || !online_available)
 		return;
 	transfer_active = TRUE;
 	update_gate();
