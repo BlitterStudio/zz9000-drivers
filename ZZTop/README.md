@@ -17,7 +17,8 @@ with fonts up to 13 pixels. On a screen too short for its font, ZZTop says how
 many lines are missing instead of opening. It requires a detected, configured
 ZZ9000.
 `asl.library` is needed only when choosing a firmware file. **Check online**
-needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 5.
+needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
+without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
 `zz9k.library` is optional, although the audio controls need its advertised
 audio capability.
 
@@ -236,6 +237,15 @@ with nothing installed. The checks and limits are described under
 4. Follow [Restarting after a firmware update](#restarting-after-a-firmware-update).
 5. If the previous firmware lacked `ZZ_FW_CAP_FWUP_MODULE_DIR`, run the
    install again after restarting to add the optional modules.
+
+ZZTop looks for AmiSSL when the Firmware page is first shown. It opens
+`amisslmaster.library` version 6, which AmiSSL 6.1 and later provide and
+AmiSSL 5 does not, and closes it again. If it is missing, **Check online** is
+disabled and **Latest** reads `Needs AmiSSL 6.1 or later`. **Download and
+install** needs a successful check, so it stays disabled too. Choosing a file
+and restoring the previous firmware do not use AmiSSL. A missing TCP/IP stack
+is not detected in advance, because one can start after ZZTop; **Check
+online** then fails with `No TCP/IP stack is running`.
 
 **Latest** shows the release tag and one of these results:
 

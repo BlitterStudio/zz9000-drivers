@@ -1,5 +1,5 @@
 /*
- * ZZTop minimal HTTPS GET client over bsdsocket.library and AmiSSL.
+ * ZZTop minimal HTTPS GET client over bsdsocket.library and AmiSSL 6.
  * Copyright (C) 2026, Dimitris Panokostas <midwan@gmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -43,5 +43,15 @@ enum https_result {
  * one-line reason for HTTPS_FAILED. */
 enum https_result https_get(const char *url, const char *accept,
 	const struct https_sink *sink, int *status, char *err, ULONG err_size);
+
+/* amisslmaster.library version that ships with AmiSSL 6 (6.1 and later;
+ * 5.x has version 5). AmiSSL 6.1 is the first release with the OpenSSL 4
+ * library, amissl_v41x.library, that https_get() opens. */
+#define HTTPS_AMISSL_MASTER_VERSION 6
+
+/* TRUE when AmiSSL 6.1 or later is installed. Cheap: opens only the small
+ * master library and closes it again. Says nothing about bsdsocket.library;
+ * a missing TCP/IP stack is reported by https_get(). */
+BOOL https_available(void);
 
 #endif /* ZZTOP_HTTPS_H */

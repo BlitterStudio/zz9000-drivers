@@ -6,8 +6,8 @@ AmiSSL applications are tied to the major version they were built for, so two li
 
 | AmiSSL release | OpenSSL | Library | Used by |
 | --- | --- | --- | --- |
-| 5.27 | 3.6 | `amissl_v362.library` | Applications built with the AmiSSL 5 SDK, including ZZTop and ZZPlay |
-| 6.1 | 4.1 | `amissl_v41x.library` | Applications built with the AmiSSL 6 SDK |
+| 5.27 | 3.6 | `amissl_v362.library` | Applications built with the AmiSSL 5 SDK, including ZZPlay |
+| 6.1 | 4.1 | `amissl_v41x.library` | Applications built with the AmiSSL 6 SDK, including ZZTop |
 
 Installing AmiSSL 6.1 adds `amissl_v41x.library` and keeps `amissl_v362.library`, so a system upgraded from 5.27 has both.
 

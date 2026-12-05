@@ -1,5 +1,5 @@
 /*
- * ZZTop minimal HTTPS GET client over bsdsocket.library and AmiSSL.
+ * ZZTop minimal HTTPS GET client over bsdsocket.library and AmiSSL 6.
  * Copyright (C) 2026, Dimitris Panokostas <midwan@gmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -149,6 +149,18 @@ static void conn_close(struct conn *c)
 	}
 }
 
+/* A dotted-decimal host (the URL check admits only letters, digits, dots
+ * and hyphens, so digits and dots alone is an address literal). */
+static BOOL host_is_ip(const char *host)
+{
+	const char *p;
+
+	for (p = host; *p; p++)
+		if ((*p < '0' || *p > '9') && *p != '.')
+			return FALSE;
+	return TRUE;
+}
+
 static int conn_open(struct conn *c, const char *host)
 {
 	struct hostent *he;
@@ -204,9 +216,18 @@ static int conn_open(struct conn *c, const char *host)
 		return 0;
 	}
 	c->ssl = SSL_new(c->ctx);
-	if (!c->ssl || SSL_set_fd(c->ssl, c->fd) != 1 ||
-	    SSL_set_tlsext_host_name(c->ssl, host) != 1 ||
-	    SSL_set1_host(c->ssl, host) != 1) {
+	if (!c->ssl || SSL_set_fd(c->ssl, c->fd) != 1) {
+		ssl_err(c, "TLS setup failed");
+		return 0;
+	}
+	/* OpenSSL 4 splits host-name checking: SSL_set1_dnsname() for names,
+	 * SSL_set1_ipaddr() for address literals, which get no SNI. */
+	if (host_is_ip(host))
+		rc = SSL_set1_ipaddr(c->ssl, host) == 1;
+	else
+		rc = SSL_set_tlsext_host_name(c->ssl, host) == 1 &&
+			SSL_set1_dnsname(c->ssl, host) == 1;
+	if (!rc) {
 		ssl_err(c, "TLS setup failed");
 		return 0;
 	}
@@ -396,6 +417,20 @@ static enum https_result request(struct conn *c, const char *host,
 	}
 }
 
+/* True when AmiSSL 6.1 or later is installed: its amisslmaster.library
+ * has version 6, and 5.x masters (version 5) cannot open the OpenSSL 4
+ * library. Only the small master library is loaded, not amissl_v41x. */
+BOOL https_available(void)
+{
+	struct Library *master = OpenLibrary(
+		(CONST_STRPTR)"amisslmaster.library", HTTPS_AMISSL_MASTER_VERSION);
+
+	if (!master)
+		return FALSE;
+	CloseLibrary(master);
+	return TRUE;
+}
+
 static BOOL libraries_open(char *err, ULONG err_size)
 {
 	struct TagItem tags[] = {
@@ -413,17 +448,18 @@ static BOOL libraries_open(char *err, ULONG err_size)
 		return FALSE;
 	}
 	AmiSSLMasterBase = OpenLibrary((CONST_STRPTR)"amisslmaster.library",
-		AMISSLMASTER_MIN_VERSION);
+		HTTPS_AMISSL_MASTER_VERSION);
 	if (!AmiSSLMasterBase) {
-		snprintf(err, err_size, "%s", "AmiSSL 5 is not installed");
+		snprintf(err, err_size, "%s", "AmiSSL 6.1 or later is not installed");
 		return FALSE;
 	}
 	tags[1].ti_Data = (ULONG)&AmiSSLBase;
 	tags[2].ti_Data = (ULONG)&AmiSSLExtBase;
 	tags[3].ti_Data = (ULONG)SocketBase;
 	tags[4].ti_Data = (ULONG)&errno;
-	/* OpenSSL 3 API: any AmiSSL 5 release provides these calls. */
-	if (OpenAmiSSLTagList(AMISSL_V3xx, tags) != 0) {
+	/* OpenSSL 4 API: any AmiSSL 6.1 or later release provides these
+	 * calls (amissl_v41x.library). */
+	if (OpenAmiSSLTagList(AMISSL_V4xx, tags) != 0) {
 		AmiSSLBase = NULL;
 		snprintf(err, err_size, "%s", "AmiSSL could not be opened");
 		return FALSE;
