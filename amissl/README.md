@@ -61,7 +61,7 @@ The provider registers `zz9000` and the default provider during AmiSSL initializ
 
 ## Zorro II limits
 
-Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CPU-visible host window. The provider first reserves a persistent 32-byte `ZZ9K_ALLOC_HOST_WINDOW` probe. It does not advertise hardware algorithms when that allocation fails. Later scratch buffers use exact 16-byte-aligned growth, so a later allocation can affect one operation while other software paths remain available.
+Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CPU-visible host window. When the provider opens the board, each AmiSSL task allocates one 192-byte `ZZ9K_ALLOC_HOST_WINDOW` buffer, and the provider does not advertise hardware algorithms when that allocation fails. Key exchange and ECDSA P-256 verification run in that buffer. AEAD records and RSA verification allocate a buffer of their own and free it before they return, so a busy window costs that one operation its offload while other software paths remain available. An AEAD record needs about twice its size in one free block. After an operation times out, the card may still be using its buffer: until the card releases it, that task's offload operations fail at once, so X25519 fails and the others use the default provider.
 
 Generation-1 2 MiB and 4 MiB layouts used a 64 KiB host window. Keep firmware, bitstream, SDK payloads, and drivers in one release set, then use `zz9k-info` to inspect the acknowledged layout and host-window counters before combining clients.
 
