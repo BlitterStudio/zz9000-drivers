@@ -600,7 +600,8 @@ static void alloc_hint(UWORD channels, UWORD sounds)
       "%u sounds\n", (unsigned long)opt.mode, (unsigned int)channels,
       (unsigned int)sounds);
   out("  The driver prints the reason on the debug channel; the mode may be "
-      "refused:\n  no voice engine, session busy, Zorro II\n");
+      "refused:\n  no voice engine, session busy, no room in the Zorro II "
+      "host window\n");
 }
 
 static ULONG play(struct session *s, BOOL on)

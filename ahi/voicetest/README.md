@@ -203,8 +203,9 @@ mode a missing variable prints `no voice stats (software mode)`.
 
 When AllocAudio fails, the driver prints the reason on the debug channel.
 The mode may be refused because there is no voice engine, the session is
-busy, or the card is on Zorro II. Unsupported channel counts, missing mode
-files or insufficient memory can also prevent allocation. There is no
+busy, or the Zorro II host window has no room for the session. Unsupported
+channel counts, missing mode files or insufficient memory can also prevent
+allocation. There is no
 fallback to a software mode inside a hardware test. If an S10 allocation
 fails, the program reports the cycle number and returns 10.
 

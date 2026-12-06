@@ -56,13 +56,12 @@ software mixing inside a hardware mode.
 | Condition | Debug text | Remedy |
 | --- | --- | --- |
 | More than 32 channels requested | `N channels, the voice engine has 32` | Fewer channels, or a software mode |
-| Zorro II card | `does not advertise the voice engine on Zorro II` | A software mode, until firmware advertises the engine there |
 | `zz9k.library` missing | `zz9k.library is not available` | Install the matched drivers release |
 | Library older than revision 42 | `older than revision 42` | Install the matched drivers release |
 | Firmware without the voice flag | `does not advertise the voice engine` | Install matched firmware |
 | `$CAFE0004` on firmware that does not advertise cubic interpolation | `does not advertise cubic interpolation` | Install matched firmware, or use `$CAFE0003`. The cubic mode never plays with another interpolation |
 | Engine busy (another voice client, a register-driven AHI client, no card memory for the buffers) | `refused the session` with the status | Close the other voice client |
-| No card memory for the bank at any size | `no memory for the sample bank` | Free card memory, or lower `ENV:ZZ9K_AHI_BANK` |
+| No card memory for the bank at any size, or no room in the Zorro II host window for the session buffers | `no memory for the sample bank, or on Zorro II the host window has no room for the session` | Free card memory or lower `ENV:ZZ9K_AHI_BANK`; on Zorro II close other SDK clients that hold the host window |
 | A legacy MHI owner, or a second AHI owner | `audio hardware already owned` | Close the other owner |
 
 A refused allocation leaves the owner, the library base and the card as they
@@ -262,7 +261,9 @@ loop (see Fade tails and the bank).
   request. When the card has no memory for it, the driver halves the request
   down to 1 MiB, then asks again with the default host buffers.
 - On Zorro III the session uses a 1024-record ring and a 64 KiB staging
-  buffer, so a multi-megabyte sample set loads in few round trips.
+  buffer, so a multi-megabyte sample set loads in few round trips. On Zorro
+  II it uses the library defaults, a 64-record ring and a 4 KiB staging
+  buffer, which take 6,208 bytes of the 16 KiB host window.
 - `AHI_LoadSound` copies the guard, the sample and the rounding and guard
   zeros in staging-sized pieces, then defines the
   sound in the driver. The voice session belongs to the worker process that
