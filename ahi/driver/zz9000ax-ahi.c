@@ -1504,7 +1504,6 @@ static void fabric_lease_release(struct z9ax *ahi_data)
 
 #define Z9AX_VOICE_REASON_LIBRARY   1U
 #define Z9AX_VOICE_REASON_REVISION  2U
-#define Z9AX_VOICE_REASON_ZORRO2    3U
 #define Z9AX_VOICE_REASON_NO_ENGINE 4U
 #define Z9AX_VOICE_REASON_OPEN      5U
 #define Z9AX_VOICE_REASON_MEMORY    6U
@@ -1590,14 +1589,13 @@ static const char *voice_reason_text(uint8_t reason)
       return "zz9k.library is not available";
     case Z9AX_VOICE_REASON_REVISION:
       return "zz9k.library is older than revision 42";
-    case Z9AX_VOICE_REASON_ZORRO2:
-      return "the firmware does not advertise the voice engine on Zorro II";
     case Z9AX_VOICE_REASON_NO_ENGINE:
       return "the firmware does not advertise the voice engine";
     case Z9AX_VOICE_REASON_OPEN:
       return "the voice engine refused the session (engine busy or card reset)";
     case Z9AX_VOICE_REASON_MEMORY:
-      return "the card has no memory for the sample bank";
+      return "the card has no memory for the sample bank, or on Zorro II the"
+             " host window has no room for the session";
     case Z9AX_VOICE_REASON_VIEW:
       return "the voice engine refused the sample views";
     case Z9AX_VOICE_REASON_FEATURES:
@@ -1785,7 +1783,9 @@ static uint32_t voice_read_features(struct z9ax_voice *v)
 
 /* Opens the voice session and starts the model. Returns 1, or 0 with
  * v->reason and v->open_status set. A NO_MEMORY answer halves the bank down
- * to its floor, then drops the large host buffers for the defaults. */
+ * to its floor, then drops the large host buffers for the defaults. On
+ * Zorro II the host buffers are the defaults from the start, and NO_MEMORY
+ * can also mean the host window has no room for them. */
 static int voice_open_session(struct z9ax *ahi_data)
 {
   struct z9ax_voice *v = ahi_data->voice;
@@ -2430,10 +2430,6 @@ static uint32_t voice_alloc_audio(uint8_t mode,
             " the voice engine has 32. Use a 16 bit Stereo mode or fewer"
             " channels.\n",
             (unsigned long)AudioCtrl->ahiac_Channels);
-    return AHISF_ERROR;
-  }
-  if (Z9AXBase->zorro_version == 2U) {
-    voice_refused(Z9AX_VOICE_REASON_ZORRO2, 0U);
     return AHISF_ERROR;
   }
   Forbid();

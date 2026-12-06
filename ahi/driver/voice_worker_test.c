@@ -985,11 +985,40 @@ static int refusal(const char *name, uint8_t zorro, uint8_t library,
   return fx.failures;
 }
 
+/* Zorro II: the mode opens with the library's default host buffers, which
+ * fit the 16 KiB host window, and frees as on Zorro III. */
+static int case_zorro2_alloc(void)
+{
+  uint32_t rc;
+
+  prepare();
+  fw.zorro = 2U;
+  Z9AXBase->zorro_version = 2U;
+  rc = alloc_voice();
+  check(rc == 0U, "a hardware mode on Zorro II returns no AHISF flag");
+  check(fw.opens == 1U && fw.closes == 0U,
+        "the worker opened the voice session on Zorro II");
+  check(Z9AXBase->owner == &fx.driver, "the driver owns the card on Zorro II");
+  check(fx.driver.voice != NULL && fx.driver.voice->session_open,
+        "the Zorro II session is open");
+  check(fx.driver.voice->session.grant.ring_records ==
+            zz9k_voice_ring_records_for_bytes(ZZ9K_VOICE_RING_DEFAULT_BYTES),
+        "Zorro II asks for the default ring");
+  check(fx.driver.voice->session.staging_bytes ==
+            ZZ9K_VOICE_STAGING_DEFAULT_BYTES,
+        "Zorro II asks for the default staging buffer");
+  intAHIsub_FreeAudio(&fx.audio);
+  check(fw.closes == 1U && Z9AXBase->owner == NULL,
+        "FreeAudio closes the Zorro II session and releases the card");
+  return fx.failures;
+}
+
 static int case_refusals(void)
 {
-  refusal("Zorro II is refused", 2U, 1U,
-          ZZ9K_LIBRARY_MIN_REVISION_AUDIO_VOICE, FAKE_SERVICE_FLAGS,
-          ZZ9K_STATUS_OK, 4U, 0U);
+  refusal("Zorro II firmware without the voice flag is refused", 2U, 1U,
+          ZZ9K_LIBRARY_MIN_REVISION_AUDIO_VOICE,
+          ZZ9K_SERVICE_FLAG_AUDIO_FABRIC_RATE, ZZ9K_STATUS_OK, 4U,
+          Z9AX_VOICE_REASON_NO_ENGINE);
   refusal("a missing zz9k.library is refused", 3U, 0U, 0U, 0U,
           ZZ9K_STATUS_OK, 4U, Z9AX_VOICE_REASON_LIBRARY);
   refusal("zz9k.library below revision 42 is refused", 3U, 1U, 41U, 0U,
@@ -1858,6 +1887,7 @@ int main(void)
   RUN(case_quality_config);
   RUN(case_cubic_mode);
   RUN(case_anticlick_ahi_version);
+  RUN(case_zorro2_alloc);
   RUN(case_refusals);
   RUN(case_second_alloc);
   RUN(case_bank_halves);
@@ -1879,6 +1909,6 @@ int main(void)
     printf("%d failure(s)\n", failures);
     return 20;
   }
-  puts("PASS: voice worker (20 cases)");
+  puts("PASS: voice worker (21 cases)");
   return 0;
 }
