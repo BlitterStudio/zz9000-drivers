@@ -25,9 +25,28 @@ Build and installation instructions are in the [main README](../README.md).
 
 1. Install `zz9000ax.audio` and the `ZZ9000AX` AudioMode file in the paths
    above.
-2. Open AHI Prefs, select `ZZ9000AX`, then select a mix rate and channel
-   count for the machine.
-3. Save the AHI setting and select the mode in the application.
+2. In AHI Prefs, set the numbered unit your streaming apps use to
+   `ZZ9000AX:16 bit Stereo++`. Choose a mix rate and channel count your
+   Amiga can keep up with, then save. Use `16 bit Stereo` if you want
+   stereo output without per-channel panning.
+
+Use `16 bit Stereo++` for general playback, including Play16, ZZPlay's AHI
+output and sound datatypes. These programs stream audio buffers, which the
+hardware mixing modes do not accept. Use a software mixing mode for RCA
+recording, too.
+
+For a tracker or module player that gives AHI individual notes to mix, such
+as HippoPlayer's module players or DeliTracker 2 with the AHI NotePlayer,
+start with `Hardware mixing, 32 voices, interpolated`. Select it in the
+application, or set it on the `Music unit` if the application uses the AHI
+default. The application chooses how many voices it needs, up to 32. The
+card mixes them into stereo at 48 kHz, with at least 160 ms of playback lead.
+
+The hardware mode with no interpolation suffix uses the nearest sample.
+Choose it if you prefer that sound or want the least resampling work on the
+card. Try `cubic` if your firmware supports it and you prefer how it sounds
+with your modules. If a hardware mode fails to open, select another mode
+manually; the driver does not switch to software mixing.
 
 The `ZZ9000AX` mode file defines five AudioModes:
 
