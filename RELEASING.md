@@ -109,6 +109,9 @@ installer before making the stable firmware available to ZZTop.
 Both workflows run for branch pushes, pull requests, manual dispatches, and
 `v*` tag pushes. Only a tag push creates a GitHub release. The workflows do
 not check matching tag names; use the same tag in both repositories.
+A retry refuses to create a second release for an existing tag, including a
+draft. If creation stopped after leaving an incomplete draft, review that
+draft before deciding whether to finish it or delete it and retry.
 Never replace the files under a published candidate tag. If a candidate
 needs a fix, build and qualify a new matched pair under the next RC tag.
 
