@@ -9,7 +9,7 @@ the drivers installer with the same `vX.Y.Z` tag.
 
 | Repository | Published artifact |
 | --- | --- |
-| `zz9000-firmware` | Firmware ZIPs, including `BOOT.bin` variants and the `sdk/` source subtree. |
+| `zz9000-firmware` | One ZIP per `BOOT.bin` variant, with the codec modules. The firmware and `sdk/` sources are in the tagged tree. |
 | `zz9000-drivers` | An installer LHA containing the drivers, SDK runtime payloads, and accelerated `amissl.library` builds. |
 
 ## Prerequisites
@@ -126,3 +126,30 @@ release procedure.
 `tools/check-release.sh` checks the complete local installer input set. It
 also rejects `sd-boot/zzsd.device` at 7,424 bytes or larger; the maximum size
 is 7,423 bytes.
+
+## Submit to Aminet
+
+After step 6, use the firmware repository's
+[Aminet staging command](https://github.com/BlitterStudio/zz9000-firmware/blob/master/BUILD.md#stage-the-aminet-packages).
+GitHub remains the source of the release binaries; its workflows do not
+upload to Aminet.
+
+1. Run `lha t zz9000-firmware.lha` and `lha t zz9000-drivers.lha` in the
+   staging directory. Check that the firmware archive has one drawer under
+   `zz9000-firmware/` for every variant in the tagged firmware README.
+2. Read both `.readme` files. Check the release version, uploader address,
+   and access to the matching sources without signing in. Check that the
+   overviews describe what the packages provide and name any hardware
+   requirements. Check that the highlights match the final release notes
+   and name concrete changes without promotional wording. Check the drivers'
+   `sdk/SDK_REF`, the source pins and build recipes it references (including
+   AAR and AmiSSL).
+   The [Aminet upload rules](https://wiki.aminet.net/Uploading_instructions)
+   require sources or a written offer for GNU software. Keep the tagged
+   release notes linked from each readme available for upgrades.
+3. Use binary transfer mode and anonymous FTP to upload the four files
+   individually to `ftp://main.aminet.net/new/`. Use the uploader email as
+   the FTP password. The `Type: driver/video` header selects the destination;
+   do not upload the directory or change the filenames between releases.
+4. After Aminet processes the uploads, check `driver/video/zz9000-firmware`
+   and `driver/video/zz9000-drivers` for the expected version and download.
