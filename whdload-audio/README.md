@@ -6,8 +6,9 @@ hardware, which a plugin called `WHDLoad.Audio` drives. This folder holds a
 driver that plays the tracks through the audio fabric of the ZZ9000, and the
 script that builds `WHDLoad.Audio` with that driver in it.
 
-Sources: `zz9000.s` is the driver (GPL-3.0-or-later). `WHDLoad.Audio.asm`,
-`amigus.s` and the includes belong to Wepl's
+Sources: `zz9000.s` is available under GPL-3.0-or-later or 0BSD, at your
+choice. That choice applies only to the ZZ9000AX driver.
+`WHDLoad.Audio.asm`, `amigus.s` and the includes belong to Wepl's
 [winstalls](https://github.com/wepl/winstalls/tree/master/audio) and are
 fetched when the plugin is built, at the commit in `WINSTALLS_REF`. They are
 not stored here, because `whdaudio.i` and `whdload.i` do not state a licence
@@ -90,10 +91,8 @@ There is no way to load a second plugin file, and the driver table is inside the
 hunk, so the driver has to be part of that file. Copy `out/WHDLoad.Audio` over
 the plugin in the directory of WHDLoad.
 
-What I would offer Wepl for `WHDLoad.Audio`: `zz9000.s` as a third driver file
-(relicensed to Public Domain if that is what the project needs), and the two
-lines that add it to `WHDLoad.Audio.asm`. The interface does not pass the
-track's file extension, so the driver reads the file's header.
+The WHDLoad audio interface does not pass the track's file extension, so
+the driver reads the file's header.
 
 ## How it plays
 
