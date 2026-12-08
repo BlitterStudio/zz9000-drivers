@@ -11,7 +11,8 @@ DEVICEID = ZZ9000Net.device
 CC      = m68k-amigaos-gcc
 CPU     = 68020
 
-SOURCES = deviceheader.c deviceinit.c device.c mcast.c rx.c tx.c
+# asmfuncs.s holds the entry frame of the interrupt server (see dev_isr).
+SOURCES = deviceheader.c deviceinit.c device.c mcast.c rx.c tx.c asmfuncs.s
 
 # DEVICEVERSION/DEVICEREVISION/DEVICEDATE come from version.h (HAVE_VERSION_H).
 CFLAGS  = -m$(CPU) -mtune=68020-60 -msoft-float -O2 \
