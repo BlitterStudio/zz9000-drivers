@@ -29,8 +29,8 @@ h_blob		dc.l	h_ctl-h_blob
 
 ;----------------------------------------
 ; call a routine with sentinels in all registers it must preserve
-; C: ULONG h_callchk(fn, d0, d1, a0, ULONG *bad)
-; bad gets a bit for each register which has been changed:
+; C: ULONG h_callchk(fn, d0, d1, a0, struct call_outputs *out)
+; out contains the changed-register mask followed by the returned a0.
 ; bit 0 = d2 ... bit 5 = d7, bit 6 = a2 ... bit 10 = a6
 
 h_callchk	movem.l	d2-d7/a2-a6,-(a7)
@@ -85,8 +85,9 @@ h_callchk	movem.l	d2-d7/a2-a6,-(a7)
 .j		cmp.l	#$a6a6a6a6,a6
 		beq	.k
 		bset	#10,d0
-.k		move.l	(68,a7),a1		;bad, the result is on the stack too
+.k		move.l	(68,a7),a1		;outputs, with d0 saved on the stack
 		move.l	d0,(a1)
+		move.l	a0,(4,a1)
 		move.l	(a7)+,d0
 		movem.l	(a7)+,d2-d7/a2-a6
 		rts
