@@ -2,7 +2,20 @@
 ;  :Module.	zz9000.s
 ;  :Contents.	ZZ9000AX driver for the WHDLoad audio plugin WHDLoad.Audio
 ;  :Copyright.	Copyright (C) 2026, Dimitris Panokostas <midwan@gmail.com>
-;		SPDX-License-Identifier: GPL-3.0-or-later
+;		SPDX-License-Identifier: GPL-3.0-or-later OR 0BSD
+;
+; As an alternative to the GPL, you may use this file under these terms:
+;
+; Permission to use, copy, modify, and/or distribute this software for any
+; purpose with or without fee is hereby granted.
+;
+; THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+; WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+; MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+; ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+; WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+; ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+; OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ;  :Language.	68000 Assembler
 ;  :Translator.	Vasm
 ;---------------------------------------------------------------------------*
