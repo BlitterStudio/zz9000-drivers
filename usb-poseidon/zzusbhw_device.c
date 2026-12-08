@@ -3025,7 +3025,15 @@ static void poll_rt_iso(struct ZZUSBUnit *unit)
         ReleaseSemaphore(&PollBase->zz_Lock);
 }
 
-static ULONG usb_event_isr(struct ZZUSBBase *base __asm("a1"))
+/* Exec's server chain tests the Z flag when a server returns and ignores
+ * D0. The compiler may restore a saved register after it has loaded the
+ * result, and that restore sets Z from the restored value. Exec therefore
+ * enters through the usb_event_isr frame in asmfuncs.s, which calls this
+ * function and sets the flags from its result: nonzero claims the interrupt
+ * and ends the chain, zero passes it to the next server. */
+extern ULONG usb_event_isr(struct ZZUSBBase *base __asm("a1"));
+
+ULONG cusb_event_isr(struct ZZUSBBase *base __asm("a1"))
 {
     volatile UWORD *status_reg;
     UWORD status;

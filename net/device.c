@@ -227,8 +227,16 @@ char *frame_proc_name = "ZZ9000NetFramer";
  * Reads the status once, masks+acks the ethernet bit, signals frame_proc.
  * Returns non-zero when this interrupt was ours so Exec short-circuits
  * the server chain; chains through (returns 0) when it isn't.
+ *
+ * Exec tests the Z flag when a server returns and ignores D0. The compiler
+ * may restore a saved register after it has loaded the result, and that
+ * restore sets Z from the restored value. Exec therefore enters through the
+ * dev_isr frame in asmfuncs.s, which calls this function and sets the flags
+ * from its result.
  */
-SAVEDS ULONG dev_isr(struct devbase* db __asm("a1")) {
+extern ULONG dev_isr(struct devbase* db __asm("a1"));
+
+SAVEDS ULONG cdev_isr(struct devbase* db __asm("a1")) {
   volatile USHORT* status_reg = (volatile USHORT*)(ZZ9K_REGS+0x04);
   USHORT status = *status_reg;
 
