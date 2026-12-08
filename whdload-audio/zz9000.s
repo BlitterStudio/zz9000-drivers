@@ -19,8 +19,8 @@
 ;  :Language.	68000 Assembler
 ;  :Translator.	Vasm
 ;---------------------------------------------------------------------------*
-; included by WHDLoad.Audio.asm (see build.sh), the variables are located at
-; _vars which has a size of VARS_SIZEOF
+; Included by WHDLoad.Audio.asm. The active driver's variables live at
+; _vars, which has a size of VARS_SIZEOF.
 ;
 ; The driver takes one direct-ring lease while WHDLoad runs. Firmware with
 ; codec rings decodes MP3, FLAC and Ogg Vorbis; WAV is converted here to
@@ -102,6 +102,8 @@ ZZ9K_ENTRY_INLINE	= 1
 ZZ9K_OP_QUERY_SERVICE	= $0004
 ZZ9K_OP_RING_ACQUIRE	= $0513
 ZZ9K_OP_RING_RELEASE	= $0514
+ZZ9K_STATUS_BUSY		= 2
+ZZ9K_STATUS_BAD_REQUEST	= 4
 ZZ9K_SERVICE_AUDIO	= $0500
 ZZ9K_CAPB_AUDIO_FABRIC	= 27
 ZZ9K_SFB_FABRIC		= 22
@@ -222,7 +224,7 @@ ZST_FIN			= 3		;everything fed, wait until the card played it
 		UBYTE	zv_armed		;card interrupt enabled
 		UBYTE	zv_diag			;ZZ9000_DIAG: ZZ_DIAG_* switches
 		UBYTE	zv_codecmode		;codec lease rather than legacy PCM lease
-		STRUCT	zv_pad1,3
+		ALIGNLONG
 		STRUCT	zv_mem,(3*3+1)*4	;memory list for WHDLoad
 		LABEL	zv_SIZEOF
 
@@ -238,9 +240,8 @@ ZZ_GETEXEC	MACRO
 	ENDC
 	ENDM
 
-	;Diagnostic build (ZZ9000_DIAG, build.sh diag): progress codes are written
-	;as characters to REG_ZZ_PRINT_CHR, which the firmware prints on its UART,
-	;and ENV:ZZ9K_WA_* files switch parts of the driver off, see README.md
+	; Diagnostic build (./build.sh diag): progress codes go to the card UART.
+	; ENV:ZZ9K_WA_* switches are documented in README.md.
 ZZ_REG_PRINT		= $f0
 ZZ_DIAG_NORESUME	= 0		;waud_resume does not enable the card interrupt
 ZZ_DIAG_NOIRQ		= 2		;waud_irq returns at once
@@ -326,8 +327,8 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		lea	(zz9000_t_z2,pc),a0
 		beq	.trace
 
-	;the card interrupt must reach the level 2 interrupt, ENV:ZZ9K_INT2 or
-	;int2 = on in ZZ9000.CFG (include/zzcfg_query.h)
+	; The card must reach INT2. ENV:ZZ9K_INT2 is a presence flag,
+	; otherwise use int2 = on in ZZ9000.CFG (include/zzcfg_query.h).
 		moveq	#0,d6			;D6 = <>0 INT2 mode
 		move.l	a2,a6
 		lea	(zz9000_n_dos,pc),a1
@@ -355,9 +356,9 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		move	(ZZ_REG_CFGPRESENT,a0),d1
 		tst	d1
 		lea	(zz9000_t_noint2,pc),a0
-		beq	.trace
+		beq	.error
 		tst	d0
-		beq	.trace
+		beq	.error
 .int2ok		ZZ_DBG	'C'
 	IFD ZZ9000_DIAG
 		bsr	zzi_envflags
@@ -369,7 +370,7 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		jsr	(_LVOOpenLibrary,a6)
 		move.l	d0,(zv_zz9k,a3)
 		lea	(zz9000_t_nolib,pc),a0
-		beq	.trace
+		beq	.error
 		move.l	d0,a6			;A6 = zz9k.library
 		move.l	d0,a0
 		cmp	#ZZ9K_LIB_VERSION,(LIB_VERSION,a0)
@@ -379,6 +380,7 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		cmp	#ZZ9K_LIB_REVISION,d0
 		bhs	.libok
 		move.l	d0,(zf_args,a4)
+		lea	(zz9000_e_oldlib,pc),a5
 		lea	(zz9000_t_oldlib,pc),a0
 		lea	(zf_args,a4),a1
 		bra	.fail_lib
@@ -389,10 +391,10 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		lea	(zz9000_t_nofabric,pc),a0
 		sub.l	a1,a1
 		tst.l	d0
-		bne	.fail_lib
+		bne	.fail_lib_plain
 		move.l	(zf_caps+8,a4),d0	;capability_bits
 		btst	#ZZ9K_CAPB_AUDIO_FABRIC,d0
-		beq	.fail_lib
+		beq	.fail_lib_plain
 		move	#ZZ9K_OP_QUERY_SERVICE,d0
 		bsr	zzi_req
 		move.l	#ZZ9K_SERVICE_AUDIO,(zf_req+16,a4)
@@ -400,13 +402,13 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		lea	(zz9000_t_nofabric,pc),a0
 		sub.l	a1,a1
 		tst.l	d0
-		bne	.fail_lib
+		bne	.fail_lib_plain
 		move.l	(zf_rep+16+12,a4),d0	;flags
 		btst	#ZZ9K_SFB_FABRIC,d0
-		beq	.fail_lib
+		beq	.fail_lib_plain
 		lea	(zz9000_t_norate,pc),a0
 		btst	#ZZ9K_SFB_FABRIC_RATE,d0
-		beq	.fail_lib
+		beq	.fail_lib_plain
 
 	;try a codec lease first; BAD_REQUEST means try a PCM lease in that slot
 		moveq	#ZZ9K_ACQ_CODEC|ZZ9K_ACQ_IDLE_PAUSED,d5
@@ -424,7 +426,7 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		bsr	zzi_call
 		tst.l	d0
 		beq	.acquired
-		cmp.l	#4,d0			;ZZ9K_STATUS_BAD_REQUEST
+		cmp.l	#ZZ9K_STATUS_BAD_REQUEST,d0
 		bne	.nextslot
 		btst	#3,d5			;CODEC
 		beq	.nextslot
@@ -436,11 +438,16 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		cmp	#2,d4
 		bls	.slot
 		move.l	d3,(zf_args,a4)
+		lea	(zf_args,a4),a1
 		lea	(zz9000_t_busy,pc),a0
-		cmp.l	#4,d3			;ZZ9K_STATUS_BAD_REQUEST
-		bne	.busy
+		cmp.l	#ZZ9K_STATUS_BUSY,d3
+		beq	.fail_lib		;another client owns the audio: run silently
+		lea	(zz9000_t_acquire,pc),a0
+		lea	(zz9000_e_acquire,pc),a5
+		cmp.l	#ZZ9K_STATUS_BAD_REQUEST,d3
+		bne	.fail_lib
 		lea	(zz9000_t_noidle,pc),a0
-.busy		lea	(zf_args,a4),a1
+		lea	(zz9000_e_noidle,pc),a5
 		bra	.fail_lib
 
 	;check the grant, reply payload at +16:
@@ -478,6 +485,10 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		cmp.l	#ZZ_SRCRATE,(zf_rep+16+44,a4)
 		bne	.badgrant
 .capacity
+		cmp.l	#ZZ_REGS_SIZE,d5
+		blo	.badgrant
+		cmp.l	#ZZ_REGS_SIZE,d2
+		blo	.badgrant
 		cmp.l	#ZZ_RINGMIN,d6
 		blo	.badgrant
 		cmp.l	#$100000,d6
@@ -518,6 +529,7 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 .badgrant	move.l	d4,d0			;release what the firmware gave
 		move.l	d3,d1
 		bsr	zzi_release
+		lea	(zz9000_e_badgrant,pc),a5
 		lea	(zz9000_t_badgrant,pc),a0
 		lea	(zf_args,a4),a1
 		bra	.fail_lib
@@ -567,7 +579,11 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		ZZ_DBG	'L'
 		bsr	zzi_publish
 		move.l	a2,a6
-		bsr	zzi_flush
+		; WHDLoad's uncached mapping isn't active during waud_init.
+		move.l	(zv_ctrl,a3),a0
+		moveq	#64,d0
+		move.l	#ZZ_CACRF_CLEARD,d1
+		jsr	(_LVOCacheClearE,a6)
 
 		move.l	(zv_slot,a3),(zf_args,a4)
 		move.l	(zv_gen,a3),(zf_args+4,a4)
@@ -581,17 +597,22 @@ zz9000_init	movem.l	d2-d7/a2-a6,-(a7)
 		ZZ_DBG	'O'
 		bra	.end
 
+.fail_lib_plain	move.l	a0,a5
 .fail_lib	bsr	_trace
 		move.l	(zv_zz9k,a3),a1
 		move.l	a2,a6
 		jsr	(_LVOCloseLibrary,a6)
 		clr.l	(zv_zz9k,a3)
 		bra	.end
+.error		move.l	a0,a5
 .trace		sub.l	a1,a1
 		bsr	_trace
 .end		lea	(zf_SIZEOF,a7),a7
-		move.l	d7,d0
-		move.l	a5,a0
+		move.l	a5,d0			;MOVEA would not set the condition codes
+		move.l	d0,a0
+		beq	.result
+		moveq	#WAUDINIT_ERROR,d7
+.result		move.l	d7,d0
 		movem.l	(a7)+,d2-d7/a2-a6
 		rts
 
@@ -640,19 +661,6 @@ zzi_release	movem.l	d2-d3,-(a7)
 		move.l	d3,(zf_req+20,a4)
 		bsr	zzi_call
 		movem.l	(a7)+,d2-d3
-		rts
-
-;----------------------------------------
-; flush the data cache over the control line, for the operating system
-; mapping which may be cachable
-; IN:	a3 = APTR vars
-;	a6 = APTR exec
-; OUT:	d0-d1/a0-a1 destroyed
-
-zzi_flush	move.l	(zv_ctrl,a3),a0
-		moveq	#64,d0
-		move.l	#ZZ_CACRF_CLEARD,d1
-		jsr	(_LVOCacheClearE,a6)
 		rts
 
 ;----------------------------------------
@@ -1095,18 +1103,13 @@ zzi_service	movem.l	d2-d7/a2,-(a7)
 		sub.l	d0,(zv_pad,a3)
 		bne	.publish
 .paddone	move.b	#ZST_FIN,(zv_state,a3)
-		tst.l	(zv_seen,a3)
-		bne	.publish		;firmware with flush waits for drain
-		st	(zv_finpend,a3)
+		; Wait for credits even if the card hasn't echoed a marker yet.
 		bra	.publish
 
 	;everything is written, pause the lease when the card played it all
 .fin		tst.l	d3
 		bne	.publish
-		tst.l	(zv_seen,a3)
-		beq	.paused			;old firmware: FINISHED already sent
 		st	(zv_finpend,a3)
-.paused
 		move.l	#ZZ9K_RING_PAUSED,(zv_pflags,a3)
 		clr.b	(zv_state,a3)
 		bra	.publish
@@ -1268,6 +1271,9 @@ zzi_budget	moveq	#0,d4
 ; OUT:	zv_pad
 ;	d0-d1 destroyed
 
+	; A nonzero echo proves the card can flush. Before the first echo
+	; there is no credit on a flush-capable lease. On legacy firmware
+	; any credit means the lease already passed its initial preroll.
 zzi_calcpad	moveq	#0,d0
 		move.l	(zv_phase,a3),d1
 		beq	.nophase
@@ -1364,12 +1370,7 @@ zzi_pickkernel	moveq	#0,d1
 		bne	.notstereo16
 		cmp.l	#$7fff,(zv_vol,a3)
 		blo	.s16vol
-		move.l	(zv_ptr,a3),d0
-		btst	#1,d0
-		bne	.copyw
 		lea	(zzi_kern_copy,pc),a2
-		rts
-.copyw		lea	(zzi_kern_copyw,pc),a2
 		rts
 .s16vol		lea	(zzi_kern_s16s,pc),a2
 		rts
@@ -1383,22 +1384,13 @@ zzi_pickkernel	moveq	#0,d1
 .rts		rts
 
 	;silence
-zzi_kern_zero	moveq	#0,d0
-.l		move.l	d0,(a1)+
-		dbf	d3,.l
+zzi_kern_zero	clr.l	(a1)+
+		dbf	d3,zzi_kern_zero
 		rts
 
-	;16 bit stereo at full volume, the track is long aligned
+	;16 bit stereo at full volume, the track is at least word aligned
 zzi_kern_copy	move.l	(a0)+,(a1)+
 		dbf	d3,zzi_kern_copy
-		rts
-
-	;16 bit stereo at full volume, the track is word aligned
-zzi_kern_copyw	move	(a0)+,d0
-		swap	d0
-		move	(a0)+,d0
-		move.l	d0,(a1)+
-		dbf	d3,zzi_kern_copyw
 		rts
 
 	;samples are little endian and unsigned for 8 bit; the volume is applied
@@ -1583,28 +1575,23 @@ zzi_parse	movem.l	d2-d7/a2,-(a7)
 .shifts		dc.b	2,1,1,0
 
 ;----------------------------------------
-; read little endian values, byte by byte
+; read little endian values from word-aligned WAV headers
 ; IN:	a0 = APTR value
 ; OUT:	d0 = ULONG value
 
-zzi_le32	moveq	#0,d0
-		move.b	(3,a0),d0
-		lsl.l	#8,d0
-		move.b	(2,a0),d0
-		lsl.l	#8,d0
-		move.b	(1,a0),d0
-		lsl.l	#8,d0
-		move.b	(a0),d0
+zzi_le32	move.l	(a0),d0
+		ror.w	#8,d0
+		swap	d0
+		ror.w	#8,d0
 		rts
 
 zzi_le16	moveq	#0,d0
-		move.b	(1,a0),d0
-		lsl	#8,d0
-		move.b	(a0),d0
+		move.w	(a0),d0
+		ror.w	#8,d0
 		rts
 
 ;----------------------------------------
-; read a big endian long byte by byte, the address may be odd
+; read an unaligned big endian long (ID3 tags and Ogg packets)
 ; IN:	a0 = APTR value
 ; OUT:	d0 = ULONG value
 
@@ -1925,6 +1912,11 @@ zz9000_t_norate		dc.b	"audio: ZZ9000AX: the audio fabric has no source rate leas
 zz9000_t_busy		dc.b	"audio: ZZ9000AX: no free direct ring lease, status %ld",0
 zz9000_t_noidle		dc.b	"audio: ZZ9000AX: the firmware refuses a lease with IDLE_PAUSED (status %ld), update the firmware",0
 zz9000_t_badgrant	dc.b	"audio: ZZ9000AX: unusable lease: slot %ld generation %ld ring $%lx capacity %ld control $%lx",0
+zz9000_e_oldlib	dc.b	"ZZ9000AX needs zz9k.library 2.44 or later.",0
+zz9000_e_noidle	dc.b	"ZZ9000AX needs firmware with paused audio leases.",0
+zz9000_e_acquire	dc.b	"ZZ9000AX could not acquire an audio lease. See WHDLoad Trace.",0
+zz9000_e_badgrant	dc.b	"ZZ9000AX firmware returned an unusable audio lease. See WHDLoad Trace.",0
+zz9000_t_acquire	dc.b	"audio: ZZ9000AX: could not acquire a direct ring lease, status %ld",0
 zz9000_t_ok		dc.b	"audio: ZZ9000AX: lease slot %ld generation %ld ring capacity %ld at $%lx, control at $%lx",0
 zz9000_t_stat		dc.b	"audio: ZZ9000AX: tracks %ld, refused %ld, interrupts %ld, suspend %ld, resume %ld, lease %s (firmware status %ld)",0
 zz9000_t_refused	dc.b	"audio: ZZ9000AX: last track refusal: %s",0

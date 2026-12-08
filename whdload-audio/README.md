@@ -21,20 +21,18 @@ that allows it.
   interrupt (`INTB_PORTS`). The plugin is ignored on a 68000, and needs a CPU
   with a movable VBR, so a 68010 or newer.
 - A ZZ9000 on Zorro III. Zorro II is not supported.
-- Firmware that advertises the audio fabric with source-rate leases
-  (`ZZ9K_CAP_AUDIO_FABRIC`, `ZZ9K_SERVICE_FLAG_AUDIO_FABRIC` and
-  `ZZ9K_SERVICE_FLAG_AUDIO_FABRIC_RATE`) that also accepts the acquire flag
-  `ZZ9K_AUDIO_RING_ACQUIRE_FLAG_IDLE_PAUSED` (bit 2, see `docs/audio-fabric.md`
-  in zz9000-firmware; there is no service flag for it, firmware without it
-  answers `BAD_REQUEST` and the driver reports no hardware), and
-  `zz9k.library` 2.44 or newer, both from the same release as the drivers.
+- Firmware with the audio fabric, source-rate leases, and the
+  `ZZ9K_AUDIO_RING_ACQUIRE_FLAG_IDLE_PAUSED` acquire flag (bit 2; see
+  `docs/audio-fabric.md` in zz9000-firmware). There is no service flag for
+  it; firmware without support returns `BAD_REQUEST`. Use `zz9k.library`
+  2.44 or newer and firmware from the same release as the drivers.
 - For FLAC, MP3 and Ogg Vorbis, firmware that accepts
   `ZZ9K_AUDIO_RING_ACQUIRE_FLAG_CODEC` (bit 3). Firmware that refuses this
   flag can still play WAV over a source-rate lease.
-- INT2 mode of the card: `ENV:ZZ9K_INT2` or `int2 = on` in `ZZ9000.CFG`, as for
-  AHI. WHDLoad calls the plugin from the level 2 interrupt only, and the card
-  interrupt has to arrive there. In INT6 mode the driver reports no hardware
-  and WHDLoad runs without audio.
+- INT2 mode of the card. WHDLoad calls the plugin from the level 2 interrupt
+  only. `ENV:ZZ9K_INT2` selects INT2 whenever it exists, even if it contains
+  `0` or `off`. Remove the variable from `ENV:` and `ENVARC:` to use the
+  `int2` setting in `ZZ9000.CFG`.
 
 ## Track files
 
@@ -102,13 +100,13 @@ direct-ring lease. It tries `ZZ9K_OP_AUDIO_RING_ACQUIRE` with `CODEC` and
 retries with a 44100 Hz stereo S16LE `SOURCE_RATE` lease and lists only WAV.
 One lease serves all tracks until `waud_exit` releases it with its
 generation. The firmware converts the source to its 48 kHz output.
-The ring and the control block go into `waud_mem` as non cachable
-serialized memory, so the driver needs no cache operation while WHDLoad has the
-operating system off. WHDLoad maps those pages and the first 4 KiB of the card
-(its registers) that way. The AHI driver and the SDK client helpers call
-`CacheClearE` with `CACRF_ClearD` after every write to the ring and the control
-line instead, because AmigaOS may map the board cachable; the firmware reads
-the ring as a non-coherent producer and invalidates before it copies.
+The driver rejects grants that overlap the first 4 KiB of the card, which
+holds the registers. WHDLoad maps the registers, ring and control block as
+non-cacheable serialized memory while the operating system is off. During
+init, the plugin flushes the first producer line with `CacheClearE` and
+`CACRF_ClearD` because AmigaOS may cache the mapping. AHI and the SDK
+helpers use the same call after each ring or control-line write under
+AmigaOS. The firmware invalidates its cache before it copies ring data.
 
 `waud_play` identifies the format, publishes a start marker with the codec
 and byte cursor, and primes the ring. The card raises its vblank interrupt
@@ -134,9 +132,9 @@ in place.
 
 On a plain source-rate lease, the driver pads a WAV track to a full 20 ms
 source period, or to the firmware's preroll if the track is shorter. WAV
-loops repeat the samples without padding. On older firmware that ignores
-stream markers, `WAUDIRQF_FINISHED` is sent when all frames are written,
-before the old audio has drained.
+loops repeat the samples without padding. The driver reports
+`WAUDIRQF_FINISHED` after the card confirms playback of the last period,
+even on older firmware that ignores stream markers.
 
 For WAV, the driver applies volume as `(sample * volume) >> 15`, with a plain
 copy at `$7fff` for 16 bit stereo. Mono is written to both channels, 8 bit is
@@ -202,12 +200,12 @@ the operating system. WHDLoad has to be started again. The trace file says
 
 ## Trace messages
 
-With the WHDLoad option `Trace` the plugin writes messages to the trace file
-during init and exit. At init, `audio: ZZ9000AX: ...` names why the driver was
-not used (no card, Zorro II, INT2 mode missing, `zz9k.library` missing or older
-than 2.44, no audio fabric or no source rate leases in the firmware, a firmware
-that refuses `IDLE_PAUSED`, no free lease, or an unusable grant) or the lease it
-took (slot, generation, ring capacity and addresses). At exit:
+Setup errors such as missing INT2 mode, incompatible firmware or library,
+and unusable grants report the reason when WHDLoad loads the plugin. If no
+supported card is found or both lease slots are busy, WHDLoad runs without
+music. With `Trace` enabled, `audio: ZZ9000AX: ...` records why the probe
+failed or lists the lease it took (slot, generation, capacity and addresses).
+At exit:
 
 ```
 audio: ZZ9000AX: tracks 4, refused 1, interrupts 1520, suspend 3, resume 3, lease intact (firmware status 0)

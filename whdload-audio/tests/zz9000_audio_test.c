@@ -63,6 +63,8 @@ enum { ID_TRACE, ID_OPENLIB, ID_CLOSELIB, ID_ADDINT, ID_REMINT, ID_CACHE,
 #define ST_PAD      2
 #define ST_FIN      3
 
+enum { WAUDINIT_ERROR = -1, WAUDINIT_OK = 0, WAUDINIT_NOHW = 1 };
+enum { BAD_RING_IN_REGS = 11, BAD_CTRL_IN_REGS };
 enum { ACQ_PCM = 5, ACQ_CODEC = 12 };
 enum { P_STREAM = 24, P_CODEC = 28, P_START = 32, P_STREAM_FLAGS = 40,
        P_GAIN = 48, F_STREAM = 20, F_DECODE = 24, F_ERROR = 28,
@@ -74,6 +76,7 @@ enum { DECODE_IDLE, DECODE_RUNNING, DECODE_DRAINED, DECODE_ERROR };
 enum { ERROR_CORRUPT = 4 };
 
 static u8 *blob;
+static size_t blob_size;
 static u32 *ctl;
 static u8 *vars;
 static u8 board[BOARD_SIZE] __attribute__((aligned(4096)));
@@ -501,6 +504,10 @@ static u32 fw_call(u8 *req, u8 *rep)
         L = &lease[slot];
         ring_off = slot == 1 ? RING1 : RING2;
         ctrl_off = slot == 1 ? CTRL1 : CTRL2;
+        if (cfg.bad_grant == BAD_RING_IN_REGS)
+            ring_off = 0xffc;
+        if (cfg.bad_grant == BAD_CTRL_IN_REGS)
+            ctrl_off = 0xf80;
         lease_reset_output(L);
         memset(L, 0, sizeof(*L));
         L->active = 1;
@@ -704,24 +711,36 @@ static void board_map(int on)
     }
 }
 
-typedef u32 (*chk_t)(void *fn, u32 d0, u32 d1, void *a0, u32 *bad);
+struct call_outputs {
+    u32 bad, a0;
+};
+
+typedef u32 (*chk_t)(void *fn, u32 d0, u32 d1, const void *a0,
+                     struct call_outputs *out);
 
 /* call an entry of the driver with sentinels in the registers it must keep */
-static u32 call(int idx, u32 d0, u32 d1, const void *a0)
+static u32 call_with_a0(int idx, u32 d0, u32 d1, const void *a0, u32 *a0_out)
 {
-    u32 bad = 0, r;
+    struct call_outputs out;
+    u32 r;
     chk_t chk = (chk_t)(uintptr_t)(a32(blob) + ctl[C_CALLCHK]);
 
     if (map_board && idx != C_INIT && idx != C_EXIT)
         board_map(1);
     os_forbidden = idx != C_INIT && idx != C_EXIT;
-    r = chk((void *)(uintptr_t)(a32(blob) + ctl[idx]), d0, d1, (void *)a0,
-            &bad);
+    r = chk((void *)(uintptr_t)(a32(blob) + ctl[idx]), d0, d1, a0, &out);
     os_forbidden = 0;
     if (map_board && idx != C_INIT && idx != C_EXIT)
         board_map(0);
-    CHECK(bad == 0, "entry %d changed registers, mask %x", idx, bad);
+    CHECK(out.bad == 0, "entry %d changed registers, mask %x", idx, out.bad);
+    if (a0_out)
+        *a0_out = out.a0;
     return r;
+}
+
+static u32 call(int idx, u32 d0, u32 d1, const void *a0)
+{
+    return call_with_a0(idx, d0, d1, a0, NULL);
 }
 
 static void config_default(void)
@@ -860,17 +879,17 @@ static void run_ms(int ms)
 /* ------------------------------------------------------------------ */
 /* the driver */
 
-static u32 do_init(void)
+static s32 do_init(u32 *a0_out)
 {
-    u32 r;
+    s32 r;
 
     map_board = 0;
     sim_reset();
     board[0xea] = 0;
     board[0xeb] = cfg.cfg_int2 ? 1 : 0;
-    r = call(C_INIT, 0, 0, NULL);
+    r = (s32)call_with_a0(C_INIT, 0, 0, NULL, a0_out);
     note_hw();
-    map_board = r == 0;
+    map_board = r == WAUDINIT_OK;
     return r;
 }
 
@@ -890,7 +909,7 @@ static int fresh_mode(int codec_mode, int pcm_markers)
     hw_enabled = 0;
     finished_count = irq_count = irq_ack_errors = 0;
     os_active = 0;
-    if (do_init() != 0) {
+    if (do_init(NULL) != WAUDINIT_OK) {
         CHECK(0, "init failed");
         return 0;
     }
@@ -1505,109 +1524,132 @@ static void play_and_check(const char *what, const struct wav *w, u32 vol,
     free(exp);
 }
 
+static void expect_init(s32 expected, const char *reason, const char *what)
+{
+    u32 a0 = UINT32_MAX;
+    s32 r = do_init(&a0);
+
+    CHECK(r == expected, "%s: init returned %d, expected %d", what, r, expected);
+    if (expected == WAUDINIT_ERROR) {
+        u32 offset = a0 - a32(blob);
+        const char *msg = offset < blob_size ? (const char *)blob + offset : NULL;
+
+        CHECK(msg && memchr(msg, 0, blob_size - offset) && strstr(msg, reason),
+              "%s: expected an error string containing \"%s\" in a0, got $%08x",
+              what, reason, a0);
+    } else {
+        CHECK(a0 == 0, "%s: expected null a0, got $%08x", what, a0);
+    }
+}
+
 static void test_init(void)
 {
     int i;
     u8 *vp;
     u32 *tab;
 
-    /* refusals, all without an error and with the reason in the trace */
+    /* No hardware or free slot is a quiet skip; unusable setups return an error. */
     config_default();
     cfg.have_expansion = 0;
-    CHECK(do_init() == 1, "no expansion.library");
+    expect_init(WAUDINIT_NOHW, NULL, "no expansion.library");
     CHECK(traced("expansion.library"), "trace %s", tracelog[0]);
 
     config_default();
     cfg.product = 0;
-    CHECK(do_init() == 1, "no card");
+    expect_init(WAUDINIT_NOHW, NULL, "no card");
     CHECK(traced("no ZZ9000 found"), "trace");
     CHECK(opens[0] == closes[0], "expansion.library left open");
 
     config_default();
     cfg.product = 3;
-    CHECK(do_init() == 1, "Zorro II");
+    expect_init(WAUDINIT_NOHW, NULL, "Zorro II");
     CHECK(traced("Zorro II"), "trace");
     CHECK(opens[2] == 0, "zz9k.library opened for a Zorro II card");
 
     config_default();
     cfg.env_int2 = 0;
     cfg.cfg_int2 = 0;
-    CHECK(do_init() == 1, "no INT2");
+    expect_init(WAUDINIT_ERROR, "INT2", "no INT2");
     CHECK(traced("INT2 mode"), "trace");
     CHECK(opens[1] == closes[1], "dos.library left open");
 
     config_default();
     cfg.env_int2 = 0;
     cfg.cfg_int2 = 1;
-    CHECK(do_init() == 0, "int2 = on in ZZ9000.CFG");
+    expect_init(WAUDINIT_OK, NULL, "int2 = on in ZZ9000.CFG");
     CHECK(closes[1] == opens[1], "dos.library left open");
 
     config_default();
     cfg.have_lib = 0;
-    CHECK(do_init() == 1, "no zz9k.library");
+    expect_init(WAUDINIT_ERROR, "zz9k.library", "no zz9k.library");
     CHECK(traced("zz9k.library"), "trace");
 
     config_default();
     cfg.lib_revision = 43;
-    CHECK(do_init() == 1, "zz9k.library 2.43");
+    expect_init(WAUDINIT_ERROR, "zz9k.library 2.44", "zz9k.library 2.43");
     CHECK(traced("too old") && traced("2.43"), "trace %s", tracelog[0]);
     CHECK(opens[2] == 1 && closes[2] == 1, "zz9k.library left open");
 
     config_default();
     cfg.lib_version = 3;
     cfg.lib_revision = 0;
-    CHECK(do_init() == 0, "zz9k.library 3.0");
+    expect_init(WAUDINIT_OK, NULL, "zz9k.library 3.0");
 
     config_default();
     cfg.caps_bits = 0;
-    CHECK(do_init() == 1, "no fabric capability");
+    expect_init(WAUDINIT_ERROR, "audio fabric", "no fabric capability");
     CHECK(traced("audio fabric") && closes[2] == 1, "trace");
 
     config_default();
     cfg.service_flags = SF_RATE;
-    CHECK(do_init() == 1, "no fabric flag");
+    expect_init(WAUDINIT_ERROR, "audio fabric", "no fabric flag");
     CHECK(closes[2] == 1 && acquire_calls == 0, "cleanup");
 
     config_default();
     cfg.service_flags = SF_FABRIC;
-    CHECK(do_init() == 1, "no rate flag");
+    expect_init(WAUDINIT_ERROR, "source rate", "no rate flag");
     CHECK(traced("source rate") && acquire_calls == 0, "trace");
 
     config_default();
     cfg.old_firmware = 1;
-    CHECK(do_init() == 1, "firmware without IDLE_PAUSED");
+    expect_init(WAUDINIT_ERROR, "paused audio leases", "firmware without IDLE_PAUSED");
     CHECK(traced("IDLE_PAUSED") && closes[2] == 1 && V8(V_LIVE) == 0,
           "trace %s", tracelog[0]);
 
     config_default();
     cfg.codec_firmware = 1;
     cfg.slot_status[1] = 2;
-    CHECK(do_init() == 0, "slot 2 after slot 1 busy");
+    expect_init(WAUDINIT_OK, NULL, "slot 2 after slot 1 busy");
     CHECK(V32(V_SLOT) == 2 && acquire_calls == 2, "slot %u", V32(V_SLOT));
 
     config_default();
     cfg.slot_status[1] = 2;
     cfg.slot_status[2] = 2;
-    CHECK(do_init() == 1, "both slots busy");
+    expect_init(WAUDINIT_NOHW, NULL, "both slots busy");
     CHECK(traced("no free direct ring lease, status 2") && closes[2] == 1,
           "trace %s", tracelog[0]);
     CHECK(V8(V_LIVE) == 0, "state");
 
-    for (i = 1; i <= 10; i++) {
+    for (i = 1; i <= BAD_CTRL_IN_REGS; i++) {
+        char what[24];
+
+        snprintf(what, sizeof(what), "bad grant %d", i);
         config_default();
         cfg.bad_grant = i;
-        CHECK(do_init() == 1, "bad grant %d accepted", i);
-        CHECK(traced("unusable lease"), "bad grant %d: trace", i);
+        expect_init(WAUDINIT_ERROR, "unusable audio lease", what);
+        CHECK(traced("unusable lease"), "%s: trace", what);
         CHECK(release_calls == 1 && released[1] == 1 &&
-              (i == 1 || released_gen[1] == lease[1].gen),
-              "bad grant %d: lease not released", i);
-        CHECK(closes[2] == 1 && V8(V_LIVE) == 0,
-              "bad grant %d: cleanup", i);
+              released_gen[1] == (i == 1 ? 0 : lease[1].gen) &&
+              (i == 1 || !lease[1].active), "%s: lease not released", what);
+        CHECK(closes[2] == 1 && V8(V_LIVE) == 0, "%s: cleanup", what);
+        CHECK(V32(V_RING) == 0 && V32(V_CTRL) == 0 && V32(V_MEM) == 0 &&
+              cache_calls == 0 && be32(lease[1].ctrl) == 0,
+              "%s: published an invalid lease", what);
     }
 
     /* success */
     config_default();
-    CHECK(do_init() == 0, "init");
+    expect_init(WAUDINIT_OK, NULL, "init");
     CHECK(V8(V_LIVE) != 0 && V32(V_SLOT) == 1 && V32(V_GEN) == lease[1].gen,
           "lease variables");
     CHECK(V32(V_HW) == a32(board), "board address");
@@ -1832,6 +1874,52 @@ static void test_sequence_and_replace(void)
     free(eb);
     free(a.data);
     free(b.data);
+}
+
+static void test_first_short_pcm(void)
+{
+    struct wav w = simple_wav(2, 16, 113);
+    const size_t pcm_bytes = (size_t)w.frames * 4;
+    const size_t end = 7 * PERIOD;
+
+    for (int markers = 0; markers <= 1; markers++) {
+        const char *what = markers ? "first short PCM with markers" :
+                                     "first short PCM on legacy firmware";
+        struct lease *L;
+
+        if (!fresh_mode(0, markers))
+            break;
+        L = L1();
+        irq_period = 17;
+        run_ms(101);
+        drv_play(w.data, w.len, 0);
+
+        /* IRQs at 102 and 119 ms finish padding before the 120 ms firmware tick. */
+        run_ms(18);
+        CHECK(irq_count == 2 && be32(L->ctrl + 12) == end &&
+              L->outlen == 0 && L->credited == 0,
+              "%s: seven periods queued before the card plays any audio", what);
+        CHECK(finished_count == 0, "%s: FINISHED before the card starts", what);
+
+        /* The last credit arrives between IRQs. The next IRQ must report it. */
+        while (L->credited < end && t_ms < 1000)
+            tick_ms();
+        CHECK(L->credited == end && finished_count == 0,
+              "%s: credits at drain %llu, FINISHED count %d", what,
+              (unsigned long long)L->credited, finished_count);
+        run_ms(irq_period - t_ms % irq_period);
+        CHECK(finished_count == 1, "%s: no FINISHED on the IRQ after drain", what);
+        run_ms(1000);
+        CHECK(finished_count == 1, "%s: FINISHED count %d", what, finished_count);
+
+        CHECK(L->starts == (unsigned)markers, "%s: marker starts %u", what, L->starts);
+        CHECK(L->outlen == end, "%s: output %zu bytes, expected %zu",
+              what, L->outlen, end);
+        check_stream(what, w.pcm, pcm_bytes, 0, L);
+        check_zero(what, pcm_bytes, end, L);
+        drv_exit();
+    }
+    free(w.data);
 }
 
 static void test_short(void)
@@ -2373,6 +2461,7 @@ int main(int argc, char **argv)
         return 2;
     }
     memcpy(blob, file, (size_t)size);
+    blob_size = (size_t)size;
     ctl = (u32 *)(blob + *(u32 *)blob);
     vars = blob + ctl[C_VARS];
     world_setup();
@@ -2384,6 +2473,7 @@ int main(int argc, char **argv)
     test_loop_stop();
     test_sequence_and_replace();
     test_short();
+    test_first_short_pcm();
     test_parser();
     test_refusal_pauses();
     test_os_active();
