@@ -7,12 +7,51 @@
 int main(void)
 {
     unsigned replies = 0;
+    unsigned reads;
     enum zzusb_interrupt_action action;
+    struct zzusb_event_fallback fallback = { 0 };
 
     assert(!zzusb_event_interrupt_pending(0));
     assert(!zzusb_event_interrupt_pending(1U | 2U | 4U));
     assert(zzusb_event_interrupt_pending(ZZUSB_EVENT_INTERRUPT_BIT));
     assert(ZZUSB_EVENT_ACK_VALUE == ((1U << 3) | (1U << 8)));
+    assert(!zzusb_timer_reap_due(1, 0));
+    assert(!zzusb_timer_reap_due(1, 1U | 2U | 4U | 8U));
+    assert(zzusb_timer_reap_due(1, ZZUSB_EVENT_INTERRUPT_BIT));
+    assert(zzusb_timer_reap_due(0, 0));
+    assert(zzusb_timer_reap_due(0, ZZUSB_EVENT_INTERRUPT_BIT));
+
+    /* Interrupts arrive: the timer runs at the slow period. */
+    assert(zzusb_event_fallback_period_us(&fallback, 1, 10000U, 100000U) ==
+           100000U);
+    zzusb_event_fallback_note(&fallback, 0);
+    assert(zzusb_event_fallback_period_us(&fallback, 1, 10000U, 100000U) ==
+           100000U);
+    /* An endpoint slower than the slow period keeps its own interval. */
+    assert(zzusb_event_fallback_period_us(&fallback, 1, 255000U, 100000U) ==
+           255000U);
+    /* Firmware without events is polled at the endpoint interval. */
+    assert(zzusb_event_fallback_period_us(&fallback, 0, 10000U, 100000U) ==
+           10000U);
+    /* A read that found a waiting completion: the endpoint interval, until
+     * the configured number of reads in a row found nothing. */
+    zzusb_event_fallback_note(&fallback, 1);
+    for (reads = 0; reads < ZZUSB_EVENT_FALLBACK_FAST_READS; reads++) {
+        assert(zzusb_event_fallback_period_us(&fallback, 1, 10000U,
+                                              100000U) == 10000U);
+        if (reads == 10U)
+            zzusb_event_fallback_note(&fallback, 1);
+        else
+            zzusb_event_fallback_note(&fallback, 0);
+    }
+    /* The hit at read 10 restarted the count. */
+    assert(zzusb_event_fallback_period_us(&fallback, 1, 10000U, 100000U) ==
+           10000U);
+    for (reads = 0; reads < 11U; reads++)
+        zzusb_event_fallback_note(&fallback, 0);
+    assert(zzusb_event_fallback_period_us(&fallback, 1, 10000U, 100000U) ==
+           100000U);
+
     assert(!zzusb_interrupt_rearm_on_replace(0, 0, 1));
     assert(!zzusb_interrupt_rearm_on_replace(1, 1, 0));
     assert(zzusb_interrupt_rearm_on_replace(1, 1, 1));

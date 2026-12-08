@@ -57,7 +57,7 @@ layout, command IDs, capability bits, and transfer limits.
 | Area | Driver behavior | Recorded physical evidence |
 |---|---|---|
 | Control, bulk, and mass storage | Control and bulk transfer paths are implemented. | A prior issue-23 report recorded one high-speed storage device as working; the matched pair has not been rerun on hardware. |
-| Persistent interrupt | The driver uses persistent endpoint reuse and event-driven completion. | Host lifecycle and cadence models passed. Sun HID and AX88772C hardware checks remain unrun. |
+| Persistent interrupt | The driver uses persistent endpoint reuse and event-driven completion. A timer reads the event status every 100 ms in case an interrupt was lost, and follows the endpoint interval for a while after it finds one. Firmware without event reporting is polled at the endpoint interval. | Host lifecycle and cadence models passed. Sun HID and AX88772C hardware checks remain unrun. |
 | Simple ISO IN/OUT | Supports explicit and ASAP frame scheduling. | Firmware and driver batch and retirement models passed. No commercial-Poseidon hardware run is recorded. |
 | Realtime ISO IN/OUT and USB Audio | Implements Poseidon add, remove, start, and stop handlers. | UAC1 capture and playback formats, cadence, and soak have not been qualified. |
 | `MIDIStreaming` | Uses descriptor-defined bulk IN/OUT independently of ISO advertisement. | Concurrent audio and MIDI hardware testing has not been recorded. |
