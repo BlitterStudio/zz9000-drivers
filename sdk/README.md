@@ -26,7 +26,7 @@ To use a newer SDK revision, update `SDK_REF`, rebuild with `sdk/build.sh`, and 
 
 ## App runtime
 
-The ZZ9000 app runtime implements AAR API 0.5. The launcher `aar-run` calls the
+The ZZ9000 app runtime implements AAR API 0.6. The launcher `aar-run` calls the
 AAR client library `aar.library`. The firmware SDK builds `aar.library` from
 aar's `client/src/` and its own `sdk/amiga/src/aar_zz9000.c`, and packages it
 with `aar-run`. The library claims an app, loads and starts it and keeps its
