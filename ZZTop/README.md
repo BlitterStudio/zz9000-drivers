@@ -77,7 +77,8 @@ would exceed the firmware file limit is rejected.
 Status is read-only and refreshes the health values twice per second. It shows:
 
 - card model and Zorro II or Zorro III bus;
-- firmware version and advertised features;
+- firmware version, its build id when the firmware reports one, and advertised
+  features;
 - FPGA temperature, its minimum and maximum since ZZTop started, `VCCINT`, and
   `VCCAUX`;
 - ZZ9000AX/audio availability and native-video signal information;
@@ -215,7 +216,11 @@ Fast RAM change takes effect at the next reboot.
 
 The Firmware page shows the installed firmware version and update-protocol
 status. Firmware that reports its patch level shows three numbers, such as
-`2.8.1`; older firmware shows `2.8`.
+`2.8.1`; older firmware shows `2.8`. When the firmware reports a build id, the
+12 hex digits of the source revision it was built from, the id follows the
+version, as in `3.0.0, build e584154ba767`. ` (modified)` after the id means
+the firmware was built from a source tree with local changes. The Status page
+shows the same text.
 
 The support line reads `Firmware accepts and verifies updates.` when the
 firmware checks transfer CRCs, and `Firmware accepts updates; no CRC check.`
@@ -259,6 +264,7 @@ online** then fails with `No TCP/IP stack is running`.
 | `installed` | The installed firmware is the latest release. |
 | `may be newer` | The card cannot report its patch level and the release is a patch release of the same `major.minor`. |
 | `older than installed` | The card runs a newer development build. |
+| `pre-release build installed` | The latest release is 3.0.0 or later and has the installed version number, but the card reports no build id. The card runs a pre-release build of that version, and **Download and install** installs the release. |
 
 Pre-releases are never offered. The archive's `ZZ9000.CFG` is not installed;
 the card keeps its own settings file. ZZTop refuses an image for the other
@@ -302,9 +308,10 @@ Save your work, close other applications and wait for disk activity to stop
 before choosing it. ZZTop closes its window and restarts the card, then
 cold-reboots the Amiga. The display may go blank while the card restarts.
 
-Choose **Later** to keep working and power-cycle the Amiga when ready. If
-ZZTop does not offer a restart, including when the running firmware is too
-old or the card supplies Fast RAM, power-cycle the Amiga to load the new image.
+Choose **Later** to keep working, and switch the Amiga off and on when ready.
+If ZZTop does not offer a restart, including when the running firmware is too
+old or the card supplies Fast RAM, switch the Amiga off and on to load the new
+image.
 
 ## Modules
 

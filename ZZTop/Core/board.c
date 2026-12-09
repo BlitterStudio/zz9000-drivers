@@ -43,6 +43,10 @@ BOOL board_find(void)
 	if (!cd) return FALSE;
 
 	board_refresh_identity();
+	/* The config query's selected key is shared with other tasks. */
+	Forbid();
+	zzcfg_build_id_text((ULONG)board.regs, board.fw_build);
+	Permit();
 	return TRUE;
 }
 
@@ -68,12 +72,16 @@ void board_refresh_identity(void)
 
 void board_fw_version_text(char *buf, ULONG size)
 {
+	int n;
+
 	if (board.fw_patch_known)
-		snprintf(buf, size, "%u.%u.%u", board.fw_version >> 8,
+		n = snprintf(buf, size, "%u.%u.%u", board.fw_version >> 8,
 			board.fw_version & 0xff, board.fw_patch);
 	else
-		snprintf(buf, size, "%u.%u", board.fw_version >> 8,
+		n = snprintf(buf, size, "%u.%u", board.fw_version >> 8,
 			board.fw_version & 0xff);
+	if (board.fw_build[0] && n > 0 && (ULONG)n < size)
+		snprintf(buf + n, size - (ULONG)n, ", build %s", board.fw_build);
 }
 
 /* Two ordered 16-bit reads, as every other bitstream-register client. */

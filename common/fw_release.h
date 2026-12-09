@@ -29,15 +29,21 @@ enum fwrel_compare {
     FWREL_UP_TO_DATE,      /* latest equals the installed version */
     FWREL_NEWER,           /* latest is newer */
     FWREL_INSTALLED_NEWER, /* installed is newer (development build) */
-    FWREL_PATCH_UNKNOWN    /* same major.minor, latest has a patch level the
+    FWREL_PATCH_UNKNOWN,   /* same major.minor, latest has a patch level the
                               card cannot report */
+    FWREL_PRERELEASE       /* latest has the installed version number, but
+                              the card runs a pre-release build of it */
 };
 
 /* Compare the installed version with the latest release. Without
  * `patch_known` only major.minor are trusted; a matching major.minor is
- * then up to date only when the latest patch is 0. */
+ * then up to date only when the latest patch is 0.
+ * `build_id_known` says whether the card reports a firmware build id.
+ * Release builds report one from 3.0.0 on and the pre-release builds of
+ * 3.0.0 do not, so a card without one that matches a release of 3.0.0 or
+ * later runs a pre-release build. Older releases compare as before. */
 enum fwrel_compare fwrel_compare(const struct fwrel_version *installed,
-                                 int patch_known,
+                                 int patch_known, int build_id_known,
                                  const struct fwrel_version *latest);
 
 /* --- Board variants ------------------------------------------------------ */
@@ -90,6 +96,37 @@ int fwrel_json_top_string(const char *json, size_t len, const char *key,
 /* 1 when `value` occurs as a complete JSON string anywhere in the text
  * (used to see whether the release lists an asset name). */
 int fwrel_json_has_string(const char *json, size_t len, const char *value);
+
+/* The start of a release response, kept as it arrives. The caller sets
+ * `data` and `size` and clears `len` and `cut`. Input that does not fit is
+ * dropped and sets `cut`; the JSON readers above never look past `len`. */
+struct fwrel_json_buf {
+    char *data;
+    size_t size;
+    size_t len;
+    int cut;
+};
+
+void fwrel_json_buf_add(struct fwrel_json_buf *b, const uint8_t *data,
+                        size_t len);
+
+enum fwrel_release_result {
+    FWREL_RELEASE_OK,
+    FWREL_RELEASE_TOO_LARGE, /* cut before the tag or the image name */
+    FWREL_RELEASE_NO_TAG,    /* complete, without a usable tag_name */
+    FWREL_RELEASE_BAD_TAG    /* `tag` is set but is not a release version */
+};
+
+/* Read the release tag, its version and whether the release lists the
+ * image for `variant`. GitHub sends tag_name and the assets array ahead
+ * of the release notes, so a cut response is still a result when both the
+ * tag and the image name lie in the stored part. A cut response without
+ * one of them is too large: the missing part may have been dropped. */
+enum fwrel_release_result fwrel_release_read(const struct fwrel_json_buf *b,
+                                             int variant, char *tag,
+                                             size_t tag_size,
+                                             struct fwrel_version *version,
+                                             int *asset_listed);
 
 /* --- HTTP ---------------------------------------------------------------- */
 

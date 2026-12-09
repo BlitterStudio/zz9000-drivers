@@ -38,6 +38,7 @@
 #include "zz9000_hw.h"
 #include "fwup_client.h"
 #include "fwup_amiga.h"
+#include "zzcfg_query.h"
 
 #define ZZFWUPDATE_VERSION "2.5"
 #define ZZFWUPDATE_DATE    "07.12.2026"
@@ -227,7 +228,8 @@ static int do_restore(ULONG board, const char *target, int force) {
     st = fwup_restore_board(board, target);
 
     if (st == FWUP_OK) {
-        printf("Done. Backup promoted to 0:/%s. Reboot to run it.\n", target);
+        printf("Done. Backup promoted to 0:/%s.\n", target);
+        printf("Switch the Amiga off and on to start it.\n");
         return 0;
     }
     if (st == FWUP_ERR_UNKNOWN) {
@@ -251,6 +253,19 @@ static void print_verify_note(int verify_crc) {
            "to the card would not be detected.\n");
 }
 
+/* Name the running firmware build, when the firmware reports its id. */
+static void print_build_id(ULONG board) {
+    char build[ZZ_CFG_BUILD_ID_TEXT_SIZE];
+    int known;
+
+    /* The config query's selected key is shared with other tasks. */
+    Forbid();
+    known = zzcfg_build_id_text(board, build);
+    Permit();
+    if (known)
+        printf("Firmware build: %s\n", build);
+}
+
 static int do_push(ULONG board, const char *src_path, const char *dest_name) {
     struct cli_progress prog = { 0, -1 };
     struct DateStamp started;
@@ -266,6 +281,7 @@ static int do_push(ULONG board, const char *src_path, const char *dest_name) {
 
     printf("ZZ9000 at 0x%08lx, pushing %s -> 0:/%s\n",
            (unsigned long)board, src_path, dest_name);
+    print_build_id(board);
     verify_crc = fwup_board_checks_crc(board);
     print_verify_note(verify_crc);
     flush_stdout();
@@ -322,6 +338,7 @@ static int do_install_bundle(ULONG board, const char *boot_path) {
 
     printf("ZZ9000 at 0x%08lx, installing release from %s\n",
            (unsigned long)board, boot_path);
+    print_build_id(board);
     verify_crc = fwup_board_checks_crc(board);
     print_verify_note(verify_crc);
     flush_stdout();
@@ -335,7 +352,8 @@ static int do_install_bundle(ULONG board, const char *boot_path) {
     if (st == FWUP_OK) {
         printf("Done. Firmware bundle installed.\n");
         if (modules_skipped)
-            printf("Reboot, then run ZZFwUpdate again to install firmware modules.\n");
+            printf("Switch the Amiga off and on, then run ZZFwUpdate again "
+                   "for the modules.\n");
         return 0;
     }
 

@@ -60,7 +60,7 @@ static struct Gadget *g_status;
 static struct Gadget *g_restore;
 static struct Gadget *g_restore_note;
 
-static char installed[32];
+static char installed[48];	/* version, ", build " and the build id text */
 static char path[256];
 static char message[400];
 static char support_text[96] = "Checking update support...";
@@ -158,6 +158,7 @@ static void render_latest(void)
 	case FWREL_NEWER:           state = "update available"; break;
 	case FWREL_UP_TO_DATE:      state = "installed"; break;
 	case FWREL_INSTALLED_NEWER: state = "older than installed"; break;
+	case FWREL_PRERELEASE:      state = "pre-release build installed"; break;
 	default:                    state = "may be newer"; break;
 	}
 	snprintf(latest_text, sizeof(latest_text), "%s - %s", release.tag, state);
@@ -233,15 +234,15 @@ static void finish_boot_change(enum boot_change change, const char *tag)
 
 	if (change == BOOT_RESTORED) {
 		summary = "Previous firmware restored.";
-		set_status("Restored. Power-cycle the Amiga to start it.");
+		set_status("Restored. Switch the Amiga off and on.");
 	} else if (change == BOOT_MODULES_SKIPPED) {
 		summary = "BOOT.bin installed. Repeat the install after restart for modules.";
-		set_status("Power-cycle the Amiga, then repeat the install for modules.");
+		set_status("Switch the Amiga off and on, then install again.");
 	} else {
 		summary = "Firmware installed.";
-		set_status("Installed. Power-cycle the Amiga to start it.");
+		set_status("Installed. Switch the Amiga off and on.");
 	}
-	gt_status("%s Power-cycle the Amiga.", summary);
+	gt_status("%s", status_note);
 	if (zztop_reboot_supported((ULONG)board.regs) &&
 		gt_ask("Restart now|Later", "%s\n\nRestart the ZZ9000 and the Amiga now?\n"
 			"Save your work, close other apps and wait\n"
@@ -335,7 +336,8 @@ static void install(void)
 	caps = fwup_board_capabilities((ULONG)board.regs);
 	if (bundle.module_count && (caps & ZZ_FW_CAP_FWUP_MODULE_DIR) == 0)
 		message_append(&used, "\nThis firmware will install BOOT.bin only. "
-			"Restart, then run the install again for modules.\n");
+			"Switch the Amiga off and on, then run the install again for "
+			"modules.\n");
 	if (gt_ask("Install|Cancel", "%s\nCurrent image kept as BOOT.bak.",
 		message) != 1)
 		return;
@@ -388,6 +390,13 @@ static void check_online(void)
 		break;
 	case FWREL_UP_TO_DATE:
 		set_status("Latest firmware is installed.");
+		break;
+	case FWREL_PRERELEASE:
+		snprintf(status_note, sizeof(status_note),
+			"Installed %u.%u.%u is a pre-release build.",
+			release.version.major, release.version.minor,
+			release.version.patch);
+		gt_page_set_text(g_status, status_note);
 		break;
 	default:
 		set_status("Installed firmware is newer than the release.");

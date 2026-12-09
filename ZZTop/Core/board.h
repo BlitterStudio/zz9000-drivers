@@ -8,6 +8,7 @@
 
 #include <exec/types.h>
 #include "zz9000_hw.h"
+#include "zzcfg_query.h"
 
 /* The ZZ9000 found at startup. `regs` is the Zorro register window
  * (ConfigDev cd_BoardAddr); every other module goes through it. */
@@ -21,6 +22,9 @@ struct board {
 	UWORD fw_caps;          /* ZZ_REG_FW_CAPABILITIES */
 	ULONG zz9k_caps;        /* zz9k.library ZZ9KQueryCaps bits, 0 without */
 	BOOL zz9k_library;      /* zz9k.library opened and answered */
+	/* Build id text from zzcfg_build_id_text, read once at startup; empty
+	 * when the firmware reports none. */
+	char fw_build[ZZ_CFG_BUILD_ID_TEXT_SIZE];
 };
 
 extern struct board board;
@@ -32,7 +36,8 @@ BOOL board_find(void);
  * fixed per boot, but cheap and the source of truth). */
 void board_refresh_identity(void);
 
-/* "2.8.1", or "2.8" when the firmware cannot report its patch level. */
+/* "2.8.1", or "2.8" when the firmware cannot report its patch level.
+ * ", build e584154ba767" follows when the firmware reports a build id. */
 void board_fw_version_text(char *buf, ULONG size);
 
 /* The running bitstream's release variant (enum fwrel_variant), or
