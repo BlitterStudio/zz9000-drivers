@@ -30,9 +30,14 @@ int main(void)
     /* An endpoint slower than the slow period keeps its own interval. */
     assert(zzusb_event_fallback_period_us(&fallback, 1, 255000U, 100000U) ==
            255000U);
-    /* Firmware without events is polled at the endpoint interval. */
+    /* Firmware without events, or an endpoint the worker still has to
+     * act on, keeps the endpoint interval. */
     assert(zzusb_event_fallback_period_us(&fallback, 0, 10000U, 100000U) ==
            10000U);
+    assert(zzusb_interrupt_slot_settled(1, 1, 0));
+    assert(!zzusb_interrupt_slot_settled(0, 1, 0));
+    assert(!zzusb_interrupt_slot_settled(1, 0, 0));
+    assert(!zzusb_interrupt_slot_settled(1, 1, 1));
     /* A read that found a waiting completion: the endpoint interval, until
      * the configured number of reads in a row found nothing. */
     zzusb_event_fallback_note(&fallback, 1);

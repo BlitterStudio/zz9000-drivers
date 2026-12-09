@@ -794,6 +794,24 @@ static int int_pending_for_unit(struct ZZUSBUnit *unit)
     }
     return 0;
 }
+
+static int int_slots_settled_for_unit(struct ZZUSBUnit *unit)
+{
+    for (int i = 0; i < ZZ_INT_PENDING_SLOTS; i++) {
+        struct ZZIntPendingSlot *slot = &IntPendingSlots[i];
+
+        if (slot->unit != unit)
+            continue;
+        if (!zzusb_interrupt_slot_settled(
+                slot->ior != NULL, slot->armed,
+                slot->abort_reply != NULL || slot->abort_requested ||
+                slot->rearm_required || slot->stop_pending ||
+                slot->arm_in_progress || slot->reuse_pending))
+            return 0;
+    }
+    return 1;
+}
+
 static uint32_t int_poll_delay_us_for_unit(struct ZZUSBUnit *unit)
 {
     uint32_t delay_us = 10000U;
@@ -4247,7 +4265,9 @@ static void hotplug_poll_task(void)
 
             if (int_pending_for_unit(unit)) {
                 uint32_t int_delay_us = zzusb_event_fallback_period_us(
-                    &event_fallback[u], unit_reports_events(unit),
+                    &event_fallback[u],
+                    unit_reports_events(unit) &&
+                    int_slots_settled_for_unit(unit),
                     int_poll_delay_us_for_unit(unit), 100000U);
                 any_pending = 1;
                 if (int_delay_us < poll_delay_us)
