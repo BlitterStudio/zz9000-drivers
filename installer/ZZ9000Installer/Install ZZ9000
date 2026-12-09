@@ -561,7 +561,7 @@
 ; --------------------------------------------------------------------
 ; Accelerated AmiSSL core libraries (ZZ9000 TLS offload)
 ; --------------------------------------------------------------------
-; AmiSSL 5.27 applications open amissl_v362.library; AmiSSL 6.1
+; AmiSSL 5.27 applications open amissl_v362.library; AmiSSL 6
 ; applications open amissl_v41x.library. AmiSSL 6 installs alongside 5, so
 ; a system can have either or both: replace each one that is installed.
 
@@ -571,7 +571,7 @@
             (exists "Libs/AmiSSL/68060/amissl_v41x.library")))
    (if (OR (exists "LIBS:AmiSSL/amissl_v362.library")
            (exists "LIBS:AmiSSL/amissl_v41x.library"))
-       (if (askbool (prompt "Install the ZZ9000-accelerated AmiSSL libraries?\n\nReplaces the installed AmiSSL 5.27 (amissl_v362.library) and AmiSSL 6.1 (amissl_v41x.library) core libraries with builds that offload supported TLS crypto to the card; without compatible hardware or firmware they run the stock AmiSSL software paths.\n\nEach original library is backed up with a .bak suffix.")
+       (if (askbool (prompt "Install the ZZ9000-accelerated AmiSSL libraries?\n\nReplaces the installed AmiSSL 5.27 (amissl_v362.library) core with the bundled 5.27 build, and the installed AmiSSL 6 (amissl_v41x.library) core with the bundled 6.2 build. The bundled builds offload supported TLS crypto to the card; without compatible hardware or firmware they run the stock AmiSSL software paths.\n\nEach original library is backed up with a .bak suffix.")
                     (help "Drop-in AmiSSL cores with ZZ9000 crypto offload: amissl_v362.library serves AmiSSL 5 applications, amissl_v41x.library AmiSSL 6 ones. Only libraries already in LIBS:AmiSSL are replaced. Zorro 2 needs a matched stack and shares its small host heap with other SDK clients; an allocation that cannot be made falls back to software. The combined binaries are GPLv3; sources are in the BlitterStudio zz9000-firmware repository."))
            (
               ; Pick the CPU build exactly as AmiSSL's own installer does: default
@@ -623,8 +623,8 @@
                           (newname "amissl_v41x.library.bak")
                           (dest "LIBS:AmiSSL")))
                     (copyfiles
-                       (prompt "Install the accelerated amissl_v41x.library (AmiSSL 6.1) into LIBS:AmiSSL/")
-                       (help "The ZZ9000-accelerated AmiSSL 6.1 core library for the selected CPU, used by applications built for AmiSSL 6.")
+                       (prompt "Install the accelerated amissl_v41x.library (AmiSSL 6.2) into LIBS:AmiSSL/")
+                       (help "The ZZ9000-accelerated AmiSSL 6.2 core library for the selected CPU, used by applications built for AmiSSL 6.")
                        (source (tackon #zz-amissl-dir "amissl_v41x.library"))
                        (dest "LIBS:AmiSSL"))
                  )
@@ -737,13 +737,13 @@
                                  (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000."))
                         (copyfiles
                            (prompt "Install aar.library into LIBS:")
-                           (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
+                           (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. It needs mmu.library 41 or later. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
                            (source "Libs/aar.library")
                            (dest "LIBS:")))
                  )
                  (copyfiles
                     (prompt "Install aar.library into LIBS:")
-                    (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
+                    (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. It needs mmu.library 41 or later. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
                     (source "Libs/aar.library")
                     (dest "LIBS:")))
           ))
@@ -752,7 +752,7 @@
       ; and packages it with its icon and manual, like ZZPlay.
       (copyfiles
          (prompt "Install aar-run into C:")
-         (help "Runs trusted ARM apps on the ZZ9000 through aar.library, which this release includes. See App runtime in Docs/sdk.guide for the board, firmware and library requirements. See Docs/aar-run.guide for ROOT, Workbench ToolTypes, file access and launcher behaviour.")
+         (help "Runs trusted ARM apps on the ZZ9000 through aar.library, which this release includes. It needs mmu.library 41 or later in LIBS:. See App runtime in Docs/sdk.guide for the board, firmware and library requirements. See Docs/aar-run.guide for ROOT, Workbench ToolTypes, file access and launcher behaviour.")
          (source "Tools/aar-run")
          (infos)
          (dest "C:"))
