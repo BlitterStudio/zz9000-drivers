@@ -63,7 +63,7 @@ installer before making the stable firmware available to ZZTop.
    ```
 
    `make build-all` builds the driver components and SDK payloads. It does not
-   build AmiSSL. `amissl/build.sh` produces the required AmiSSL 5.27 and 6.1
+   build AmiSSL. `amissl/build.sh` produces the required AmiSSL 5.27 and 6.2
    libraries for `68020-40` and `68060`, while `tools/package-local.sh`
    stages them only when present. The package command creates
    `zz9000-drivers-vX.Y.Z.lha` after its release check passes.

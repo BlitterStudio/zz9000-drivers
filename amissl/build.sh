@@ -2,7 +2,7 @@
 # Build the ZZ9000-accelerated AmiSSL core libraries (the zz9000-sdk
 # crypto-offload provider compiled into AmiSSL) and collect them into
 # amissl/out/: amissl_v362.library from AmiSSL 5.27 and amissl_v41x.library
-# from AmiSSL 6.1, for each CPU target.
+# from AmiSSL 6.2, for each CPU target.
 #
 # Run on the host: it builds the adtools toolchain image (amissl/Dockerfile)
 # and clones both source trees onto the container's own filesystem — the

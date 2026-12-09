@@ -7,15 +7,15 @@ AmiSSL applications are tied to the major version they were built for, so two li
 | AmiSSL release | OpenSSL | Library | Used by |
 | --- | --- | --- | --- |
 | 5.27 | 3.6 | `amissl_v362.library` | Applications built with the AmiSSL 5 SDK, including ZZPlay |
-| 6.1 | 4.1 | `amissl_v41x.library` | Applications built with the AmiSSL 6 SDK, including ZZTop |
+| 6.2 | 4.1 | `amissl_v41x.library` | Applications built with the AmiSSL 6 SDK, including ZZTop |
 
-Installing AmiSSL 6.1 adds `amissl_v41x.library` and keeps `amissl_v362.library`, so a system upgraded from 5.27 has both.
+Installing AmiSSL 6 adds `amissl_v41x.library` and keeps `amissl_v362.library`, so a system upgraded from 5.27 has both. The bundled core is built on AmiSSL 6.2.
 
 The provider source and AmiSSL patch are in [`sdk/integration/amissl/`](https://github.com/BlitterStudio/zz9000-firmware/tree/master/sdk/integration/amissl) in the firmware repository. This directory builds and stages the libraries for the drivers release.
 
 ## Install
 
-1. Install AmiSSL 5.27, 6.1, or both. The installer replaces whichever of `LIBS:AmiSSL/amissl_v362.library` and `LIBS:AmiSSL/amissl_v41x.library` is present.
+1. Install AmiSSL 5.27, 6.2, or both. The installer replaces whichever of `LIBS:AmiSSL/amissl_v362.library` and `LIBS:AmiSSL/amissl_v41x.library` is present with its bundled build of that version.
 2. Run the ZZ9000 drivers installer and select the accelerated libraries when they are offered.
 3. Select the CPU build that matches the machine. `68020-40` is for 68020, 68030, 68040, and Apollo 68080; `68060` is for 68060 and Amithlon.
 

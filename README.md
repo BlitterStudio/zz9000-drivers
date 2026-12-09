@@ -27,7 +27,7 @@ shared-memory layout before SDK services are exposed.
 | [SD-card boot](sd-boot/README.md) | `zzsd.device` in `BOOT.bin`, which boots an HDF file from the FAT-formatted microSD card. |
 | [ZZTop](ZZTop/README.md) | The `ZZTop` control panel. |
 | [SDK runtime payloads](sdk/README.md) | SDK-built `zz9k.library`, `aar.library`, `mpega.library`, `zz9k-picture.datatype`, `zz9k-sound.datatype`, SDK tools, ZZPlay, and aar-run. |
-| [AmiSSL provider](amissl/README.md) | CPU-specific `amissl_v362.library` (AmiSSL 5.27) and `amissl_v41x.library` (AmiSSL 6.1) builds with supported ZZ9000 TLS crypto offload. |
+| [AmiSSL provider](amissl/README.md) | CPU-specific `amissl_v362.library` (AmiSSL 5.27) and `amissl_v41x.library` (AmiSSL 6.2) builds with supported ZZ9000 TLS crypto offload. |
 
 ## Install from a release
 
@@ -39,8 +39,9 @@ shared-memory layout before SDK services are exposed.
 
 The installer places the drivers, tools, icons, optional Picasso96 settings,
 and optional Roadshow template. It also stages the SDK runtime and selects
-the matching AmiSSL builds for the detected CPU when AmiSSL 5.27 or 6.1 is
-installed. Its AmiGuide manuals install beside ZZTop and ZZPlay
+the matching AmiSSL builds for the detected CPU when AmiSSL 5.27 or 6 is
+installed. The AmiSSL 6 core in the package is built on 6.2 and replaces any
+installed AmiSSL 6 core. Its AmiGuide manuals install beside ZZTop and ZZPlay
 or into the documentation drawer selected during installation.
 
 ZZTop and ZZPlay install in `SYS:Utilities/ZZ9000/`. Expert installation can
