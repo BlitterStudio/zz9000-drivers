@@ -162,7 +162,7 @@ GitHub for a newer firmware release and install the complete bundle.
 | SD boot | `zzsd.device` is embedded in `BOOT.bin`; its 7424-byte boot-ROM limit is checked by CI. |
 | Configuration | Firmware 2.3 or newer reads `ZZ9000.CFG`. |
 | Display power management | Picasso96 DPMS needs firmware 2.7 or newer with the matching rebuilt bitstream. |
-| USB | Interrupt and ISO paths require the matched firmware 2.9 and `zzusbhw.device` 2.2 pair. The [USB manual](usb-poseidon/README.md) and [qualification matrix](docs/usb-qualification-matrix.md) record tested devices and pending qualification. |
+| USB | Use matching firmware and drivers with USB proxy protocol v2 for interrupt and ISO transfers. The [USB manual](usb-poseidon/README.md) and [qualification matrix](docs/usb-qualification-matrix.md) record tested devices and pending qualification. |
 | RTG 2.9.0 | `ZZ9000.card` 2.14 requires matching firmware 2.9.0 and its matching bitstream because it changes the Zorro III P96/firmware memory boundary. |
 | Zorro II SDK services | Generation 1 supplies a 64 KiB host heap; generation 2 supplies a 16 KiB host heap and reserves 48 KiB for the audio direct ring. The [SDK manual](sdk/README.md) lists supported payloads, PIP limits, fallbacks, and qualification status. |
 | App runtime | The [SDK manual](sdk/README.md#app-runtime) lists the board, firmware, and library requirements for `aar-run` and `aar.library`. |

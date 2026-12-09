@@ -39,9 +39,9 @@ so reboot after changing it.
 
 ## Driver and firmware compatibility
 
-The recorded matched pair is firmware 2.9 and `zzusbhw.device` 2.2. The driver
-uses `QUERY_CAPS` to negotiate version 2 of the USB proxy protocol at startup.
-Firmware version 2 provides request IDs, controller epochs, diagnostics,
+Use the driver and firmware from the same release. The driver uses
+`QUERY_CAPS` to negotiate version 2 of the USB proxy protocol at startup.
+That protocol provides request IDs, controller epochs, diagnostics,
 persistent interrupt queues, ISO batches, and a maintenance mailbox.
 
 With firmware that does not accept version 2 negotiation, the driver uses the
@@ -84,7 +84,7 @@ storage-only driver, and the installer prompts to delete it after installing
 
 | Symptom | Collect or check |
 |---|---|
-| No ISO capability | Check for firmware 2.9 and `zzusbhw.device` 2.2, then run the matching `ZZDiag`. Legacy fallback hides ISO. |
+| No ISO capability | Check that the firmware and driver came from the same release, then run its `ZZDiag` to check the advertised USB capabilities. Legacy fallback hides ISO. |
 | Device is not detected | Collect `ZZDiag`, Poseidon's `PsdErrorlog`, Trident binding output, VID:PID, speed, hub address and port, and TT type. |
 | A transfer stops or returns an error | Record the last successful action, driver and firmware epochs, counters, queue state, schedule bits, and recent `ZZDiag` events. |
 | An audio product string ends in `?` | Collect the raw string-descriptor bytes and the control requested and actual lengths. Do not replace Poseidon files or patch displayed text. |

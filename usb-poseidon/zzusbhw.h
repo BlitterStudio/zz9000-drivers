@@ -45,7 +45,7 @@
 
 #define DEVICE_NAME      "zzusbhw.device"
 #define DEVICE_VERSION   2
-#define DEVICE_REVISION  2
+#define DEVICE_REVISION  4
 
 #define ZZ_NUM_PORTS     1
 #define ZZUSB_UHCMD_GET_DIAGNOSTICS 0x7a00

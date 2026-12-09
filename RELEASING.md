@@ -3,9 +3,9 @@
 A ZZ9000 release publishes firmware ZIPs from
 [`zz9000-firmware`](https://github.com/BlitterStudio/zz9000-firmware) and an
 installer LHA from
-[`zz9000-drivers`](https://github.com/BlitterStudio/zz9000-drivers). Release
-the firmware first, pin that firmware in the drivers repository, then publish
-the drivers installer with the same `vX.Y.Z` tag.
+[`zz9000-drivers`](https://github.com/BlitterStudio/zz9000-drivers). Build
+the matched pair before creating either tag. Publish the stable drivers
+installer before making the stable firmware available to ZZTop.
 
 | Repository | Published artifact |
 | --- | --- |
@@ -23,47 +23,29 @@ the drivers installer with the same `vX.Y.Z` tag.
 
 ## Procedure
 
-1. Choose the version and prepare both repositories.
+1. Choose the version and prepare the firmware.
 
-   Use `vX.Y.Z` for a normal release. Update the firmware version in
-   `ZZ9000_proto.sdk/ZZ9000OS/src/main.c` (`REVISION_MAJOR` and
-   `REVISION_MINOR`) and update the version of every changed driver binary.
-   Update release notes for any compatibility change. If the release changes
-   the Zorro 2 aperture layout, tell users to install matching firmware and
-   bitstream, `ZZ9000.card`, SDK payloads, and accelerated AmiSSL together.
+   Use `vX.Y.Z-rcN` for a release candidate and `vX.Y.Z` for stable. Set
+   `REVISION_MAJOR`, `REVISION_MINOR`, and `REVISION_PATCH` in the firmware's
+   `ZZ9000_proto.sdk/ZZ9000OS/src/main.c`. All candidates for one release
+   report the same numeric version. Record the commit and archive hashes
+   to tell them apart. Freeze the firmware commit after CI passes.
 
-2. Publish the firmware release.
+2. Pin the installer to that firmware commit before tagging.
 
-   Merge the intended firmware changes, push the commit, and wait for its CI
-   run to pass. Create and push the tag:
+   Put the full 40-character firmware commit ID on the only line of
+   `sdk/SDK_REF`. The commit must be reachable in the firmware repository.
+   Update the versions of changed driver binaries and document compatibility
+   changes. If the release changes the Zorro II aperture layout, tell users
+   to install the firmware, bitstream, `ZZ9000.card`, SDK payloads, and
+   accelerated AmiSSL together.
 
-   ```sh
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
+3. Build and verify the matching drivers commit in CI.
 
-   The firmware workflow builds release assets on every run. For a `v*` tag,
-   it requires the complete asset set and publishes a GitHub release after its
-   required jobs finish.
-
-3. Pin the drivers repository to the tagged firmware commit.
-
-   Resolve the commit that the firmware tag identifies, then place that
-   40-character commit ID on the only line of `sdk/SDK_REF`:
-
-   ```sh
-   git -C ../zz9000-firmware rev-parse vX.Y.Z^{commit}
-   ```
-
-   Commit and push the `SDK_REF` change. Wait for the drivers CI run to pass
-   before tagging the drivers repository. The `sdk` and `amissl` CI jobs build
-   from this pin, and the installer job checks out the same commit to generate
-   its AmiGuide manuals. The `amissl` job keys its cache on the firmware paths
-   the build reads (`sdk/integration/amissl`, `sdk/amiga/provider`,
-   `sdk/host`, `sdk/include`, `sdk/tools`) and on `amissl/Dockerfile` and
-   `amissl/build.sh`. When none of them changed since the last release, both
-   the master run and the tag run reuse the libraries instead of spending most
-   of an hour rebuilding them.
+   The `sdk` and `amissl` jobs build from `sdk/SDK_REF`. The installer job
+   uses that same commit to generate the AmiGuide manuals. The AmiSSL build
+   caches on the inputs it reads, so a tag run can reuse libraries built
+   on a branch when those inputs are unchanged.
 
    `sdk/build.sh` and `amissl/build.sh` select an SDK tree in this order:
    `ZZ9000_SDK`, a sibling `../zz9000-firmware/sdk` checkout, then a clone at
@@ -86,25 +68,27 @@ the drivers installer with the same `vX.Y.Z` tag.
    stages them only when present. The package command creates
    `zz9000-drivers-vX.Y.Z.lha` after its release check passes.
 
-5. Publish the drivers installer.
+5. Tag the matched pair after approval.
 
-   After the `SDK_REF` commit has passed CI, create the same tag in the drivers
-   repository and push it:
+   Set `TAG` to the approved tag, and `FIRMWARE_COMMIT` and `DRIVERS_COMMIT`
+   to the exact commits that passed CI. Push the firmware tag first.
 
    ```sh
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
+   git -C ../zz9000-firmware tag -a "$TAG" "$FIRMWARE_COMMIT" -m "$TAG"
+   git -C ../zz9000-firmware push origin "refs/tags/$TAG"
+   git tag -a "$TAG" "$DRIVERS_COMMIT" -m "$TAG"
+   git push origin "refs/tags/$TAG"
    ```
 
-   The drivers workflow rebuilds its required artifacts for the tag. Its
-   `release` job assembles an installer on all workflow runs, but creates a
-   GitHub release only for a `refs/tags/v*` ref.
+   The firmware workflow requires the complete set of variant ZIPs. The
+   drivers workflow assembles and attaches the installer LHA. A tag with a
+   suffix publishes as a prerelease; a stable tag creates a draft.
 
-6. Verify both published releases.
+6. Verify both releases.
 
    ```sh
-   gh release view vX.Y.Z -R BlitterStudio/zz9000-firmware
-   gh release view vX.Y.Z -R BlitterStudio/zz9000-drivers
+   gh release view "$TAG" -R BlitterStudio/zz9000-firmware
+   gh release view "$TAG" -R BlitterStudio/zz9000-drivers
    ```
 
    Inspect the drivers LHA. It must include the SDK runtime payloads and
@@ -115,13 +99,21 @@ the drivers installer with the same `vX.Y.Z` tag.
    (`sdk/out/Libs/aar.library`, `sdk/out/C/aar-run`, `sdk/out/C/aar-run.info`
    and `sdk/out/Docs/aar-run.guide`).
 
+   Confirm that the RC has not displaced the current stable release in
+   GitHub Latest. For stable, stage the qualified RC payloads in the two
+   drafts and verify the downloads before publishing. Publish the drivers
+   first, then the firmware as Latest so ZZTop can offer the update.
+
 ## Tag and packaging rules
 
 Both workflows run for branch pushes, pull requests, manual dispatches, and
-`v*` tag pushes. A tag beginning with `v` creates a GitHub release. A tag that
-contains a hyphen is marked as a prerelease. The workflows do not enforce
-matching firmware and drivers tag names, so keep that coordination in the
-release procedure.
+`v*` tag pushes. Only a tag push creates a GitHub release. The workflows do
+not check matching tag names; use the same tag in both repositories.
+A retry refuses to create a second release for an existing tag, including a
+draft. If creation stopped after leaving an incomplete draft, review that
+draft before deciding whether to finish it or delete it and retry.
+Never replace the files under a published candidate tag. If a candidate
+needs a fix, build and qualify a new matched pair under the next RC tag.
 
 `tools/check-release.sh` checks the complete local installer input set. It
 also rejects `sd-boot/zzsd.device` at 7,424 bytes or larger; the maximum size
