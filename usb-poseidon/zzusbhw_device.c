@@ -794,6 +794,24 @@ static int int_pending_for_unit(struct ZZUSBUnit *unit)
     }
     return 0;
 }
+
+static int int_slots_settled_for_unit(struct ZZUSBUnit *unit)
+{
+    for (int i = 0; i < ZZ_INT_PENDING_SLOTS; i++) {
+        struct ZZIntPendingSlot *slot = &IntPendingSlots[i];
+
+        if (slot->unit != unit)
+            continue;
+        if (!zzusb_interrupt_slot_settled(
+                slot->ior != NULL, slot->armed,
+                slot->abort_reply != NULL || slot->abort_requested ||
+                slot->rearm_required || slot->stop_pending ||
+                slot->arm_in_progress || slot->reuse_pending))
+            return 0;
+    }
+    return 1;
+}
+
 static uint32_t int_poll_delay_us_for_unit(struct ZZUSBUnit *unit)
 {
     uint32_t delay_us = 10000U;
@@ -808,9 +826,10 @@ static uint32_t int_poll_delay_us_for_unit(struct ZZUSBUnit *unit)
                   ? (uint32_t)ior->iouh_Interval * 1000U
                   : 10000U;
         /*
-         * Firmware events still wake the worker immediately. This timer
-         * is only a lost-IRQ fallback, so cap it at 200 Hz rather than
-         * hammering the Zorro mailbox at a gaming mouse's 1 kHz interval.
+         * Firmware events wake the worker immediately. This is the period
+         * of the fallback timer when events cannot be relied on (see
+         * zzusb_event_fallback_period_us); cap it at 200 Hz rather than
+         * following a gaming mouse's 1 kHz interval.
          */
         if (candidate < 5000U)
             candidate = 5000U;
@@ -4041,6 +4060,48 @@ roothub_done:
     return still_pending;
 }
 
+static int unit_reports_events(struct ZZUSBUnit *unit)
+{
+    struct ZZUSBProtocolState *state = protocol_state_for(
+        (volatile uint8_t *)unit->zz_Registers);
+
+    return state && (state->capabilities & ZZUSB_CAP_EVENT_IRQ) != 0;
+}
+
+/*
+ * The fallback timer expired. Returns whether the armed endpoints have to
+ * be reaped: a unit whose firmware reports events shows a waiting
+ * completion in its status register, and the acknowledge the interrupt
+ * server would have written is written here. The result of each read sets
+ * the timer period for that unit (zzusb_event_fallback).
+ */
+static int timer_reap_due(struct zzusb_event_fallback *fallback)
+{
+    int due = 0;
+
+    for (int u = 0; u < ZZ_NUM_PORTS; u++) {
+        struct ZZUSBUnit *unit = &PollBase->zz_Units[u];
+        volatile UWORD *status_reg;
+        int pending;
+
+        if (!unit->zz_Enabled || !unit->zz_Registers)
+            continue;
+        if (!unit_reports_events(unit)) {
+            due |= zzusb_timer_reap_due(0, 0);
+            continue;
+        }
+        status_reg = (volatile UWORD *)
+            ((uint8_t *)unit->zz_Registers + 0x04);
+        pending = zzusb_timer_reap_due(1, *status_reg);
+        zzusb_event_fallback_note(&fallback[u], pending);
+        if (!pending)
+            continue;
+        *status_reg = ZZUSB_EVENT_ACK_VALUE;
+        due = 1;
+    }
+    return due;
+}
+
 static void hotplug_poll_task(void)
 {
     /*
@@ -4110,8 +4171,10 @@ static void hotplug_poll_task(void)
     uint32_t root_poll_elapsed_us = 100000U;
     struct zzusb_worker_timer worker_timer;
     uint64_t timer_started_us = 0;
+    struct zzusb_event_fallback event_fallback[ZZ_NUM_PORTS];
 
     zzusb_worker_timer_init(&worker_timer);
+    memset(event_fallback, 0, sizeof(event_fallback));
 
     for (;;) {
         int any_pending = 0;
@@ -4128,7 +4191,8 @@ static void hotplug_poll_task(void)
         reap_events = USBEventPending != 0;
         USBEventPending = 0;
         Enable();
-        reap_events |= timer_poll_due;
+        if (timer_poll_due && timer_reap_due(event_fallback))
+            reap_events = 1;
         timer_poll_due = 0;
         if (root_poll_due)
             root_poll_elapsed_us = 0;
@@ -4200,8 +4264,11 @@ static void hotplug_poll_task(void)
             poll_int_pending(PollBase, unit, reap_events);
 
             if (int_pending_for_unit(unit)) {
-                uint32_t int_delay_us =
-                    int_poll_delay_us_for_unit(unit);
+                uint32_t int_delay_us = zzusb_event_fallback_period_us(
+                    &event_fallback[u],
+                    unit_reports_events(unit) &&
+                    int_slots_settled_for_unit(unit),
+                    int_poll_delay_us_for_unit(unit), 100000U);
                 any_pending = 1;
                 if (int_delay_us < poll_delay_us)
                     poll_delay_us = int_delay_us;
