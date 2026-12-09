@@ -75,6 +75,7 @@ static UBYTE advanced_yes[] = "1";
 static UBYTE advanced_no[] = "0";
 static BOOL minimal_layout;
 static WORD sidebar_width;
+static struct gt_window_box window_box;
 static char create_failure[160];
 
 static struct NewMenu menus[] = {
@@ -107,12 +108,6 @@ static void set_failure(const char *fmt, ...)
 	va_end(ap);
 }
 
-/* Return the screen height available to the complete window. */
-static WORD usable_height(struct Screen *s)
-{
-	return (WORD)(s->Height - s->BarHeight - 1);
-}
-
 /* Measure the widest page-list name in the actual screen font. */
 static WORD measure_sidebar(void)
 {
@@ -133,24 +128,6 @@ static WORD measure_sidebar(void)
 	return (WORD)(widest + max_word(24, gt_layout.font_x * 3));
 }
 
-/* Populate normal, compact, or title-only minimal vertical metrics. */
-static void vertical_metrics(UWORD tier)
-{
-	minimal_layout = tier == 2;
-	gt_layout.compact = tier != 0;
-	if (minimal_layout) {
-		gt_layout.row_height = (WORD)(gt_layout.font_y + 4);
-		gt_layout.row_step = (WORD)(gt_layout.row_height + 1);
-		gt_layout.section_gap = 0;
-		return;
-	}
-	gt_layout.row_height = max_word(14, gt_layout.font_y + 6);
-	gt_layout.row_step = (WORD)(gt_layout.row_height + (tier == 1 ?
-		max_word(2, gt_layout.font_y / 4) : max_word(5, gt_layout.font_y / 2)));
-	gt_layout.section_gap = tier == 1 ? max_word(2, gt_layout.font_y / 4) :
-		max_word(5, gt_layout.font_y / 2);
-}
-
 /* Rows the tallest page declares in its gt_page initialiser (at least the
  * classic ten); every page shares the window, so the body is sized for it. */
 static UWORD body_rows(void)
@@ -164,52 +141,27 @@ static UWORD body_rows(void)
 	return rows;
 }
 
-/* Measure the fixed shell against content rather than the full public screen. */
-static void measure_layout(UWORD tier)
-{
-	WORD screen_inner;
-	WORD wanted_width;
-	WORD status_bottom;
-
-	vertical_metrics(tier);
-	screen_inner = (WORD)(screen->Width - screen->WBorLeft - screen->WBorRight);
-	sidebar_width = measure_sidebar();
-	wanted_width = max_word(570, (WORD)(sidebar_width + 450));
-	gt_layout.border_left = screen->WBorLeft;
-	gt_layout.border_top = (WORD)(screen->WBorTop + gt_layout.font_y + 1);
-	gt_layout.page_top = gt_layout.border_top;
-	gt_layout.width = wanted_width < screen_inner ? wanted_width : screen_inner;
-	gt_layout.page_left = (WORD)(gt_layout.border_left + sidebar_width + 8);
-	gt_layout.page_width = (WORD)(gt_layout.width - sidebar_width - 12);
-	gt_layout.body_top = (WORD)(gt_layout.border_top +
-		(minimal_layout ? 0 : gt_layout.row_step * 2));
-	gt_layout.body_bottom = (WORD)(gt_layout.body_top +
-		gt_layout.row_step * (WORD)body_rows());
-	status_bottom = (WORD)(gt_layout.body_bottom + gt_layout.section_gap + gt_layout.row_height);
-	gt_layout.height = (WORD)(status_bottom + (minimal_layout ? 2 : 4) - gt_layout.border_top);
-	gt_layout.page_height = (WORD)(gt_layout.body_bottom - gt_layout.border_top);
-}
-
-/* Include the window title and both window borders in a physical height. */
-static WORD outer_height(void)
-{
-	return (WORD)(screen->WBorTop + gt_layout.font_y + 1 + gt_layout.height +
-		screen->WBorBottom);
-}
-
-/* Retry normal, compact, then minimal layout until the physical window fits. */
+/* Lay the window out for the locked screen, by its own borders, title bar
+ * and font. FALSE when even the minimal layout is taller than the screen. */
 static BOOL layout_fits(void)
 {
-	measure_layout(0);
-	if (outer_height() > usable_height(screen))
-		measure_layout(1);
-	if (outer_height() > usable_height(screen))
-		measure_layout(2);
-	if (outer_height() <= usable_height(screen))
-		return TRUE;
-	if (outer_height() <= screen->Height)
-		return TRUE;
-	return FALSE;
+	struct gt_screen_metrics metrics;
+	BOOL fits;
+
+	sidebar_width = measure_sidebar();
+	metrics.width = screen->Width;
+	metrics.height = screen->Height;
+	metrics.bar_height = screen->BarHeight;
+	metrics.wbor_left = screen->WBorLeft;
+	metrics.wbor_top = screen->WBorTop;
+	metrics.wbor_right = screen->WBorRight;
+	metrics.wbor_bottom = screen->WBorBottom;
+	metrics.font_y = gt_layout.font_y;
+	metrics.sidebar_width = sidebar_width;
+	metrics.rows = body_rows();
+	fits = gt_layout_window(&gt_layout, &metrics, &window_box) != 0;
+	minimal_layout = window_box.tier == GT_TIER_MINIMAL;
+	return fits;
 }
 
 /* Return the window-relative top coordinate of a page row. */
@@ -1118,7 +1070,7 @@ BOOL gt_create(void)
 			"%u-pixel font. Use an 8-pixel screen font (topaz 8)\n"
 			"or a taller screen mode.",
 			(unsigned)screen->Width, (unsigned)screen->Height,
-			(unsigned)(outer_height() - screen->Height),
+			(unsigned)(window_box.outer_height - screen->Height),
 			(unsigned)gt_layout.font_y);
 		return FALSE;
 	}
@@ -1161,8 +1113,8 @@ BOOL gt_create(void)
 	else
 		snprintf(window_title, sizeof(window_title), "%s", ZZTOP_NAME);
 	memset(&nw, 0, sizeof(nw));
-	nw.LeftEdge = (WORD)((screen->Width - gt_layout.width) / 2);
-	nw.TopEdge = (WORD)((usable_height(screen) - outer_height()) / 2 + screen->BarHeight + 1);
+	nw.LeftEdge = window_box.left;
+	nw.TopEdge = window_box.top;
 	nw.Width = gt_layout.width;
 	nw.Height = gt_layout.height;
 	nw.DetailPen = 0;

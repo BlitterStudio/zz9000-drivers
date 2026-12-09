@@ -12,6 +12,7 @@
 #include <libraries/gadtools.h>
 
 #include "frontend.h"
+#include "layout.h"
 
 /* This front end's program name; the version is shared (Core/zztop.h). */
 #define ZZTOP_NAME "ZZTop"
@@ -19,7 +20,6 @@
 #define GT_GID(page, local) ((UWORD)(((page) + 1) * 100 + (local)))
 #define GT_GID_PAGE(id) ((UWORD)((id) / 100 - 1))
 #define GT_GID_LOCAL(id) ((UWORD)((id) % 100))
-#define MAX_WORD(a, b) (((WORD)(a) > (WORD)(b)) ? (WORD)(a) : (WORD)(b))
 
 #define GT_PAGE_ADVANCED 0x0001
 #define GT_PAGE_CHILD    0x0002
@@ -35,26 +35,6 @@ enum gt_page_id {
 	GT_PAGE_MODULES,
 	GT_PAGE_DIAG,
 	GT_PAGE_COUNT
-};
-
-struct gt_layout {
-	const struct TextAttr *font;
-	WORD font_x;
-	WORD font_y;
-	WORD border_left;
-	WORD border_top;
-	WORD width;
-	WORD height;
-	WORD page_left;
-	WORD page_top;
-	WORD page_width;
-	WORD page_height;
-	WORD row_height;
-	WORD row_step;
-	WORD section_gap;
-	WORD body_top;
-	WORD body_bottom;
-	BOOL compact;
 };
 
 struct gt_page {
