@@ -13,9 +13,11 @@ card, and installs or restores firmware.
 ZZTop runs on AmigaOS 3.0 or later. It uses the screen's font and lays its
 window out for it, with compact and minimal forms for small screens: NTSC
 HighRes 640x200 with an 8-pixel font such as topaz 8, and PAL HighRes 640x256
-with fonts up to 13 pixels. On a screen too short for its font, ZZTop says how
-many lines are missing instead of opening. It requires a detected, configured
-ZZ9000.
+with fonts up to 13 pixels. The window, with its title bar and borders, has to
+fit the height of the screen. When it does not fit below the screen's title
+bar, it opens over the lower part of that bar and ends on the last line of the
+screen. On a screen too short for its font, ZZTop says how many lines are
+missing instead of opening. It requires a detected, configured ZZ9000.
 `asl.library` is needed only when choosing a firmware file. **Check online**
 needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
 without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
@@ -34,7 +36,9 @@ Advanced controls** to add Capture and Scenes as indented child pages, and
 Diagnostics as an additional page. This choice is kept in `ENV:ZZTopAdvanced`;
 it is a program setting, not a ToolType.
 
-The selected page has a title and a short description. The footer has a status
+The selected page has a title and a short description. In the minimal form
+the page title is part of the window title, and the description appears in
+the status line when the page is chosen. The footer has a status
 line, **Revert**, and **Save**. The menus provide **Project > About**,
 **Project > Quit**, **Edit > Save**, **Edit > Revert**, and **Settings >
 Advanced controls**, with the shortcuts `?`, `Q`, `S`, `R`, and `A`.

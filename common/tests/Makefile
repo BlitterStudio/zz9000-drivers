@@ -61,6 +61,7 @@ ZZTOP_SETTINGS_CPPFLAGS := $(CFG_CPPFLAGS) -I../../ZZTop/Core \
 ZZTOP_AUDIO_MODEL_TARGET := $(BUILD_DIR)/zztop_audio_model_test
 ZZTOP_REBOOT_TARGET := $(BUILD_DIR)/zztop_reboot_test
 ZZTOP_REBOOT_DIR := ../../ZZTop/Core
+ZZTOP_LAYOUT_TARGET := $(BUILD_DIR)/zztop_layout_test
 
 # Online firmware update helpers. Production inflates with the vendored
 # miniz tinfl; the test builds its fixture archives with host zlib.
@@ -72,6 +73,7 @@ FW_RELEASE_DEPS := $(COMMON_DIR)/fw_release.h $(COMMON_DIR)/miniz/miniz.h \
 
 .PHONY: test clean
 
+test: $(ZZTOP_LAYOUT_TARGET)
 test: $(TARGET) $(CFG_TARGET) $(VCAP_TARGET) $(VCAP_CLIENT_TARGET) $(EDIT_TARGET) $(GAMMA_TARGET) $(GEOMETRY_TARGET) $(CAPTURE_TARGET) $(CAPTURE_LIFECYCLE_TARGET) $(SAMPLING_CALIBRATION_TARGET) $(VCAP_SAMPLING_SCREEN_TARGET) $(ZZTOP_SETTINGS_TARGET) $(ZZTOP_AUDIO_MODEL_TARGET) $(ZZTOP_REBOOT_TARGET) $(FW_RELEASE_TARGET)
 	$(TARGET)
 	$(CFG_TARGET)
@@ -88,6 +90,7 @@ test: $(TARGET) $(CFG_TARGET) $(VCAP_TARGET) $(VCAP_CLIENT_TARGET) $(EDIT_TARGET
 	$(ZZTOP_AUDIO_MODEL_TARGET)
 	$(ZZTOP_REBOOT_TARGET)
 	$(FW_RELEASE_TARGET)
+	$(ZZTOP_LAYOUT_TARGET)
 
 $(TARGET): $(SOURCES) $(DEPS)
 	@mkdir -p $(BUILD_DIR)
@@ -121,6 +124,12 @@ $(ZZTOP_REBOOT_TARGET): zztop_reboot_test.c $(ZZTOP_REBOOT_DIR)/reboot.c \
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Istubs -I../../include -I$(ZZTOP_REBOOT_DIR) $(CFLAGS) -std=c99 \
 		-Werror -DZZTOP_REBOOT_TEST -DZZCFG_TEST_IO -o $@ $(filter %.c,$^)
+
+# ZZTop's window geometry for small and large Workbench screens.
+$(ZZTOP_LAYOUT_TARGET): zztop_layout_test.c ../../ZZTop/GadTools/layout.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -Istubs -I../../ZZTop/GadTools $(CFLAGS) -std=c99 -Werror -o $@ \
+		zztop_layout_test.c
 
 $(VCAP_TARGET): $(VCAP_SOURCES) $(VCAP_DEPS)
 	@mkdir -p $(BUILD_DIR)
