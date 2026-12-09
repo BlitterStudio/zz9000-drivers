@@ -433,7 +433,7 @@ const char device_id_string[] = DEVICE_ID_STRING;
  */
 static const char __attribute__((used)) version_tag[] =
     "$VER: " DEVICE_NAME " " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION)
-    " (31.08.2026) Poseidon USB driver for ZZ9000 "
+    " (07.12.2026) Poseidon USB driver for ZZ9000 "
     "(C) Copyright 2026 Dimitris Panokostas";
 
 

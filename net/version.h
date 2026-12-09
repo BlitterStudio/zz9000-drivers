@@ -10,9 +10,9 @@
 #define _INC_VERSION_H
 
 #define DEVICEVERSION  2
-#define DEVICEREVISION 4
+#define DEVICEREVISION 5
 #define DEVICEEXTRA
 /* #define DEVICEEXTRA Beta */
-#define DEVICEDATE     27.09.2026
+#define DEVICEDATE     07.12.2026
 
 #endif
