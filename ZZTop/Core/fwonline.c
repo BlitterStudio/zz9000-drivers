@@ -87,21 +87,16 @@ void fwonline_record_install(const char *tag)
 
 struct check_sink {
 	struct sink_base base;
-	char *data;
-	ULONG len;
-	BOOL overflow;
+	struct fwrel_json_buf json;
 };
 
+/* Keep the start of the response. https_get reads the rest of a longer
+ * one, and it is dropped here. */
 static int check_data(void *ctx, const UBYTE *data, ULONG len)
 {
 	struct check_sink *s = ctx;
 
-	if (s->len + len >= JSON_MAX) {
-		s->overflow = TRUE;
-		return -1;
-	}
-	memcpy(s->data + s->len, data, len);
-	s->len += len;
+	fwrel_json_buf_add(&s->json, data, len);
 	return 0;
 }
 
@@ -112,7 +107,7 @@ BOOL fwonline_check(int variant, const struct fwonline_hooks *hooks,
 	struct https_sink sink;
 	struct fwrel_version installed;
 	BOOL patch_known;
-	char asset[96];
+	int listed;
 	char err[160];
 	enum https_result result;
 	int status;
@@ -121,10 +116,11 @@ BOOL fwonline_check(int variant, const struct fwonline_hooks *hooks,
 	*cancelled = FALSE;
 	memset(out, 0, sizeof(*out));
 	s.base.hooks = hooks;
-	s.len = 0;
-	s.overflow = FALSE;
-	s.data = AllocVec(JSON_MAX, MEMF_ANY);
-	if (!s.data) {
+	s.json.size = JSON_MAX;
+	s.json.len = 0;
+	s.json.cut = 0;
+	s.json.data = AllocVec(JSON_MAX, MEMF_ANY);
+	if (!s.json.data) {
 		snprintf(msg, size, "%s", "Not enough memory");
 		return FALSE;
 	}
@@ -137,28 +133,33 @@ BOOL fwonline_check(int variant, const struct fwonline_hooks *hooks,
 	if (result == HTTPS_CANCELLED) {
 		*cancelled = TRUE;
 		snprintf(msg, size, "%s", "Check cancelled");
-	} else if (result == HTTPS_SINK_FAILED && s.overflow) {
-		snprintf(msg, size, "%s", "Release information is too large");
 	} else if (result == HTTPS_HTTP_STATUS && status == 404) {
 		snprintf(msg, size, "%s", "No firmware release is published");
 	} else if (result != HTTPS_OK) {
 		describe_failure(result, status, err, "release query", msg, size);
-	} else if (!fwrel_json_top_string(s.data, s.len, "tag_name",
-			out->tag, sizeof(out->tag))) {
-		snprintf(msg, size, "%s", "Release information has no tag");
-	} else if (!fwrel_parse_tag(out->tag, &out->version)) {
-		snprintf(msg, size, "Latest release %s is not a version number",
-			out->tag);
 	} else {
-		fwonline_installed(&installed, &patch_known);
-		out->compare = fwrel_compare(&installed, patch_known,
-			&out->version);
-		out->asset_listed = fwrel_asset_name(out->tag, variant, asset,
-				sizeof(asset)) &&
-			fwrel_json_has_string(s.data, s.len, asset);
-		ok = TRUE;
+		switch (fwrel_release_read(&s.json, variant, out->tag,
+				sizeof(out->tag), &out->version, &listed)) {
+		case FWREL_RELEASE_TOO_LARGE:
+			snprintf(msg, size, "%s", "Release information is too large");
+			break;
+		case FWREL_RELEASE_NO_TAG:
+			snprintf(msg, size, "%s", "Release information has no tag");
+			break;
+		case FWREL_RELEASE_BAD_TAG:
+			snprintf(msg, size, "Latest release %s is not a version number",
+				out->tag);
+			break;
+		case FWREL_RELEASE_OK:
+			fwonline_installed(&installed, &patch_known);
+			out->compare = fwrel_compare(&installed, patch_known,
+				board.fw_build[0] != '\0', &out->version);
+			out->asset_listed = listed != 0;
+			ok = TRUE;
+			break;
+		}
 	}
-	FreeVec(s.data);
+	FreeVec(s.json.data);
 	return ok;
 }
 

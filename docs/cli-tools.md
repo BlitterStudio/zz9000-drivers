@@ -35,8 +35,9 @@ ZZFwUpdate RAM:zz9000-firmware-v2.9.0-zorro3/BOOT.bin
 ```
 
 `ZZ9000.CFG` from a release is never transferred. Firmware that does not
-advertise `ZZ_FW_CAP_FWUP_MODULE_DIR` receives `BOOT.bin` only. Power-cycle
-the Amiga, then run the same command again to install the optional modules.
+advertise `ZZ_FW_CAP_FWUP_MODULE_DIR` receives `BOOT.bin` only. Switch the
+Amiga off and on, then run the same command again to install the optional
+modules.
 
 The existing single-file form derives the card filename from the final
 component of the source path. Give a second argument to choose a different
@@ -61,9 +62,12 @@ exactly `ZZ9K/NAME.ZZM`, with an uppercase 1–8 character `NAME` made from
 and deeper paths are rejected by the CLI.
 
 During a transfer, it prints the card address, source and destination, then
-byte and percentage progress. On success it prints the bytes written and,
-when measurable, elapsed time and throughput. If a transfer fails after it
-starts, the client aborts the temporary card file.
+byte and percentage progress. When the running firmware reports a build id, a
+`Firmware build:` line follows the card address with the 12 hex digits of the
+source revision the firmware was built from, and ` (modified)` when it was
+built from a source tree with local changes. On success it prints the bytes
+written and, when measurable, elapsed time and throughput. If a transfer fails
+after it starts, the client aborts the temporary card file.
 
 ### Transfer verification
 
@@ -106,7 +110,7 @@ support and a saved backup. It can recover a booting firmware that misbehaves;
 if the card no longer boots, restore the card on another computer.
 
 `ZZFwUpdate` does not restart the card. After installing or restoring
-`BOOT.bin`, power-cycle the Amiga to load it. The
+`BOOT.bin`, switch the Amiga off and on to load it. The
 [ZZTop Firmware page](../ZZTop/README.md#firmware) uses the same FWUP protocol
 and can offer a software restart on supported systems.
 

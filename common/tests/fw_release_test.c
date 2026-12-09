@@ -47,31 +47,62 @@ static void test_compare(void) {
     struct fwrel_version latest = { 2, 8, 1 };
 
     printf("test_compare\n");
-    CHECK(fwrel_compare(&installed, 1, &latest) == FWREL_NEWER,
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_NEWER,
           "known patch below latest is an update");
     installed.patch = 1;
-    CHECK(fwrel_compare(&installed, 1, &latest) == FWREL_UP_TO_DATE,
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_UP_TO_DATE,
           "same version is up to date");
     installed.patch = 2;
-    CHECK(fwrel_compare(&installed, 1, &latest) == FWREL_INSTALLED_NEWER,
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_INSTALLED_NEWER,
           "development build ahead of release");
     /* Firmware without the patch register reports 2.8 for 2.8.0 and 2.8.1. */
     installed.patch = 0;
-    CHECK(fwrel_compare(&installed, 0, &latest) == FWREL_PATCH_UNKNOWN,
+    CHECK(fwrel_compare(&installed, 0, 0, &latest) == FWREL_PATCH_UNKNOWN,
           "unknown patch with a patch release is undecided");
     latest.patch = 0;
-    CHECK(fwrel_compare(&installed, 0, &latest) == FWREL_UP_TO_DATE,
+    CHECK(fwrel_compare(&installed, 0, 0, &latest) == FWREL_UP_TO_DATE,
           "unknown patch against X.Y.0 is up to date");
     latest.minor = 9;
-    CHECK(fwrel_compare(&installed, 0, &latest) == FWREL_NEWER,
+    CHECK(fwrel_compare(&installed, 0, 0, &latest) == FWREL_NEWER,
           "newer minor wins regardless of patch");
     latest.major = 2; latest.minor = 2;
-    CHECK(fwrel_compare(&installed, 0, &latest) == FWREL_INSTALLED_NEWER,
+    CHECK(fwrel_compare(&installed, 0, 0, &latest) == FWREL_INSTALLED_NEWER,
           "older release is not offered");
     installed.major = 3; installed.minor = 0;
     latest.major = 2; latest.minor = 255;
-    CHECK(fwrel_compare(&installed, 1, &latest) == FWREL_INSTALLED_NEWER,
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_INSTALLED_NEWER,
           "major dominates minor");
+}
+
+/* A release from 3.0.0 on reports a build id; the pre-release builds of
+ * 3.0.0 carry the same version number and report none. */
+static void test_compare_prerelease(void) {
+    struct fwrel_version installed = { 3, 0, 0 };
+    struct fwrel_version latest = { 3, 0, 0 };
+
+    printf("test_compare_prerelease\n");
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_PRERELEASE,
+          "3.0.0 without a build id against release 3.0.0 is a pre-release");
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_UP_TO_DATE,
+          "3.0.0 with a build id against release 3.0.0 is up to date");
+    latest.patch = 1;
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_NEWER,
+          "3.0.0 against release 3.0.1 is an update without a build id");
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_NEWER,
+          "3.0.0 against release 3.0.1 is an update with a build id");
+    installed.patch = 1;
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_PRERELEASE,
+          "a later release without a build id is a pre-release too");
+    installed.patch = 2;
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_INSTALLED_NEWER,
+          "a newer installed version is not a pre-release of the latest");
+
+    installed.major = 2; installed.minor = 9; installed.patch = 1;
+    latest = installed;
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_UP_TO_DATE,
+          "2.9.1 against release 2.9.1 stays up to date without a build id");
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_UP_TO_DATE,
+          "2.9.1 against release 2.9.1 stays up to date with a build id");
 }
 
 /* ---- variants ---- */
@@ -165,6 +196,176 @@ static void test_json(void) {
           "name inside release notes is not an asset");
     CHECK(!fwrel_json_top_string(json, len - 23, "tag_name", out, sizeof(out)),
           "response cut inside the value");
+}
+
+/* ---- release response larger than the buffer it is read into ---- */
+
+/* The buffer ZZTop reads the release query into. */
+#define STORE_BYTES 65536u
+#define STORE_GUARD 16u
+
+static char response[3 * STORE_BYTES];
+static size_t response_len;
+
+static void response_add(const char *text) {
+    size_t n = strlen(text);
+
+    memcpy(response + response_len, text, n);
+    response_len += n;
+    response[response_len] = '\0';
+}
+
+static void response_fill(size_t count) {
+    memset(response + response_len, 'n', count);
+    response_len += count;
+    response[response_len] = '\0';
+}
+
+/* A release object in the member order GitHub sends: tag_name, then the
+ * assets array, then the body text. Each argument is the length of a
+ * string value at that place. */
+static void make_response(size_t before_tag, size_t before_assets,
+                          size_t body) {
+    response_len = 0;
+    response_add("{\"url\":\"https://api.github.com/x\",\"node_id\":\"");
+    response_fill(before_tag);
+    response_add("\",\"tag_name\":\"v3.0.0\",\"name\":\"");
+    response_fill(before_assets);
+    response_add("\",\"assets\":[{\"name\":"
+                 "\"zz9000-firmware-v3.0.0-zorro2.zip\"},{\"name\":"
+                 "\"zz9000-firmware-v3.0.0-zorro3.zip\"}],\"body\":\"");
+    response_fill(body);
+    response_add("\"}");
+}
+
+/* Deliver the response in network-sized pieces into `store`. */
+static void store_response(struct fwrel_json_buf *b, char *store,
+                           size_t size) {
+    size_t off = 0;
+
+    b->data = store;
+    b->size = size;
+    b->len = 0;
+    b->cut = 0;
+    while (off < response_len) {
+        size_t n = response_len - off < 1460 ? response_len - off : 1460;
+
+        fwrel_json_buf_add(b, (const uint8_t *)response + off, n);
+        off += n;
+    }
+}
+
+static int guard_intact(const char *store) {
+    size_t i;
+
+    for (i = 0; i < STORE_GUARD; i++)
+        if (store[STORE_BYTES + i] != 0x5a)
+            return 0;
+    return 1;
+}
+
+static void test_release_read(void) {
+    static char store[STORE_BYTES + STORE_GUARD];
+    static char wide[sizeof(response)];
+    struct fwrel_json_buf b;
+    struct fwrel_version v;
+    char tag[32];
+    const char *name_end;
+    size_t quote;
+    int listed;
+
+    printf("test_release_read\n");
+    memset(store, 0x5a, sizeof(store));
+
+    make_response(8, 8, 200);
+    store_response(&b, store, STORE_BYTES);
+    CHECK(!b.cut && b.len == response_len &&
+          memcmp(store, response, response_len) == 0,
+          "a response that fits is stored whole");
+    memset(&v, 0xff, sizeof(v));
+    listed = -1;
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_OK &&
+          strcmp(tag, "v3.0.0") == 0 && v.major == 3 && v.minor == 0 &&
+          v.patch == 0 && listed == 1,
+          "tag, version and listed image of a complete response");
+    listed = -1;
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_A500, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_OK && listed == 0,
+          "a complete response without the image is a release without it");
+
+    /* Exactly as large as the buffer: nothing is dropped. */
+    make_response(8, 8, 200);
+    response_fill(STORE_BYTES - response_len);
+    store_response(&b, store, STORE_BYTES);
+    CHECK(response_len == STORE_BYTES && !b.cut && b.len == STORE_BYTES,
+          "a response of exactly the buffer size is not cut");
+
+    /* Long release notes push the response past the buffer. */
+    make_response(8, 8, 70000);
+    store_response(&b, store, STORE_BYTES);
+    CHECK(response_len > STORE_BYTES && b.cut && b.len == STORE_BYTES &&
+          memcmp(store, response, STORE_BYTES) == 0 && guard_intact(store),
+          "an oversized response keeps its first 65536 bytes and no more");
+    memset(&v, 0xff, sizeof(v));
+    tag[0] = '\0';
+    listed = -1;
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_OK &&
+          strcmp(tag, "v3.0.0") == 0 && v.major == 3 && v.minor == 0 &&
+          v.patch == 0 && listed == 1,
+          "tag and image ahead of long release notes are found");
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_A500, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_TOO_LARGE,
+          "an image missing from a cut response is not reported as absent");
+
+    make_response(8, 66000, 200);
+    store_response(&b, store, STORE_BYTES);
+    CHECK(b.cut && fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag,
+                                      sizeof(tag), &v, &listed) ==
+          FWREL_RELEASE_TOO_LARGE,
+          "image name beyond the stored part is too large");
+
+    make_response(66000, 8, 200);
+    store_response(&b, store, STORE_BYTES);
+    CHECK(b.cut && fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag,
+                                      sizeof(tag), &v, &listed) ==
+          FWREL_RELEASE_TOO_LARGE,
+          "tag beyond the stored part is too large");
+
+    /* The cut falls on the closing quote of the image name. The bytes
+     * behind the stored part hold the rest of the response, so a reader
+     * that looked past the stored length would find the name. */
+    make_response(8, 0, 200);
+    name_end = strstr(response, "zorro3.zip\"");
+    quote = (size_t)(name_end - response) + strlen("zorro3.zip");
+    make_response(8, STORE_BYTES - quote, 200);
+    memcpy(wide, response, response_len);
+    store_response(&b, wide, STORE_BYTES);
+    CHECK(response[STORE_BYTES] == '"' && wide[STORE_BYTES] == '"' &&
+          memcmp(response + STORE_BYTES - 10, "zorro3.zip", 10) == 0 &&
+          b.cut && b.len == STORE_BYTES,
+          "cut placed on the closing quote of the image name");
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_TOO_LARGE,
+          "a name cut before its closing quote is not found");
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO2, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_OK && listed == 1,
+          "the complete name before the cut is found");
+
+    response_len = 0;
+    response_add("{\"name\":\"x\",\"assets\":[],\"body\":\"notes\"}");
+    store_response(&b, store, STORE_BYTES);
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_NO_TAG,
+          "complete response without a tag");
+    response_len = 0;
+    response_add("{\"tag_name\":\"v3.0.0-rc2\",\"assets\":[]}");
+    store_response(&b, store, STORE_BYTES);
+    CHECK(fwrel_release_read(&b, FWREL_VARIANT_ZORRO3, tag, sizeof(tag), &v,
+                             &listed) == FWREL_RELEASE_BAD_TAG &&
+          strcmp(tag, "v3.0.0-rc2") == 0,
+          "a tag that is not a version is reported with its text");
 }
 
 /* ---- HTTP ---- */
@@ -628,9 +829,11 @@ static void test_zip_rejects(void) {
 int main(void) {
     test_parse_tag();
     test_compare();
+    test_compare_prerelease();
     test_variant_detect();
     test_asset_name();
     test_json();
+    test_release_read();
     test_split_url();
     test_http_head();
     test_chunked();

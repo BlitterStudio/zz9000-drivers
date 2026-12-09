@@ -92,6 +92,19 @@
 #define ZZ_CFG_KEY_FWUP_CRC        38
 #define ZZ_CFG_FWUP_CRC_ABI        1U
 
+/* Firmware build id: the 12 hex digits of the source revision it was built
+ * from, as one 48-bit number in three words (bits 47..32, 31..16, 15..0).
+ * The three keys are present together, on firmware that knows its
+ * revision. */
+#define ZZ_CFG_KEY_BUILD_ID_HI     42
+#define ZZ_CFG_KEY_BUILD_ID_MID    43
+#define ZZ_CFG_KEY_BUILD_ID_LO     44
+/* Present with 0 for a build from a clean source tree and with 1 for a
+ * build from a tree with local changes. */
+#define ZZ_CFG_KEY_BUILD_DIRTY     45
+/* Room for the longest build id text, "e584154ba767 (modified)". */
+#define ZZ_CFG_BUILD_ID_TEXT_SIZE  24
+
 /* ZZ_CFG_KEY_FAST_RAM_OUTCOME values (mirror firmware zz_fastram_outcome). */
 #define ZZ_CFG_FAST_RAM_OUTCOME_PENDING   0
 #define ZZ_CFG_FAST_RAM_OUTCOME_ENABLED   1
@@ -147,6 +160,39 @@ static inline UWORD zzcfg_query(ULONG board, UWORD key, UWORD *present)
 
     if (present) *present = p;
     return value;
+}
+
+/* Write the firmware build id to `text` (ZZ_CFG_BUILD_ID_TEXT_SIZE bytes)
+ * as 12 lowercase hex digits, followed by " (modified)" for a build from a
+ * source tree with local changes. Returns 1, or 0 with an empty `text`
+ * when the firmware reports no build id (any of the three words absent).
+ * The selected key is shared with other tasks: call this under Forbid(). */
+static inline int zzcfg_build_id_text(ULONG board, char *text)
+{
+    static const char digits[] = "0123456789abcdef";
+    static const char modified[] = " (modified)";
+    const char *suffix = modified;
+    char *p = text;
+    UWORD word, present;
+    int i, shift;
+
+    for (i = 0; i < 3; i++) {
+        word = zzcfg_query(board, (UWORD)(ZZ_CFG_KEY_BUILD_ID_HI + i),
+                           &present);
+        if (present != 1) {
+            text[0] = '\0';
+            return 0;
+        }
+        for (shift = 12; shift >= 0; shift -= 4)
+            *p++ = digits[(word >> shift) & 0xf];
+    }
+    if (zzcfg_query(board, ZZ_CFG_KEY_BUILD_DIRTY, &present) == 1 &&
+        present == 1) {
+        while (*suffix)
+            *p++ = *suffix++;
+    }
+    *p = '\0';
+    return 1;
 }
 
 #endif /* ZZCFG_QUERY_H */

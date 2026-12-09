@@ -37,8 +37,9 @@ static int raw_started_before_reset;
 static char raw_buffer[64];
 static const char *raw_next_text;
 static UWORD query_key;
-static UWORD query_values[ZZ_CONFIG_KEY_VIDEOCAP_HEIGHT + 1];
-static UWORD query_present[ZZ_CONFIG_KEY_VIDEOCAP_HEIGHT + 1];
+#define QUERY_KEYS 64
+static UWORD query_values[QUERY_KEYS];
+static UWORD query_present[QUERY_KEYS];
 
 static void query_reset(void)
 {
@@ -66,11 +67,9 @@ UWORD zzcfg_test_reg_read(ULONG board, ULONG offset)
 {
     (void)board;
     if (offset == ZZ_REG_CONFIG_KEY)
-        return query_key <= ZZ_CONFIG_KEY_VIDEOCAP_HEIGHT ?
-            query_values[query_key] : 0;
+        return query_key < QUERY_KEYS ? query_values[query_key] : 0;
     if (offset == ZZ_REG_CONFIG_PRESENT)
-        return query_key <= ZZ_CONFIG_KEY_VIDEOCAP_HEIGHT ?
-            query_present[query_key] : 0;
+        return query_key < QUERY_KEYS ? query_present[query_key] : 0;
     if (offset == ZZ_REG_CONFIG_FILE) {
         if (raw_reset_pending) {
             raw_reset_pending = 0;
@@ -286,6 +285,72 @@ static void test_native_key_presence(void)
           boot.videocap_sample == 0 && boot.scanline_mode == 0 &&
           boot.scanline_parity == 0,
           "explicit legacy profile and zero values remain active");
+}
+
+/* The firmware answers keys 42 to 44 with the build id as three 16-bit
+ * words, high word first, and key 45 with the changed-tree flag. */
+static void set_build_id(UWORD hi, UWORD mid, UWORD lo)
+{
+    query_reset();
+    query_values[42] = hi;
+    query_values[43] = mid;
+    query_values[44] = lo;
+    query_present[42] = query_present[43] = query_present[44] = 1;
+}
+
+static void test_build_id(void)
+{
+    char text[ZZ_CFG_BUILD_ID_TEXT_SIZE + 4];
+    int key;
+
+    set_build_id(0xe584, 0x154b, 0xa767);
+    memset(text, '#', sizeof(text));
+    check(zzcfg_build_id_text(0, text) == 1 &&
+          strcmp(text, "e584154ba767") == 0,
+          "three present words give the 12-digit build id");
+
+    set_build_id(0x0012, 0x0a00, 0x000f);
+    check(zzcfg_build_id_text(0, text) == 1 &&
+          strcmp(text, "00120a00000f") == 0,
+          "build id words keep their leading zeros, in lowercase");
+
+    for (key = 42; key <= 44; key++) {
+        set_build_id(0xe584, 0x154b, 0xa767);
+        query_present[key] = 0;
+        memset(text, '#', sizeof(text));
+        check(zzcfg_build_id_text(0, text) == 0 && text[0] == '\0',
+              "one absent word means no build id");
+    }
+
+    set_build_id(0xe584, 0x154b, 0xa767);
+    query_values[45] = 1;
+    query_present[45] = 1;
+    memset(text, '#', sizeof(text));
+    check(zzcfg_build_id_text(0, text) == 1 &&
+          strcmp(text, "e584154ba767 (modified)") == 0,
+          "a changed-tree build carries the (modified) suffix");
+    check(text[ZZ_CFG_BUILD_ID_TEXT_SIZE] == '#',
+          "the longest build id text fits the documented buffer");
+
+    query_values[45] = 0;
+    check(zzcfg_build_id_text(0, text) == 1 &&
+          strcmp(text, "e584154ba767") == 0,
+          "a clean-tree build has no suffix");
+    query_values[45] = 1;
+    query_present[45] = 0;
+    check(zzcfg_build_id_text(0, text) == 1 &&
+          strcmp(text, "e584154ba767") == 0,
+          "an absent changed-tree flag adds no suffix");
+
+    /* Firmware without the keys answers value 0, present 0 for each. */
+    query_reset();
+    memset(text, '#', sizeof(text));
+    check(zzcfg_build_id_text(0, text) == 0 && text[0] == '\0',
+          "firmware without the keys reports no build id");
+    query_values[45] = 1;
+    query_present[45] = 1;
+    check(zzcfg_build_id_text(0, text) == 0 && text[0] == '\0',
+          "the changed-tree flag alone is no build id");
 }
 
 static void test_gamma(void)
@@ -624,6 +689,7 @@ int main(void)
     int i;
 
     test_native_key_presence();
+    test_build_id();
     test_gamma();
     test_fast_ram_status();
     test_hdf_gadget_off();

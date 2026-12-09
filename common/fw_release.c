@@ -49,7 +49,7 @@ int fwrel_parse_tag(const char *tag, struct fwrel_version *out)
 }
 
 enum fwrel_compare fwrel_compare(const struct fwrel_version *installed,
-                                 int patch_known,
+                                 int patch_known, int build_id_known,
                                  const struct fwrel_version *latest)
 {
     unsigned long have = ((unsigned long)installed->major << 8) | installed->minor;
@@ -59,12 +59,16 @@ enum fwrel_compare fwrel_compare(const struct fwrel_version *installed,
         return FWREL_NEWER;
     if (want < have)
         return FWREL_INSTALLED_NEWER;
-    if (!patch_known)
-        return latest->patch == 0 ? FWREL_UP_TO_DATE : FWREL_PATCH_UNKNOWN;
-    if (latest->patch > installed->patch)
+    if (!patch_known) {
+        if (latest->patch != 0)
+            return FWREL_PATCH_UNKNOWN;
+    } else if (latest->patch > installed->patch) {
         return FWREL_NEWER;
-    if (latest->patch < installed->patch)
+    } else if (latest->patch < installed->patch) {
         return FWREL_INSTALLED_NEWER;
+    }
+    if (!build_id_known && latest->major >= 3)
+        return FWREL_PRERELEASE;
     return FWREL_UP_TO_DATE;
 }
 
@@ -257,6 +261,39 @@ int fwrel_json_has_string(const char *json, size_t len, const char *value)
         }
     }
     return 0;
+}
+
+void fwrel_json_buf_add(struct fwrel_json_buf *b, const uint8_t *data,
+                        size_t len)
+{
+    size_t room = b->size - b->len;
+
+    if (len > room) {
+        len = room;
+        b->cut = 1;
+    }
+    memcpy(b->data + b->len, data, len);
+    b->len += len;
+}
+
+enum fwrel_release_result fwrel_release_read(const struct fwrel_json_buf *b,
+                                             int variant, char *tag,
+                                             size_t tag_size,
+                                             struct fwrel_version *version,
+                                             int *asset_listed)
+{
+    char asset[96];
+
+    *asset_listed = 0;
+    if (!fwrel_json_top_string(b->data, b->len, "tag_name", tag, tag_size))
+        return b->cut ? FWREL_RELEASE_TOO_LARGE : FWREL_RELEASE_NO_TAG;
+    if (!fwrel_parse_tag(tag, version))
+        return FWREL_RELEASE_BAD_TAG;
+    *asset_listed = fwrel_asset_name(tag, variant, asset, sizeof(asset)) &&
+                    fwrel_json_has_string(b->data, b->len, asset);
+    if (b->cut && !*asset_listed)
+        return FWREL_RELEASE_TOO_LARGE;
+    return FWREL_RELEASE_OK;
 }
 
 /* --- HTTP ---------------------------------------------------------------- */
