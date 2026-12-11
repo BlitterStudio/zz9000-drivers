@@ -50,7 +50,7 @@ The provider registers `zz9000` and the default provider during AmiSSL initializ
 
 | Operation | Card path | Software path |
 | --- | --- | --- |
-| X25519 | Key management and key exchange | The provider is not advertised without the service; a board failure after advertisement fails the operation. |
+| X25519 | Key management and key exchange | The provider is not advertised without the service. Operations that cannot use the card use the default provider. |
 | P-256 ECDHE | Key generation and derive | Operations that cannot use the card use the default provider. |
 | P-256 ECDSA | SHA-256 certificate verification | Other curves and failed offloads use the default provider. |
 | RSA up to 4096 bits | PKCS#1 v1.5/SHA-256 certificate verification | RSA-PSS, signing, key generation, unsupported key sizes, and other verification use the default provider. RSA verification stays in software by default; `ENV:ZZ9K_RSA_VERIFY_OFFLOAD` enables the board path for testing. |
@@ -59,9 +59,11 @@ The provider registers `zz9000` and the default provider during AmiSSL initializ
 
 `ENV:ZZ9K_AEAD_OFFLOAD_MIN` sets the AEAD record-size threshold in bytes. The default is 2048 and the provider reads it once per process. Set `ENV:ZZ9K_DISABLE_OFFLOAD` to disable card access for comparison or diagnosis. `ENV:ZZ9K_OFFLOAD_TIMEOUT_MS` sets the unarmed polling timeout; its default is 250 ms, and empty, invalid, or non-positive values retain that default.
 
+Each X25519, P-256 ECDHE key exchange or P-256 key generation that the card does not finish writes one line to the Amiga debug output, which Sushi, a serial terminal or `ZZDebugOut` shows, and then runs in the default provider. For example: `ZZ9000 AmiSSL: X25519 on the card failed: status TIMEOUT (7), using software`. The firmware SDK's `zz9k-amissl-provider.guide` lists the possible reasons.
+
 ## Zorro II limits
 
-Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CPU-visible host window. When the provider opens the board, each AmiSSL task allocates one 192-byte `ZZ9K_ALLOC_HOST_WINDOW` buffer, and the provider does not advertise hardware algorithms when that allocation fails. Key exchange and ECDSA P-256 verification run in that buffer. AEAD records and RSA verification allocate a buffer of their own and free it before they return, so a busy window costs that one operation its offload while other software paths remain available. An AEAD record needs about twice its size in one free block. After an operation times out, the card may still be using its buffer: until the card releases it, that task's offload operations fail at once, so X25519 fails and the others use the default provider.
+Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CPU-visible host window. When the provider opens the board, each AmiSSL task allocates one 192-byte `ZZ9K_ALLOC_HOST_WINDOW` buffer, and the provider does not advertise hardware algorithms when that allocation fails. Key exchange and ECDSA P-256 verification run in that buffer. AEAD records and RSA verification allocate a buffer of their own and free it before they return, so a busy window costs that one operation its offload while other software paths remain available. An AEAD record needs about twice its size in one free block. After an operation times out, the card may still be using its buffer: until the card releases it, that task's offload operations fail at once and use the default provider.
 
 Generation-1 2 MiB and 4 MiB layouts used a 64 KiB host window. Keep firmware, bitstream, SDK payloads, and drivers in one release set, then use `zz9k-info` to inspect the acknowledged layout and host-window counters before combining clients.
 
