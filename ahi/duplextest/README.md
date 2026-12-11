@@ -2,16 +2,16 @@
 
 `ZZAXDuplexTest` checks the ZZ9000AX low-level AHI full-duplex path. It
 allocates one `AHIAudioCtrl`, starts recording and playback together, and saves
-the captured samples. Use it for the hardware gate; a separate AHI player and
-AHI Record use separate exclusive low-level allocations and do not test this
-path.
+the captured samples. Use it for the hardware gate. A separate AHI player and
+AHI Record each need their own low-level allocation, and only one can exist at
+a time, so they cannot test this path.
 
 The program requires the `ZZ9000AX:16 bit Stereo++` mode. It selects that mode
 only when it reports recording, full-duplex, stereo, and 16-bit support.
 
 ## Build
 
-Run the following command from this directory:
+From this directory, run:
 
 ```sh
 ./build.sh
@@ -32,12 +32,17 @@ is absent, it runs the same command through `tools/amiga-docker.sh`.
    ```
 
 The default mode plays the generated stereo test tone while recording. The
-program writes a 48 kHz, 16-bit stereo WAV file and prints `result=PASS` on
-success. During a successful run, the test tone and the RCA source remain
-audible, and the WAV file contains the RCA input on both channels without the
-generated playback tone or excess noise.
+program writes a 48 kHz, 16-bit stereo WAV file and prints its counters, one
+`name=value` per line. It prints `result=PASS` when AHI ran at 48000 Hz, the
+capture reached the requested number of frames with no callback type errors,
+playback and recording stopped cleanly, and the file was written. Otherwise it
+prints `result=FAIL`.
 
-Retain the WAV file and `RAM:zzax-duplex.txt` for the production hardware
+Check the rest by ear and in the file: during a good run the test tone and the
+RCA source stay audible, and the WAV file holds the RCA input on both channels
+without the generated playback tone or excess noise.
+
+Keep the WAV file and `RAM:zzax-duplex.txt` as the record of the hardware
 gate.
 
 ## Command interface
@@ -69,8 +74,9 @@ AHI playback channel. Loop the line-out RCA pair to line-in, set the baseline
 to Paula 0 and AX 254, and run the command once for each prefactor step. Do
 not start a Paula player for this measurement.
 
-Use the raw capture with `analyze_audio_saturation.py` as required by the
-qualification procedure.
+Analyse the raw capture with `util/analyze_audio_saturation.py` from the
+zz9000-firmware repository, as its `docs/audio-saturation-ceiling.md`
+describes.
 
 ## Paula cross-channel capture mode
 
@@ -93,16 +99,19 @@ python util/analyze_audio_saturation.py --auto-tone --channel 1 \
     --reference-channel 2 cap_a205_paula_0080.raw
 ```
 
-The source starts recording with `AHIC_Play` disabled in this mode; the Paula
-tone supplies the playback signal. This distinguishes the Paula route from the
-AHI playback path while retaining the same low-level AHI recording control.
+The second command runs on the PC, in the zz9000-firmware checkout. In this
+mode the program loads no AHI sound and starts recording with `AHIC_Play` set
+to FALSE. The Paula tone supplies the signal. This separates the Paula route
+from the AHI playback path while recording through the same low-level AHI
+control.
 
 ## Limits and failure conditions
 
 The program requests a 48 kHz mix frequency, one channel, one sound, and an
 `AHIA_RecordFunc` callback. It stops playback and recording before cleanup.
-It rejects durations outside 1–10 seconds and mode names other than `ceiling`
-and `paula-cross`.
+It rejects durations outside 1 to 10 seconds and mode names other than
+`ceiling` and `paula-cross`. Ctrl-C ends the capture early and prints
+`result=FAIL (aborted)`.
 
 If `AHI_AllocAudioA` fails, close other AHI and MHI clients. The program also
 fails if it cannot find a compatible `ZZ9000AX:16 bit Stereo++` mode, start

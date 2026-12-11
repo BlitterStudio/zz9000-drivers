@@ -53,7 +53,7 @@ The provider registers `zz9000` and the default provider during AmiSSL initializ
 | X25519 | Key management and key exchange | The provider is not advertised without the service; a board failure after advertisement fails the operation. |
 | P-256 ECDHE | Key generation and derive | Operations that cannot use the card use the default provider. |
 | P-256 ECDSA | SHA-256 certificate verification | Other curves and failed offloads use the default provider. |
-| RSA-2048 | PKCS#1 v1.5/SHA-256 certificate verification | RSA-PSS, signing, key generation, unsupported sizes, and other verification use the default provider. RSA verification stays in software by default; `ENV:ZZ9K_RSA_VERIFY_OFFLOAD` enables the board path for testing. |
+| RSA up to 4096 bits | PKCS#1 v1.5/SHA-256 certificate verification | RSA-PSS, signing, key generation, unsupported key sizes, and other verification use the default provider. RSA verification stays in software by default; `ENV:ZZ9K_RSA_VERIFY_OFFLOAD` enables the board path for testing. |
 | AES-128-GCM and AES-256-GCM | TLS record encryption and decryption when the AES-GCM service flag is available | Records below the threshold and failed offloads use the default provider. |
 | ChaCha20-Poly1305 | TLS record encryption and decryption when the crypto service is available | Records below the threshold and failed offloads use the default provider. |
 

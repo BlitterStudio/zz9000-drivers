@@ -12,8 +12,8 @@ playback and does not advertise recording.
 ## AHI interface
 
 The driver exposes recording only when `ZZ_REG_AUDIO_CONFIG` reports that the
-codec is present and `ZZ_REG_AUDIO_RX_STATUS` reports `CAPABLE`. When those
-checks pass, it provides the following AHI interface.
+codec is present and `ZZ_REG_AUDIO_RX_STATUS` reports `CAPABLE`. It then
+offers:
 
 | AHI property | Value |
 | --- | --- |
@@ -91,7 +91,8 @@ layout; the receive-ring offset remains 32768 bytes after it.
 ## Registers and interrupts
 
 The driver headers use `ZZ_REG_*` names. The firmware protocol uses the same
-registers as `REG_ZZ_*`.
+registers as `REG_ZZ_*` and is described in the firmware repository's
+`docs/ahi-recording-protocol.md`.
 
 | Register | Access | Bits | Meaning |
 | --- | --- | --- | --- |
@@ -106,10 +107,10 @@ registers as `REG_ZZ_*`.
 | | Read | 14:12 | Most recently completed transmit-period index, 0 through 7. |
 | | Read | 11:0 | Completion sequence, modulo 4096. |
 
-Writes to `ZZ_REG_AUDIO_CONFIG` are masked to bits 0 and 1. Existing software
-that writes zero or one therefore retains its playback control values. Reads
-have separate semantics: bit 0 remains codec presence, and bit 1 indicates
-that packed transmit status is available.
+Writes to `ZZ_REG_AUDIO_CONFIG` are masked to bits 0 and 1, so older software
+that writes zero or one keeps its playback meaning. Reads have their own
+meaning: bit 0 is codec presence, and bit 1 indicates that packed transmit
+status is available.
 
 The sequence value is the publication boundary. A driver samples the receive
 sequence when recording starts and reads a period only after the sequence
@@ -122,23 +123,23 @@ Recording remains available when the SDK audio fabric owns playback. Firmware
 clears a requested playback bit in that case and retains the recording bit.
 
 The driver uses packed transmit status only when both the configuration read bit
-and transmit-status `CAPABLE` bit are set. Otherwise it retains the legacy
-sequential playback cursor. This preserves compatibility with older firmware,
-whose 16-bit transmit value can change without being a packed status word.
+and transmit-status `CAPABLE` bit are set. Otherwise it keeps the legacy
+sequential playback cursor, because on older firmware the 16-bit transmit
+value can change without being a packed status word.
 
-## Compatibility history
+## Older firmware
 
-| Earlier interface | Current handling |
+| Older firmware | Driver behavior |
 | --- | --- |
-| `ZZ_REG_AUDIO_CONFIG` was a zero-or-one playback control. | Zero and one remain valid write masks. |
-| Firmware had no receive-status capability. | The driver does not advertise recording. |
-| Playback used a sequential refill cursor. | New drivers use capability-gated packed transmit status. |
+| `ZZ_REG_AUDIO_CONFIG` is a zero-or-one playback control. | Zero and one remain valid write masks. |
+| No receive-status capability. | The driver does not advertise recording. |
+| Playback uses a sequential refill cursor. | The driver uses packed transmit status only when the firmware advertises it. |
 
 ## Qualification record
 
-The following result was recorded on 2026-07-29 for the production `0xa204`
+This result was recorded on 2026-07-29 for the production `0xa204`
 candidate, R17 firmware, and default-Z3 bitstream on a physical ZZ9000AX
-Amiga system. It applies to those matched artifacts.
+Amiga system. It applies only to those matched artifacts.
 
 | Area | Recorded result |
 | --- | --- |
@@ -146,9 +147,10 @@ Amiga system. It applies to those matched artifacts.
 | Rates | All six advertised recording rates passed. |
 | Lifecycle | Repeated teardown and reopen, final playback, and one-`AHIAudioCtrl` full duplex passed without recorded noise or unexpected behavior. |
 | Tooling | Host tests and both repository CI pipelines passed. |
-| Other bitstreams | Rebuilt non-default variants were build and report validated; this record contains no hardware qualification for them. |
+| Other bitstreams | Rebuilt non-default variants passed build and report checks. This record contains no hardware qualification for them. |
 
-`ZZAXDuplexTest` checks simultaneous generated playback and RCA capture. A
-passing run reports `result=PASS`, keeps the normal RCA analogue pass-through
-audible, and writes a WAVE file containing the RCA input rather than the
-generated playback tone.
+In that run `ZZAXDuplexTest` recorded 240,000 frames with `result=PASS`, no
+callback type errors, no overflow frames and no generated playback tone in
+the RCA recording. The program checks simultaneous generated playback and RCA
+capture. In a good run the normal RCA analogue pass-through stays audible, and
+the WAVE file holds only the RCA input.

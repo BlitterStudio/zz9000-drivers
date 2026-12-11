@@ -43,15 +43,15 @@ installer before making the stable firmware available to ZZTop.
 3. Build and verify the matching drivers commit in CI.
 
    The `sdk` and `amissl` jobs build from `sdk/SDK_REF`. The installer job
-   uses that same commit to generate the AmiGuide manuals. The AmiSSL build
+   uses that same commit to generate the AmigaGuide manuals. The AmiSSL build
    caches on the inputs it reads, so a tag run can reuse libraries built
    on a branch when those inputs are unchanged.
 
    `sdk/build.sh` and `amissl/build.sh` select an SDK tree in this order:
    `ZZ9000_SDK`, a sibling `../zz9000-firmware/sdk` checkout, then a clone at
-   `sdk/work/zz9000-firmware` checked out at `SDK_REF`. The override and
-   sibling checkout are used as-is. When building a release locally, ensure
-   either one is at the commit recorded in `sdk/SDK_REF`.
+   `sdk/work/zz9000-firmware` checked out at `SDK_REF`. The build uses the
+   override and the sibling checkout as they are, so for a local release
+   build, check out the commit recorded in `sdk/SDK_REF` there first.
 
 4. Build a local installer only when it is needed for inspection.
 

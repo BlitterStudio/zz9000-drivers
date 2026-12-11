@@ -75,37 +75,38 @@ The driver advertises these AHI properties:
 | Mixing ceiling | 8 channels (`AHIDB_MaxChannels`) |
 | Hardware mixing | Three modes, `$CAFE0002`, `$CAFE0003` and `$CAFE0004`, in which the card mixes up to 32 channels; see below |
 
-`AHISF_MIXING` means `ahi.device` performs linear interpolation and 32-bit
-accumulation on the Amiga CPU. The card receives the final stereo stream, so
-channel count is a CPU limit rather than a transport limit. The software modes
-`$CAFE0000` and `$CAFE0001` call `PlayerFunc` at `ahiac_PlayerFreq` (16.16 Hz),
-reading it after each call so tempo changes apply to the next mixed interval.
-Fractional frames carry between ticks. Transport remains in 20 ms periods:
-ticks can subdivide a period or span several periods, with each `MixerFunc`
-call bounded by the playback buffer limit. There is no lower player-frequency
-limit; the upper limit is one tick per source frame (the mix rate in Hz).
-Clients must keep `AHIA_PlayerFreq` within their promised
-`AHIA_MinPlayerFreq` and `AHIA_MaxPlayerFreq`. A zero frequency uses 50 Hz;
-values above the source-frame limit are capped to it.
+With `AHISF_MIXING`, `ahi.device` mixes on the Amiga CPU with linear
+interpolation and 32-bit accumulation. The card receives only the final stereo
+stream, so the channel count is limited by the CPU, not by the transport.
 
-Use only the channels the machine can mix in time. The driver source recommends
-2–4 channels at 44.1 or 48 kHz on a 68030 and advertises up to 8 for
+The software modes `$CAFE0000` and `$CAFE0001` call `PlayerFunc` at
+`ahiac_PlayerFreq` (16.16 Hz). The driver reads the frequency again after each
+call, so a tempo change applies to the next mixed interval. Fractional frames
+carry over between ticks. The transport still runs in 20 ms periods: a tick can
+be shorter than a period or span several, and each `MixerFunc` call stays
+within the playback buffer limit. There is no lower limit on the player
+frequency. The upper limit is one tick per source frame (the mix rate in Hz),
+and higher values are capped to it. A zero frequency uses 50 Hz. Clients must
+keep `AHIA_PlayerFreq` within the `AHIA_MinPlayerFreq` and
+`AHIA_MaxPlayerFreq` they gave.
+
+Use only as many channels as the machine can mix in time. On a 68030, use 2 to
+4 channels at 44.1 or 48 kHz. The limit of 8 channels is sized for
 68040-class machines. A 68060 or Apollo core can use 8 channels. When the AHI
-CPU limiter skips a period, the result is audible stutter. Silent channels use
-AHI's silence path.
+CPU limiter skips a period, the sound stutters. Silent channels take AHI's
+silence path, which costs little.
 
 ## Hardware mixing modes
 
-AHI lists three more ZZ9000AX modes: `ZZ9000AX:Hardware mixing, 32 voices`
-(`$CAFE0002`, nearest sample), `ZZ9000AX:Hardware mixing, 32 voices,
-interpolated` (`$CAFE0003`, linear) and `ZZ9000AX:Hardware mixing, 32 voices,
-cubic` (`$CAFE0004`, 4-point cubic). In these modes `ahi.device` mixes nothing. The driver maps each
+In the modes `$CAFE0002` (nearest sample), `$CAFE0003` (linear) and
+`$CAFE0004` (4-point cubic), `ahi.device` mixes nothing. The driver maps each
 AHI channel to a voice of the card's wavetable voice engine, so the channel
-count costs no mixing time on the 68k: the 68k work is the channel model, one
-small update per pass boundary of a voice, so a looping sound costs an update
-per loop pass and nothing per output frame. The model is built for 68020 to
-68060 (`-m68020-60`) and keeps the 64-bit multiplies and divides, which the
-68060 does not execute, off that path.
+count costs no mixing time on the 68k. The 68k runs a model of the channels
+and makes one small update each time a voice reaches the end of a pass. A
+looping sound costs one update per loop pass and nothing per output frame. The
+driver is built for 68020 to 68060 (`-m68020-60`), and the model uses no 64-bit
+multiply or divide instructions on that path, because the 68060 does not
+execute them.
 
 The modes are for programs that set a sound, a frequency and a volume on each
 channel: HippoPlayer's module players, DeliTracker 2 with the AHI NotePlayer,
@@ -121,9 +122,8 @@ and trackers. They need firmware that advertises the voice engine and
 | Latency | At least 160 ms, the engine's lead. `PlayerFunc` and `SoundFunc` run 160 to 320 ms ahead of the sound. |
 | Recording | None |
 
-Firmware that advertises the engine's quality features gets them in all three
-modes. The driver reads the features once after the session opens and sends
-only what is advertised:
+The driver reads the engine's quality features once after the session opens
+and uses, in all three modes, only the features the firmware advertises:
 
 - The ramp is `ahiac_AntiClickSamples`, in samples at the mode's 48000 Hz and
   at most 512. Volume changes, starts, stops and restarts fade over that many
@@ -142,12 +142,12 @@ only what is advertised:
   with another interpolation. `$CAFE0002` and `$CAFE0003` keep their
   interpolation.
 
-Firmware without these features plays as before. A sound that a program
-unloads while it fades out keeps its bank range until the fade has ended.
-Every sound sits between 8 bytes of zero on each side in the card bank, so
-the samples of a sound do not depend on the sounds loaded beside it: the
-engine's interpolation reads one frame past the first or last frame of a
-pass, and that frame is zero.
+On firmware without these features the modes play without ramp and limiter,
+and `$CAFE0004` is refused. A sound that a program unloads while it fades out
+keeps its bank range until the fade has ended. In the card bank every sound
+has 8 bytes of zero on each side. The engine's interpolation reads one frame
+past the first or last frame of a pass, and that frame is zero, so the samples
+of a sound do not depend on the sounds loaded beside it.
 
 Limits:
 
@@ -165,29 +165,41 @@ Limits:
 - Oversampling is not used in these modes.
 
 ```text
-setenv ZZ9K_AHI_BANK 16384   ; sample bank in KiB, default 16384
+setenv ZZ9K_AHI_BANK 16384   ; sample bank in KiB, default 16384, at most 32768
 setenv ZZ9K_AHI_LEAD 9600    ; lead in 48 kHz frames, default 0, the firmware floor
 ```
 
 When a hardware mixing session closes, the driver writes
 `ENV:ZZ9K_AHI_VOICE_STATS`. It holds the engine counters `late`, `rejected`,
 `underruns` and `dropped`, then the driver's `ringfull`, `ticks`, `frames`,
-`resyncs`, `fifodrops`, `recorddrops` and `overload`, then `features` (the
-features word the firmware advertised), `ramp` and `limiter`. A clean run has
+`resyncs`, `fifodrops` and `recorddrops`, then `features` (the features word
+the firmware advertised), `ramp`, `limiter` and `overload`. A clean run has
 zero `late`, `rejected`, `underruns`, `dropped`, `ringfull`, `resyncs`,
-`fifodrops`, `recorddrops` and `overload`.
+`fifodrops`, `recorddrops` and `overload`. The
+[hardware mixing specification](../docs/ahi-voice-mixing-spec.md#environment-and-statistics)
+explains each field.
 
 The call-by-call mapping is in the
 [hardware mixing specification](../docs/ahi-voice-mixing-spec.md).
 [`ZZAXVoiceTest`](voicetest/README.md) plays ten scenarios through the modes
-and prints the stats line; send that line with any problem report. Three tests
-run without a card: `make ahi-voice-tests` checks the driver's channel model
-against the firmware's engine source on the host,
-`ahi/driver/voice_worker_test.c` runs the worker's steps under vamos with a
-fake voice session, and `ahi/driver/library_lifecycle_test.c` runs the
-driver's Open, Close and Expunge vectors, `init()` and `AllocAudio` against a
-private library list under vamos (`make ahi-lifecycle-test`; build commands
-for the vamos tests are in their header comments).
+and prints the stats line. Send that line with any problem report.
+
+Three tests run without a card. The build commands for the two vamos tests
+are in their header comments.
+
+- `make ahi-voice-tests` checks the driver's channel model against the
+  firmware's engine source on the host.
+- `ahi/driver/voice_worker_test.c` runs the worker's steps under vamos with a
+  fake voice session.
+- `ahi/driver/library_lifecycle_test.c` (`make ahi-lifecycle-test`) runs the
+  driver's Open, Close and Expunge vectors, `init()` and `AllocAudio` against
+  a private library list under vamos.
+
+`ahi.device` opens `zz9000ax.audio` as an exec library. While it is open,
+Expunge only marks it for removal, and the last Close then removes it. With
+no opener, Expunge removes and unloads the driver at once. The next
+`OpenLibrary` loads it again. A copy without a seglist (a ROM or Resident
+module) is never expunged.
 
 ## Record from RCA
 
@@ -212,9 +224,10 @@ Playback and recording can start and stop independently. Full duplex requires
 `AHISF_PLAY | AHISF_RECORD` on one `AHIAudioCtrl`. A second low-level
 `AllocAudio` owner cannot provide full duplex and is rejected.
 
-Use [`ZZAXDuplexTest`](duplextest/README.md) to check the production
-full-duplex path. It drives playback and recording through one `AHIAudioCtrl`;
-two separate AHI clients do not exercise that path.
+Use [`ZZAXDuplexTest`](duplextest/README.md) to check the full-duplex path.
+It drives playback and recording through one `AHIAudioCtrl`. Two separate AHI
+clients do not exercise that path. The register and buffer contract is in the
+[AHI recording specification](../docs/ahi-recording-spec.md).
 
 ## AHI and MHI together
 
@@ -267,8 +280,8 @@ lines with the `zz9k-info` host-window counters.
 With `zz9k.library` present and firmware advertising `ZZ9K_CAP_AUDIO_CONTROL`,
 allocation submits the neutral source trim and release submits it again. The
 firmware owns the master DSP chain, including LPF, mixer volume, and EQ. Use
-ZZTop's Audio window to select scenes, set the Paula/AX baseline, and save
-per-card clean ceilings.
+ZZTop's Audio page to select scenes and set the Paula/AX baseline, and its
+Scenes page to save per-card clean ceilings.
 
 On firmware without that capability, the driver uses legacy playback and sets
 the low-pass filter to half the AHI mix rate, limited to 23900 Hz. A matched
@@ -278,16 +291,16 @@ coexistence.
 `MHIQuery(MHIQ_VOLUME_CONTROL)` advertises volume control only when matched
 firmware advertises the audio control plane and the audio-stream gain service.
 That control is per-stream attenuation below the active scene. MHI panning,
-prefactor, and EQ calls are legacy controls; matched scene-authority firmware
-reports them as unsupported rather than changing the shared DSP chain.
+prefactor, and EQ calls are legacy controls. Matched scene-authority firmware
+reports them as unsupported and leaves the shared DSP chain unchanged.
 
 ### Removed environment controls
 
 | Identifier | Current behavior |
 |---|---|
-| `ENV:ZZ9K_MIX_LEVELS` | Ignored. The AHI and MHI drivers print a load-time debug notice when it exists. Set the baseline in ZZTop's Audio window instead. |
-| `ENV:ZZ9000AX-NOLPF` | Ignored. Set the scene LPF in ZZTop's Audio window instead. |
-| `AP_DSP_SET_VOLUMES` | Historical parameter used by the removed mix-level override. Current drivers do not use it for balance. |
+| `ENV:ZZ9K_MIX_LEVELS` | Ignored. The AHI and MHI drivers print a load-time debug notice when it exists. Set the baseline in ZZTop's Audio page instead. |
+| `ENV:ZZ9000AX-NOLPF` | Ignored. Set the scene LPF on ZZTop's Scenes page instead. |
+| `AP_DSP_SET_VOLUMES` | Used only by the removed mix-level override. The drivers do not use it for balance. |
 
 The fallback ceilings for cards with no saved settings are Paula 48 and AX 80,
 with a fallback baseline of Paula 36 and AX 72. They came from one Revision 1
@@ -318,9 +331,9 @@ playback. Later board revisions omit U4.
 
 If an R1 board has this problem, desolder U4 only when equipped for SMD rework,
 or set the card's clean ceilings and baseline in ZZTop. The recorded qualified
-R1 pair was Paula 48 and AX 80. With the post-mix limiter, its boundary is 160;
-the firmware caps each source at its own ceiling first. The former 60 boundary
-for that pair predates the limiter.
+R1 pair was Paula 48 and AX 80. With the post-mix limiter, the weighted mix
+boundary for that pair is 160. The firmware caps each source at its own
+ceiling first. Older documents give 60, a value from before the limiter.
 
 ## Troubleshooting
 
@@ -329,36 +342,31 @@ for that pair predates the limiter.
 | MHI playback stops with `io-error` in ZZPlay after a few earlier plays | Run the trace build and look for `close not confirmed`. The driver retries the release at the next Play; restart the card if `ring allocation failed` keeps repeating. |
 | Paula is much louder than MP3 or MOD audio | Check for an early R1 board with U4. Use the hardware repair above or calibrate the baseline and ceilings in ZZTop. |
 | AHI output is muffled at low rates | On scene-authority firmware, raise the scene LPF cutoff in ZZTop. Legacy firmware uses the half-rate LPF setting. |
-| ZZTop's Audio button is unavailable | The firmware does not advertise audio control, or the AX daughterboard is absent. Install the matched firmware for scene controls; playback can still work. |
-| ZZTop reports `Audio: control state unavailable - retry` | Reopen Audio after the control service responds. The failed read changes no audio setting. |
-| ZZTop reports `Calibration awaiting firmware state...` | Wait for the Audio window's retry, then close and reopen Audio if it remains pending. Audio edits and Save remain paused while the state is pending. |
-| `Can't allocate! Hardware already used by MHI/AHI.` | Close the AHI or MHI client that owns the card. Legacy stacks allow one owner. |
+| ZZTop's Audio page reports `Firmware lacks audio control` | Install the matched firmware for scene controls. Playback can still work. |
+| ZZTop's Audio page reports `No ZZ9000AX daughterboard` | The card does not report an AX daughterboard. AHI and MHI need one, and ZZTop's audio controls stay off. |
+| ZZTop's Audio page reports `No audio state from the card` | Press Retry after the control service responds. The failed read changes no audio setting. |
+| ZZTop reports `Calibration awaiting firmware state...` | Wait: ZZTop reads the card state again on every update until the card acknowledges the calibration. If it stays pending, quit ZZTop and start it again. Audio edits and Save stay paused while the state is pending. |
+| An MHI player cannot open the decoder; the MHI trace build logs `Can't allocate! Hardware already used by AHI.` or `... by another MHI instance.` | Close the AHI or MHI client that owns the card. Legacy stacks allow one owner. |
+| The machine hangs at the first AHI playback after `avail flush` | Install `zz9000ax.audio` 4.35 or newer. Older drivers left the expunged library in memory with no library bases (issue #207). |
 | The audio device fails to open on a particular accelerator | Move both drivers to INT2 with `ENV:ZZ9K_INT2` or `int2 = on`. |
 | A burst occurs before the first playback after boot | Use the current driver, which silences the DAC during allocation. |
 | An AHI application has no recording option | Install firmware that reports receive status and the matching `zz9000ax.audio` driver. |
 | Recording is silent | Set both auxiliary jumpers to `IN` and select `RCA In`. |
-| `ZZ9000AX: hardware mixing refused: ...` on the debug channel | The line names the reason: firmware without the voice flag, `zz9k.library` older than revision 42, another voice client open, no card memory for the sample bank, no room in the Zorro II host window, or (in `$CAFE0004` only) firmware without cubic interpolation. Use a 16 bit Stereo mode, or `$CAFE0003` for the cubic case, until it is fixed. |
+| `ZZ9000AX: hardware mixing refused: ...` on the debug channel | The line names the reason: no ZZ9000AX detected, firmware without the voice flag, `zz9k.library` older than revision 42, another voice client open, no card memory for the sample bank, no room in the Zorro II host window, or (in `$CAFE0004` only) firmware without cubic interpolation. Use a 16 bit Stereo mode, or `$CAFE0003` for the cubic case, until it is fixed. |
 | A streaming player fails to load sounds in a hardware mixing mode | Play16, ZZPlay AHI output and the datatypes need `AHIST_DYNAMICSAMPLE`, which these modes refuse with `AHIE_BADSOUNDTYPE`. Select `ZZ9000AX:16 bit Stereo` or `16 bit Stereo++` for them. |
-| A tracker's pattern cursor runs ahead of the music in a hardware mixing mode | `PlayerFunc` runs one engine lead (160 ms or more) ahead of the sound there. This is by design: the driver opens a standard voice session, whose lead floor is 160 ms, and does not use the firmware's low-latency session. |
+| A tracker's pattern cursor runs ahead of the music in a hardware mixing mode | `PlayerFunc` runs one engine lead (160 ms or more) ahead of the sound there. The driver opens a standard voice session, whose lead floor is 160 ms, and does not use the firmware's low-latency session. |
 | `ENV:ZZ9K_AHI_VOICE_STATS` shows `late` or `resyncs` above zero | The machine could not keep the driver's model ahead of the engine. Raise `ENV:ZZ9K_AHI_LEAD` or lower the load, and report the line. |
 
-## Recorded qualification and history
+## Qualification records
 
-| Record | Result or current constraint |
+| Record | Result |
 |---|---|
-| Timer-pair fixture | The recorded emulator run used `amitools==0.8.1` and `machine68k==0.3.0`; its fabric recovery, legacy recovery, and oversized-legacy cases passed. The fixture controls scheduling, hook dispatch, and coherent RAM, so it does not qualify interrupt, DMA, cache, analog-return, or recording hardware. |
+| Timer-pair fixture | The emulator run used `amitools==0.8.1` and `machine68k==0.3.0`. Its fabric recovery, legacy recovery and oversized-legacy cases passed, and it covers player frequencies from 60 to 25 Hz and 59.5 Hz over ten seconds. The fixture controls scheduling, hook dispatch and coherent RAM, so it does not qualify interrupt, DMA, cache, analog-return or recording hardware. |
 | Full duplex | [`ZZAXDuplexTest`](duplextest/README.md) is the hardware gate. It requires one low-level AHI allocation with playback and recording enabled together. |
-| 4.28 | Added the `PreTimer` and `PostTimer` pairing that includes CPU-limiter skips. |
-| 4.29 | Raised `AHIDB_MaxChannels` from 1 to 8. |
-| 4.32 | Current driver identity and capability-gated recording/fabric implementation. |
-| 4.33 | Added the hardware-mixing AudioModes (`$CAFE0002`, `$CAFE0003`): the card mixes up to 32 channels through its voice engine. The card runs below record the hardware qualification. |
-| Unreleased | Software modes follow live `ahiac_PlayerFreq`, including tempo changes and fractional-frame intervals, on both legacy and fabric playback. The timer-pair fixture covers 60 to 25 Hz and 59.5 Hz over ten seconds. On the card, ZZAXVoiceTest S4 measured `PlayerFunc` within 0.25% of `AHIA_PlayerFreq` from 25 to 125 Hz in `$CAFE0000`. |
-| Unreleased | Hardware-mixing modes: the 68k work per pass boundary no longer grows with the channel count and no longer uses 64-bit `mulu.l`/`divu.l` forms. `vm_walk` keeps the channels due before the walk limit in a heap, so a boundary costs one heap update instead of a scan of every channel (on ZZAXVoiceTest S2 with 32 voices a 20 ms tick has about 192 boundaries). The boundary arithmetic (`k * step`, the pass length) and the level math use exact 32-bit paths, and the driver is built with `-m68020-60`; before it used `-m68020`, whose inline 64-bit multiplies trap into `68060.library` on a 68060. Records, `SoundFunc` order and stamps are unchanged. On a 68060 the model's S2 tick fell from 7.0 ms to 2.6 ms of CPU time per 20 ms (4 voices: 351 to 160 us). Before, S2 left a priority-0 task about a sixth of the CPU in `$CAFE0002`, and in `$CAFE0003` the extra bus stalls while the card rendered took the 68k to 100%: the priority-110 worker kept the client from ever stopping the session, and the mouse froze. |
-| Unreleased | Hardware-mixing modes: `AHI_LoadSound` sends its sample copy through the voice worker, the process that opened the voice session. Before, the copy ran in the client's task, the firmware refused it as a request from another client (status 5, `sample upload failed`), and every load returned `AHIE_UNKNOWN` on the card. The worker does not open `zz9k.library` itself: the library sends the Voice API calls as client 0 and `ZZ9KCall` as the caller's opener id, and only a task without an opener has one id for both. The worker copies one staging buffer per pass, so the session heartbeat continues during a large load. Start and the resync read the status again after the engine reset before they anchor the timeline; before, a Stop followed by Start counted its first records as `late` (13 in ZZAXVoiceTest S8). The worker harness models the library's client ids, the firmware's session ownership and the engine jump of a reset. |
-| 4.34 | Hardware-mixing modes: ramping from `ahiac_AntiClickSamples` (read only from `ahi.device` 6 or newer, 0 with an older one), the soft limiter and the new cubic mode `$CAFE0004`, each used only when the firmware advertises it (the `CONFIG`, `RAMP`, `LIMITER`, `VOICE_INTERP` and `CUBIC` features). An unloaded sound keeps its whole bank allocation until the fade that the ramp gives it has ended. Every sound now sits between 8 zero bytes on each side, written on every load, so its samples cannot depend on the neighbouring sounds, and unloading a sound clears a queued loop into it in every mode. Host tests cover the records, the release of the range frame by frame, unload and reload against a real engine, the sample-for-sample isolation of an asset from its neighbours and the `ahi.device` version guard. The card run is in the next row. |
-| 4.34 card run | ZZAXVoiceTest with `zz9000ax.audio` `ZZ9000AX 4.34 (24.11.2026)`, `ahi.device` 6.6 (27.09.2005) and the bench firmware build 60da8c5a: main 3671df80 plus unadvertised work and bench diagnostics, with the unadvertised work unused (features word 143: `CONFIG`, `RAMP`, `LIMITER`, `VOICE_INTERP`, `CUBIC`). `MODE 0xCAFE0002`, `0xCAFE0003` and `0xCAFE0004` with `SCENARIO ALL SECONDS 10 ANTICLICK 240` each passed 10 of 10, with 59 statistics reports per mode (9 scenario sessions and the 50 S10 cycles). In every report `late`, `rejected`, `underruns`, `dropped`, `ringfull`, `resyncs`, `fifodrops`, `recorddrops` and `overload` were 0, and the line read `features=143 ramp=240 limiter=1`. `S1 CHANNELS 32 SECONDS 20 ANTICLICK 240` passed in all three modes, and a `$CAFE0004` control with `ANTICLICK 0` reported `ramp=0`: 181 reports in seven runs. These are counters of what the driver sent and the engine counted, which show that the ramp, limiter and cubic reading were requested and ran without late or dropped records. The speakers were off: nothing was heard and no PCM was captured, so the sound of the ramp, the limiter and cubic reading is not qualified. The host tests have no independent oracle for the level or the PCM with ramp, limiter or cubic reading enabled: the level oracle of `voice_ref_test` runs with quality features off, and the isolation test compares two banks against each other. The firmware's own golden tests cover the engine. Zorro II is not qualified. |
-| 4.35 | Library lifecycle. `zz9000ax.audio` is an exec library and `ahi.device` opens it with `OpenLibrary`, but its Open and Close vectors had the signature of a device and its Expunge closed `dos.library`, `utility.library` and `expansion.library` without removing the driver. After an avail flush, or any Expunge while no audio control held the driver, the library stayed in the list with NULL bases, and the next `AHI_AllocAudio` called `CreateNewProc` with a NULL `DOSBase` and hung the machine (issue #207). Open now returns the base and clears `LIBF_DELEXP`; it no longer writes a zero byte 31 bytes into the caller's A1 buffer, which for `OpenLibrary` is not an `IORequest`. While the library is open, Expunge only sets `LIBF_DELEXP`. With no opener it removes the driver, closes the three libraries, frees the base and returns the seglist, and the last Close of a delayed expunge does the same; the next `OpenLibrary` loads the file and runs `init()` again. A copy without a seglist (a ROM or Resident module) cannot be loaded again and is never expunged. Because the last Close can now unload the segment, every worker process (software and hardware-mixing, normal exit and failed start) ends with `Forbid()`, the signal to its parent, and a return with the Forbid still held; before, the hardware-mixing worker dropped the Forbid before its signal and the failed starts never took it, so a client above the worker's priority could resume while the worker still had driver code to run. `ahi/driver/library_lifecycle_test.c`, and the exit cases of `timer_pair_test.c` and `voice_worker_test.c`, cover these steps under vamos and fail on 4.34. |
-| Hardware-mixing card run | A4000 with a 68060, ZZ9000 on Zorro III, AmigaOS 3.2, with this driver and firmware that renders one voice period per main-loop pass. ZZAXVoiceTest `SCENARIO ALL` passed 10 of 10 in `$CAFE0000`, `$CAFE0002` and `$CAFE0003`, with no `late`, underrun or resync in any session, and nothing wrong by ear. HippoPlayer 2.67 played 8, 16 and 32 channel modules in `$CAFE0002`; a 16 channel module played beside ZZPlay's MPEG-2 video with direct AX audio. Play16 in a hardware-mixing mode gets the `AHIST_DYNAMICSAMPLE` refusal on the debug channel. On Zorro II the engine itself ran on two machines through `zz9k-voiceplay`; the AHI hardware mixing modes have not been run on a Zorro II machine. |
+| Software-mode player frequency | On the card, ZZAXVoiceTest S4 measured `PlayerFunc` within 0.25% of `AHIA_PlayerFreq` from 25 to 125 Hz in `$CAFE0000`. |
+| Hardware-mixing CPU cost | On a 68060, the channel model of ZZAXVoiceTest S2 with 32 voices takes 2.6 ms of CPU time per 20 ms tick (about 192 pass boundaries), and 160 us with 4 voices. |
+| Hardware-mixing card run | A4000 with a 68060, ZZ9000 on Zorro III, AmigaOS 3.2, with a driver built on 23 November 2026 that identified itself as `ZZ9000AX 4.33 (22.11.2026)`, and firmware that renders one voice period per main-loop pass. ZZAXVoiceTest `SCENARIO ALL` passed 10 of 10 in `$CAFE0000`, `$CAFE0002` and `$CAFE0003`, with no `late`, underrun or resync in any session, and nothing wrong by ear. HippoPlayer 2.67 played 8, 16 and 32 channel modules in `$CAFE0002`. A 16 channel module played beside ZZPlay's MPEG-2 video with direct AX audio. Play16 in a hardware-mixing mode gets the `AHIST_DYNAMICSAMPLE` refusal on the debug channel. On Zorro II the engine ran on two machines through `zz9k-voiceplay`; the AHI hardware mixing modes have not been run on a Zorro II machine. |
+| 4.34 card run | Ramp, limiter and cubic reading in all three hardware mixing modes; see [Verification on the card](../docs/ahi-voice-mixing-spec.md#verification-on-the-card). Zorro II is not qualified. |
 
 ## References
 

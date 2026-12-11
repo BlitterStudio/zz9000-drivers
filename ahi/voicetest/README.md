@@ -50,8 +50,8 @@ MODE,SCENARIO,CHANNELS/K/N,SECONDS/K/N,CYCLES/K/N,ANTICLICK/K/N
 `$` or `0x` prefix. The default is `$CAFE0002`, hardware mixing with nearest
 sampling. `$CAFE0003` selects interpolated hardware mixing and `$CAFE0004`
 cubic hardware mixing, which needs firmware that advertises cubic
-interpolation. A software mode,
-such as `$CAFE0000`, runs the same scenarios through ahi.device's mixer.
+interpolation. A software mode, such as `$CAFE0000`, runs the same scenarios
+through ahi.device's mixer.
 The program opens ahi.device version 4 through `AHI_NO_UNIT`, then requests
 48 kHz, the channels and sounds needed by the scenario, and its hooks.
 It queries the actual mix frequency after starting playback.
@@ -64,16 +64,15 @@ several passes at each length; S4 uses at least 2 seconds at each rate.
 S5 and S9 have fixed scripts. S10 plays for 100 ms per allocation;
 `CYCLES` selects 1 to 2000 repetitions and defaults to 50.
 
-The waits count 20 ms `Delay` steps, not elapsed time, so under load a step
-takes longer and `SECONDS` is a nominal `Delay`-step budget, not a wall-clock
-deadline. On the card, S1 with 32 cubic voices
-and `SECONDS 20` ran 34.9 s of engine time (1673280 frames and 1743
-`PlayerFunc` ticks in the statistics). S3, S4 and S6 read the E clock and
-compute the expected counts from the time that actually elapsed, so a
-stretched window does not fail them. `ALL` with `SECONDS 10` adds up to about
-92 s of waits plus 59 allocation sessions (nine scenarios and 50 S10 cycles)
-when the machine keeps pace; leave a generous margin when a job has a
-time limit.
+The waits count 20 ms `Delay` steps. Under load each step takes longer, so
+`SECONDS` sets a number of `Delay` steps and the run can last longer than that
+many seconds. On the card, S1 with 32 cubic voices and `SECONDS 20` ran 34.9 s
+of engine time (1673280 frames and 1743 `PlayerFunc` ticks in the
+statistics). S3, S4 and S6 read the E clock and compute the expected counts
+from the time that elapsed, so a stretched window does not fail them. `ALL`
+with `SECONDS 10` adds up to about 92 s of waits plus 59 allocation sessions
+(nine scenarios and 50 S10 cycles) when the machine keeps pace. Leave a
+generous margin when a job has a time limit.
 
 `ANTICLICK` passes `AHIA_AntiClickSamples` (`AHI_TagBase + 13`, an
 `ahi.device` 6 tag) to `AHI_AllocAudio`. The value is a number of sample frames
@@ -85,11 +84,12 @@ and AHI uses the default anti-click time of AHI Preferences. The tool needs
 older device ignores the tag.
 
 With `ANTICLICK` and a hardware mode, the tool reads `features` and `ramp`
-from the driver statistics (see below) after every session. It passes the
-run only when the firmware advertises `CONFIG` and `RAMP` and the driver
-sent `ramp` equal to the value given. A firmware that does not advertise
-them fails the run, because the ramp was not exercised. The statistics prove
-what the driver sent. Whether the ramp sounds right is a listening check.
+from the driver statistics (see below) after every session. A scenario
+passes only when the driver reports `ramp` equal to the value given. For a
+value above 0 the firmware must also advertise `CONFIG` and `RAMP`; firmware
+that does not fails the run, because the ramp was not exercised. The
+statistics show what the driver sent. Whether the ramp sounds right is a
+listening check.
 
 The Shell expands `$name` as a variable, so the `0x` form of a mode ID
 (`MODE 0xCAFE0004`) is the safe spelling in a script or when a variable of that
@@ -131,11 +131,11 @@ the hardware qualification fail even when the automated checks pass.
 
 Default channel counts are S1: 8, S2: 32, S3: 1, S4: 1, S5: 1, S6: 1,
 S7: 1, S8: 4, S9: 2 and S10: 2. In a software mode a default above 8 is
-reduced to 8, for comparison with the existing ZZ9000AX modes. An explicit
+reduced to 8, the channel limit of the software modes. An explicit
 `CHANNELS` is not reduced. S5, S6 and S7 use one channel regardless of this
 option; S8 and S9 need at least two. S9 plays two channels even if more are
 allocated. A mode that cannot supply the requested channels refuses the
-allocation rather than silently reducing it.
+allocation; it does not reduce the count.
 
 S3 compares SoundFunc counts against elapsed EClock time with a tolerance
 of 5 percent or two calls, whichever is greater. The segment lengths are
@@ -182,16 +182,18 @@ After each FreeAudio the program reads the global ENV variable
 late=N rejected=N underruns=N dropped=N ringfull=N ticks=N frames=N ...
 ```
 
-The driver appends `resyncs`, `fifodrops`, `recorddrops`, `overload`,
-`features`, `ramp` and `limiter`. `features` is the firmware features word in
+The driver appends `resyncs`, `fifodrops`, `recorddrops`, `features`,
+`ramp`, `limiter` and `overload`. `features` is the firmware features word in
 decimal, `ramp` the ramp length of the last Start in frames, and `limiter` 1
-when the soft limiter was switched on. The tool prints the whole line.
+when the soft limiter was switched on. The tool prints the line as the driver
+wrote it.
 
-It deletes the old value before each allocation so it cannot mistake stale
-counters for the current session. Hardware mode must publish a new value.
-Nonzero `late`, `rejected`, `underruns` or `dropped` fails the scenario.
+The tool deletes the old value before each allocation so it cannot mistake
+stale counters for the current session. In a hardware mode the driver must
+write a new value, or the scenario fails. Nonzero `late`, `rejected`,
+`underruns` or `dropped` fails the scenario.
 `ringfull`, `ticks` and `frames` are printed for diagnosis but are not failure
-conditions. S10 checks every session, not just its final one. In a software
+conditions. S10 checks the counters of every session it runs. In a software
 mode a missing variable prints `no voice stats (software mode)`.
 
 | Exit | Meaning |
@@ -205,12 +207,12 @@ When AllocAudio fails, the driver prints the reason on the debug channel.
 The mode may be refused because there is no voice engine, the session is
 busy, or the Zorro II host window has no room for the session. Unsupported
 channel counts, missing mode files or insufficient memory can also prevent
-allocation. There is no
-fallback to a software mode inside a hardware test. If an S10 allocation
-fails, the program reports the cycle number and returns 10.
+allocation. There is no fallback to a software mode inside a hardware test.
+If an S10 allocation fails, the program reports the cycle number and returns
+10.
 
 Without ahi.device or a card, the program should exit with 10 without a
-CPU fault. The startup check used by CI is:
+CPU fault. CI runs this startup check under vamos. To run it locally:
 
 ```sh
 tools/amiga-docker.sh . tools/smoke-m68k-vamos.sh ahi/voicetest/ZZAXVoiceTest

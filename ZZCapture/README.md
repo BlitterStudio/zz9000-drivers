@@ -222,7 +222,7 @@ thermal cause or justifies saving a phase.
    and `videocap_c28_phase`.
 2. Select full-detail scandoubler output with scanlines disabled and Automatic
    framing. Apply a staged profile by cold-boot, close ZZTop and other
-diagnostic tools, and keep the cable, crop, filter, and output profile fixed.
+   diagnostic tools, and keep the cable, crop, filter, and output profile fixed.
 3. Start from ambient temperature. Record elapsed time since power-on, then
    collect `info` and the applicable progressive and interlace `calibrate`
    reports. Use `ntsc` for an NTSC run. The native screen still opens when
@@ -301,9 +301,9 @@ Host tests cover the phase and interval-selection helpers, the shared capture
 client, and a mocked lifecycle. They do not replace physical capture, AmigaOS
 display, or startup testing.
 
-## Status and history
+## Status
 
-The current program identifies itself as version `0.9` dated 23 September
-2026. `observe` is the non-phase-changing diagnostic path. `phase`, `check`,
-`startup`, and `calibrate` remain A4000 C28 diagnostics and require hardware
-qualification before a configuration value is saved.
+The program identifies itself as version `0.10` dated 28 October 2026.
+`observe` collects diagnostics without changing the phase. `phase`, `check`,
+`startup`, and `calibrate` are A4000 C28 diagnostics; a phase value they
+find needs hardware qualification before it is saved.

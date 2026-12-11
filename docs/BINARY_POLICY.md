@@ -5,10 +5,10 @@ The repository tracks source, build scripts, icons, templates, installer metadat
 ## Build and package a local release
 
 1. Run `make build-all` to build the standard driver and tool payloads. It also runs the RTG tests and `tools/check-release.sh --quick`.
-2. Run `make amissl` when the release includes the accelerated `amissl.library`. It is intentionally separate because it builds AmiSSL and OpenSSL with the adtools toolchain.
-3. Run `tools/package-local.sh [tag]`. It runs `tools/check-release.sh`, stages the built payloads in the installer layout, generates AmiGuide manuals, and writes `zz9000-drivers-[tag].lha`.
+2. Run `make amissl` when the release includes the accelerated AmiSSL libraries, `amissl_v362.library` and `amissl_v41x.library`. It is a separate step because it builds AmiSSL and OpenSSL with the adtools toolchain.
+3. Run `tools/package-local.sh [tag]`. It runs `tools/check-release.sh`, stages the built payloads in the installer layout, generates AmigaGuide manuals, and writes `zz9000-drivers-[tag].lha`.
 
-`tools/check-release.sh` checks the required source and documentation files. Without `--quick`, it also requires the standard local build outputs and rejects known generated outputs that Git tracks.
+`tools/check-release.sh` checks the required source and documentation files and rejects known generated outputs that Git tracks. Without `--quick`, it also requires the standard local build outputs.
 
 ## Exceptions
 

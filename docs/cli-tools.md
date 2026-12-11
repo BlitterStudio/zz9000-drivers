@@ -30,8 +30,8 @@ install the bundle. If a sibling `ZZ9K/` drawer contains valid `NAME.ZZM`
 files, it transfers those optional modules first and `BOOT.bin` last:
 
 ```text
-ZZFwUpdate RAM:zz9000-firmware-v2.9.0-zorro3
-ZZFwUpdate RAM:zz9000-firmware-v2.9.0-zorro3/BOOT.bin
+ZZFwUpdate RAM:zz9000-firmware-v3.0.0-zorro3
+ZZFwUpdate RAM:zz9000-firmware-v3.0.0-zorro3/BOOT.bin
 ```
 
 `ZZ9000.CFG` from a release is never transferred. Firmware that does not
@@ -39,9 +39,8 @@ advertise `ZZ_FW_CAP_FWUP_MODULE_DIR` receives `BOOT.bin` only. Switch the
 Amiga off and on, then run the same command again to install the optional
 modules.
 
-The existing single-file form derives the card filename from the final
-component of the source path. Give a second argument to choose a different
-filename:
+The single-file form takes the card filename from the last component of the
+source path. Give a second argument to choose a different filename:
 
 ```text
 ZZFwUpdate SYS:Storage/zz9000-fw.bin BOOT.bin
@@ -75,23 +74,24 @@ Firmware that reports the FWUP CRC check (config query key
 `ZZ_CFG_KEY_FWUP_CRC`, registers `ZZ_REG_FWUP_CRC_HI` and `_LO`) verifies
 every transfer, and `ZZFwUpdate` starts by printing `Transfer is verified`.
 It computes a CRC-32 from the bytes it read from the source file and sends it
-with each 16 KB chunk, and the CRC-32 of the whole file with the close
+with each 16 KB chunk, and the CRC-32 of the complete file with the close
 command. The firmware compares both with what it received. Another driver can
 overwrite the card's shared I/O buffer while a transfer runs, which is how a
 chunk can arrive damaged.
 
 A chunk that fails its check is not written. `ZZFwUpdate` sends it again, up
-to three times. If it still fails, or if the whole-file check fails, the
-transfer ends with status `0x000C`, `data damaged on the way to the card`.
+to three times. If it still fails, or if the check of the complete file
+fails, the transfer ends with status `0x000C`, `data damaged on the way to
+the card`.
 The firmware discards the temporary file and keeps the previous one, so
 nothing was installed; run the command again. For a release bundle, the
 same check covers each module and `BOOT.bin`, and a failed module stops the
 install before `BOOT.bin`. Other errors are not retried.
 
 Firmware without the check verifies nothing. `ZZFwUpdate` prints a note and
-transfers as before, so a damaged chunk would be installed unnoticed. ZZTop
-saves `ZZ9000.CFG` through the same protocol and its saves are verified in the
-same way.
+transfers without verification, so a damaged chunk would be installed
+unnoticed. ZZTop saves `ZZ9000.CFG` through the same protocol, and the same
+checks apply to its saves.
 
 ### Backups and rollback
 
@@ -104,10 +104,11 @@ ZZFwUpdate RESTORE
 ```
 
 The command asks for confirmation unless `-y` or `FORCE` is present. It moves
-the file being replaced to an internal discard path, which firmware attempts
-to clear at the next boot. A restore therefore needs a running firmware with FWUP RESTORE
-support and a saved backup. It can recover a booting firmware that misbehaves;
-if the card no longer boots, restore the card on another computer.
+the file being replaced to an internal discard path, which the firmware tries
+to clear at the next boot. A restore needs running firmware with FWUP RESTORE
+support and a saved backup. It can recover firmware that boots but
+misbehaves; if the card no longer boots, restore its microSD card on another
+computer.
 
 `ZZFwUpdate` does not restart the card. After installing or restoring
 `BOOT.bin`, switch the Amiga off and on to load it. The
@@ -218,8 +219,8 @@ ZZNetReady TIMEOUT=10 QUIET
 | `QUIET` | Suppresses the status message. |
 
 It returns `0` (`OK`) when the link is ready. Firmware without
-`ETH_CONFIG_CAP_LINK_STATE` also returns `0`, preserving the prior
-always-start behavior. It returns `5` (`WARN`) if no card is found, the link
+`ETH_CONFIG_CAP_LINK_STATE` also gets `0`, so the network starts as it did
+before the check existed. It returns `5` (`WARN`) if no card is found, the link
 is not ready before the timeout, or AmigaDOS cannot parse the arguments.
 `WARN` keeps `S:User-Startup` running under its usual `FAILAT 10` setting.
 

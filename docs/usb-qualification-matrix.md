@@ -1,8 +1,10 @@
 # ZZ9000 USB qualification matrix
 
-The evidence recorded on 31 August 2026 qualifies firmware 2.9 and
+The latest recorded evidence, from 31 August 2026, qualifies firmware 2.9 and
 `zzusbhw.device` 2.2 through host models, cross-builds, and package assembly.
-It does not qualify the pair on Amiga hardware or with target USB devices.
+It does not qualify the pair on Amiga hardware or with target USB devices. No
+record exists yet for the 3.0.0 pair, firmware 3.0.0 with `zzusbhw.device`
+2.4; the tables below describe the 2.9/2.2 work.
 
 Commercial Poseidon 4.5 and its installed classes are external prerequisites.
 This repository does not build, package, replace, or patch them. Treat

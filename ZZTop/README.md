@@ -10,19 +10,20 @@ native-video output, scanlines and output gamma, calibrates the captured
 Amiga picture, controls the ZZ9000AX mixer, edits `ZZ9000.CFG` on the microSD
 card, and installs or restores firmware.
 
-ZZTop runs on AmigaOS 3.0 or later. It uses the screen's font and lays its
-window out for it, with compact and minimal forms for small screens: NTSC
-HighRes 640x200 with an 8-pixel font such as topaz 8, and PAL HighRes 640x256
-with fonts up to 13 pixels. The window, with its title bar and borders, has to
-fit the height of the screen. When it does not fit below the screen's title
-bar, it opens over the lower part of that bar and ends on the last line of the
-screen. On a screen too short for its font, ZZTop says how many lines are
-missing instead of opening. It requires a detected, configured ZZ9000.
+ZZTop runs on AmigaOS 3.0 or later and needs a detected, configured ZZ9000.
+It uses the screen's font and lays its window out for it, with compact and
+minimal forms for small screens: NTSC HighRes 640x200 with an 8-pixel font
+such as topaz 8, and PAL HighRes 640x256 with fonts up to 13 pixels. The
+window, with its title bar and borders, has to fit the height of the screen.
+When it does not fit below the screen's title bar, it opens over the lower
+part of that bar and ends on the last line of the screen. On a screen too
+short for its font, ZZTop does not open and says how many lines are missing.
+
 `asl.library` is needed only when choosing a firmware file. **Check online**
 needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
 without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
-`zz9k.library` is optional, although the audio controls need its advertised
-audio capability.
+`zz9k.library` is optional, but the audio controls need its advertised audio
+capability.
 
 ## Starting ZZTop
 
@@ -59,9 +60,9 @@ repairs any non-audio settings that the firmware audio save replaced, rereads
 file. The status line says reboot when only Fast RAM changed, and power-cycle
 when any other boot-time setting changed.
 
-**Revert** restores the saved live capture, scanline, gamma, and audio state, then
-reloads the settings file. It reports a restore failure instead of pretending
-that the previous state is known.
+**Revert** restores the saved live capture, scanline, gamma, and audio state,
+then reloads the settings file. If a restore fails, ZZTop reports the failure
+and does not treat the previous state as known.
 
 When quitting with live or audio changes, select **Save**, **Keep until
 reboot**, **Discard**, or **Cancel**. With card-file-only changes, the choices
@@ -126,11 +127,11 @@ The page also provides these live controls:
 | **Find phase...** | Measures a C28 capture-engine test pattern, selects the middle of a clean range, and retests it. Keep the pattern screen in front. Enter keeps the result; Escape or Ctrl-C restores the previous phase. |
 | **Reset auto** | Returns framing, sampling phase, and capture geometry to automatic settings. |
 
-Live picture work needs firmware 2.8 with a matching bitstream. Alignment also
-needs stable native frames and a capture path that matches the staged output
-profile and sampling mode. Capture geometry needs firmware acknowledgement.
-After changing between full-detail and filtered capture paths, align the
-picture again after the power cycle.
+Live picture work needs firmware 2.8 or later with a matching bitstream.
+Alignment also needs stable native frames and a capture path that matches the
+staged output profile and sampling mode. Capture geometry needs firmware
+acknowledgement. After changing between full-detail and filtered capture
+paths, align the picture again after the power cycle.
 
 ## Capture
 
@@ -316,10 +317,10 @@ image.
 ## Modules
 
 Modules is an indented child page under Firmware. It lists each optional
-module's name, version, and state: loaded, missing, or rejected: ABI, hash, or
-slot. Use **Refresh** to reread the firmware manifest. Changes to `ZZ9K/` take
-effect after a reboot. The page disables its refresh control when the firmware
-does not advertise module-status support.
+module's name, version, and state: loaded, missing, or rejected (ABI, hash, or
+slot). **Refresh** rereads the firmware manifest. Changes to `ZZ9K/` take
+effect after a reboot. The page disables **Refresh** when the firmware does
+not advertise module-status support.
 
 ## Diagnostics
 
@@ -365,13 +366,8 @@ Automatic are omitted or commented out when saved.
 | `hdf` | Image filename in the microSD root, or `off` |
 
 The firmware audio save owns `audio_active`, `audio_baseline`,
-`audio_separation`, `audio_limiter`, `audio_ceiling_paula`, `audio_ceiling_ax`, and the eight
-scene groups
+`audio_separation`, `audio_limiter`, `audio_ceiling_paula`,
+`audio_ceiling_ax`, and the eight scene groups
 `audio_scene<N>_{lpf,eq01,eq23,eq45,eq67,eq89,out,pan,nm1..nm8}` for
-zero-based `N=0..7`. ZZTop preserves these fields while completing a shared
-Save operation.
-
-## History and status
-
-ZZTop 3 replaces the earlier ZZTop 2 windows with one window of pages, a
-global Save and Revert, and a layout that fits screens down to 640x200.
+zero-based `N=0..7`. ZZTop keeps these fields unchanged while it completes a
+shared Save.
