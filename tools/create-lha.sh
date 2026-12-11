@@ -10,4 +10,16 @@ if [ "$#" -lt 2 ]; then
     exit 1
 fi
 
-exec lha c1o5 "$@"
+archive=$1
+shift
+
+# FFS and OFS file names hold 30 characters. Extraction on the Amiga cuts a
+# longer name off, which separates an icon from the file it belongs to.
+long=$(find "$@" | awk -F/ 'length($NF) > 30')
+if [ -n "$long" ]; then
+    echo "ERROR: these names are longer than the 30 characters AmigaOS allows:" >&2
+    printf '%s\n' "$long" >&2
+    exit 1
+fi
+
+exec lha c1o5 "$archive" "$@"

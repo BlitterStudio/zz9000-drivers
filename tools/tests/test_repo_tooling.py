@@ -685,6 +685,40 @@ class RepoToolingTests(unittest.TestCase):
             self.assertNotEqual(0, result.returncode)
             self.assertIn(b"audio_reduce_table.h", result.stderr)
 
+    def test_create_lha_rejects_names_longer_than_amigaos_allows(self):
+        # FFS keeps 30 characters of a name; extraction on the Amiga cuts the
+        # rest off and separates an icon from its file.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            bindir = tmp / "bin"
+            bindir.mkdir()
+            fake_lha = bindir / "lha"
+            fake_lha.write_text("#!/bin/sh\nexit 0\n", newline="\n")
+            fake_lha.chmod(0o755)
+            package = tmp / "pkg"
+            package.mkdir()
+            fits = "a" * 25 + ".info"
+            (package / fits).write_bytes(b"")
+            env = {**os.environ,
+                   "PATH": str(bindir) + os.pathsep + os.environ["PATH"]}
+
+            def create():
+                return subprocess.run(
+                    ["sh", str(ROOT / "tools/create-lha.sh"), "out.lha", "pkg"],
+                    cwd=tmp,
+                    env=env,
+                    text=True,
+                    stderr=subprocess.PIPE,
+                )
+
+            self.assertEqual(0, create().returncode)
+            too_long = "b" * 26 + ".info"
+            (package / too_long).write_bytes(b"")
+            result = create()
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(too_long, result.stderr)
+            self.assertNotIn(fits, result.stderr)
+
     def test_shell_scripts_avoid_ci_shellcheck_patterns(self):
         bad_cdpath = []
         # Enumerate tracked files rather than walking the tree: CI checks the

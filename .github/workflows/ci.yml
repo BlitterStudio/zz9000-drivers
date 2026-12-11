@@ -549,7 +549,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="$GITHUB_REF_NAME"
           else
-            TAG="${GITHUB_SHA:0:12}"
+            # 8 hex digits keep the drawer icon name, zz9000-drivers-<sha>.info,
+            # within the 30 characters of an AmigaOS file name.
+            TAG="${GITHUB_SHA:0:8}"
           fi
           STAGING="zz9000-drivers-${TAG}"
           mkdir -p "$STAGING"
@@ -635,15 +637,17 @@ jobs:
           done
           make_guide amissl/README.md amissl
 
-          python3 "$MD2GUIDE" --name ZZ9000Drivers_Installer installer/README.md "$INST/Docs/ZZ9000Drivers_Installer.guide"
-          cp "$INST/Docs/ZZ9000Drivers_Installer.guide" "$STAGING/ZZ9000Drivers_Installer.guide"
-          cp "$INST/Docs/ZZ9000Drivers_Installer.guide.info" "$STAGING/ZZ9000Drivers_Installer.guide.info"
+          python3 "$MD2GUIDE" --name ZZ9000Installer installer/README.md "$INST/Docs/ZZ9000Installer.guide"
+          cp "$INST/Docs/ZZ9000Installer.guide" "$STAGING/ZZ9000Installer.guide"
+          cp "$INST/Docs/ZZ9000Installer.guide.info" "$STAGING/ZZ9000Installer.guide.info"
           cp installer/ZZ9000Installer.info "$STAGING/ZZ9000Installer.info"
           cp -r installer/ZZ9000Installer "$STAGING/ZZ9000Installer"
+          # The unpacked release drawer gets the installer drawer's icon.
+          cp installer/ZZ9000Installer.info "$STAGING.info"
           # .keep files only exist to keep empty source dirs in git.
           find "$STAGING" -name '.keep' -type f -delete
           python3 tools/encode-amiga-docs.py "$STAGING"
-          tools/amiga-docker.sh . sh tools/create-lha.sh "$STAGING.lha" "$STAGING"
+          tools/amiga-docker.sh . sh tools/create-lha.sh "$STAGING.lha" "$STAGING" "$STAGING.info"
           ls -lh "$STAGING.lha"
           echo "path=$STAGING.lha" >> "$GITHUB_OUTPUT"
       - name: Upload installer LHA

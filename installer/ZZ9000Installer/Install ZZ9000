@@ -445,8 +445,8 @@
 ; --------------------------------------------------------------------
 
 (if (exists "Libs/zz9k.library")
-   (if (askbool (prompt "Install the ZZ9000 SDK runtime?\n\nIncludes zz9k.library, ARM-accelerated mpega.library, zz9k-picture.datatype and zz9k-sound.datatype. Requires SDK-service firmware.\n\nOn matched current Zorro 2 stacks, supported services share one 16 KiB host window; the other 48 KiB are reserved for the audio direct ring. A generation-1 4 MiB profile supports one bounded ZZPlay video/PIP source. Current generation-2 2 MiB and 4 MiB profiles do not.")
-                (help "zz9k.library exposes firmware services; mpega.library accelerates MP3 decoding; zz9k-picture.datatype decodes JPEG, PNG and WebP images on the card; zz9k-sound.datatype decodes MP3, FLAC and Ogg Vorbis files on the card. Current Zorro 2 clients share the 16 KiB host window and can contend; some low-level SDK diagnostics are not Zorro 2-safe."))
+   (if (askbool (prompt "Install the ZZ9000 SDK runtime?\n\nThese libraries let Amiga programs use the ZZ9000's ARM processor, for example to play MP3 files and to decode pictures and sound files on the card. ZZPlay, the zz9k tools and the ZZ9000AX hardware mixing modes need them.\n\nThey need up-to-date ZZ9000 firmware.")
+                (help "zz9k.library connects Amiga programs to the ZZ9000. mpega.library plays MP3 files with the card's help. The picture and sound datatypes decode JPEG, PNG, WebP, MP3, FLAC and Ogg Vorbis files on the card; they stay switched off until you copy their descriptors from SYS:Storage/DataTypes to Devs:DataTypes.\n\nOn a Zorro II Amiga, programs that use the card at the same time share a small transfer area and can slow each other down.\n\nsdk.guide describes the details and limits."))
       (
          (set #newver   (getversion "Libs/zz9k.library"))
          (set #newmajor (/ #newver 65536))
@@ -782,10 +782,26 @@
 
 (makedir #docs-dest (infos))
 (copyfiles
-   (prompt "ZZ9000Drivers_Installer.guide (package overview)")
-   (source "Docs/ZZ9000Drivers_Installer.guide")
+   (prompt "ZZ9000Installer.guide (package overview)")
+   (source "Docs/ZZ9000Installer.guide")
    (infos)
    (dest #docs-dest))
+
+; Earlier releases named this manual ZZ9000Drivers_Installer.guide. Its icon
+; name has 34 characters, so FFS stored it cut off at 30 as
+; "ZZ9000Drivers_Installer.guide." and Workbench showed no icon for it.
+(set #old-guide (tackon #docs-dest "ZZ9000Drivers_Installer.guide"))
+(if (exists #old-guide)
+    (delete #old-guide
+       (prompt "Remove the old ZZ9000Drivers_Installer.guide? ZZ9000Installer.guide replaces it.")
+       (help "Earlier releases installed the package overview under this name. The manual just installed is the current copy.")
+       (infos)
+       (confirm)))
+(if (exists ("%s." #old-guide))
+    (delete ("%s." #old-guide)
+       (prompt "Remove ZZ9000Drivers_Installer.guide., the cut-off icon of the old package overview?")
+       (help "AmigaOS file names hold 30 characters, so the old manual's icon was stored under a shortened name that Workbench does not match to any file.")
+       (confirm)))
 
 ; --------------------------------------------------------------------
 
