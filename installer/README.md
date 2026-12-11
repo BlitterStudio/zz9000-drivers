@@ -64,7 +64,7 @@ installed.
 
 | Manual | Installed with |
 | --- | --- |
-| `ZZ9000Drivers_Installer.guide` | Always |
+| `ZZ9000Installer.guide` | Always |
 | `usb-poseidon.guide` | `zzusbhw.device` |
 | `ahi.guide` | AHI and MHI audio drivers |
 | `sdk.guide` | SDK runtime |
@@ -160,11 +160,14 @@ The tool does not save `ZZ9000.CFG`.
 
 ## Release contents and local packaging
 
-The release archive contains `README.md`, `ZZ9000Installer.info`, and the
-`ZZ9000Installer/` drawer at its root. Driver and tool binaries are contained
-inside that drawer, not duplicated at the archive root. Release packaging also
-converts text manuals and the installer script from repository UTF-8 to
-Amiga-compatible ISO-8859-1.
+The release archive contains the `zz9000-drivers-<tag>/` drawer and its icon.
+That drawer holds this manual as `ZZ9000Installer.guide`,
+`ZZ9000Installer.info`, and the `ZZ9000Installer/` drawer. Driver and tool
+binaries are contained inside `ZZ9000Installer/`, not duplicated beside it.
+Release packaging also converts text manuals and the installer script from
+repository UTF-8 to Amiga-compatible ISO-8859-1. `tools/create-lha.sh` stops
+with an error if any name in the archive is longer than 30 characters, the
+AmigaOS file name limit, because extraction on the Amiga would cut it off.
 
 The repository keeps icons and configuration templates. CI or local packaging
 supplies binary payloads, generated manuals, SDK runtime files, and the
@@ -177,8 +180,8 @@ make package-local
 ```
 
 This runs `tools/package-local.sh`, which stages the package as
-`zz9000-drivers-<tag>/` and generates `Docs/ZZ9000Drivers_Installer.guide` from
-this file. The CI release job performs the equivalent packaging for `v*` tags.
+`zz9000-drivers-<tag>/` and generates `Docs/ZZ9000Installer.guide` from this
+file. The CI release job performs the equivalent packaging for `v*` tags.
 
 `zzsd.device` is not installed by this script. It is packed into firmware
 `BOOT.bin`; see [sd-boot/README.md](../sd-boot/README.md).
@@ -191,6 +194,7 @@ this file. The CI release job performs the equivalent packaging for `v*` tags.
 | Poseidon superseded `ZZ9000USBStorage.device`. | The installer offers to remove `Devs:ZZ9000USBStorage.device`. |
 | `mhizz9000.library` moved to `LIBS:MHI/`. | The installer offers to remove an obsolete `LIBS:mhizz9000.library`. |
 | ZZTop moved from `SYS:Tools/` to the `ZZ9000` program drawer. | The installer offers to remove `SYS:Tools/ZZTop` after installing the current copy. |
+| The package overview was renamed from `ZZ9000Drivers_Installer.guide` to `ZZ9000Installer.guide`, because the old icon name was too long for FFS. | The installer offers to remove the old manual and its cut-off icon from the manuals drawer. |
 
 ## Updating the installer
 
