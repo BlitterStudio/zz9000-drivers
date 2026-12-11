@@ -84,60 +84,67 @@ static void opens(const char *screen, const struct gt_screen_metrics *m,
 	check_word(box.outer_height, outer_height, screen, "outer height");
 	check_word(box.left, want->left, screen, "left edge");
 	check_word(box.top, want->top, screen, "top edge");
-	/* The gadgets start below the title bar Intuition draws. */
+	/* The gadgets start below the title bar Intuition draws, and the page
+	 * starts a margin below that: ZZTop once drew its page list and page
+	 * heading on the first line under the title bar. */
 	check_word(layout.border_top, (WORD)(m->wbor_top + m->font_y + 1), screen,
 		"first line below the title bar");
+	check_word((WORD)(layout.page_top - layout.border_top),
+		(WORD)(want->tier == GT_TIER_MINIMAL ? 2 : 4), screen,
+		"margin above the page");
 }
 
 int main(void)
 {
 	/* Measured on an A4000 with a 1920x1080 RTG Workbench and a 13-pixel
 	 * screen font: WBorTop 4, WBorBottom 4, WBorLeft 4, WBorRight 4,
-	 * BarHeight 20. ZZTop's window there was at 675,362 and 578x376 with a
-	 * title bar of 18 lines, so 570x354 inside. Any page list up to 120
-	 * wide gives that 570. */
+	 * BarHeight 20, a window title bar of 18 lines. The normal layout is
+	 * 570x358 inside and 4 + 13 + 1 + 358 + 4 = 380 lines outside,
+	 * centred in the 1059 lines below the screen's title bar: top is
+	 * 339 + 21 = 360. Any page list up to 120 wide gives that 570. */
 	static const struct gt_screen_metrics rtg = {
 		1920, 1080, 20, 4, 4, 4, 4, 13, 110, ROWS
 	};
 	static const struct expected rtg_window = {
-		GT_TIER_NORMAL, 570, 354, 675, 362
+		GT_TIER_NORMAL, 570, 358, 675, 360
 	};
 	/* The native PAL screen the same machine falls back to, with the same
-	 * font and borders. The minimal layout is 217 lines inside and
-	 * 4 + 13 + 1 + 217 + 4 = 239 outside. Below the 21-line title bar there
+	 * font and borders. The minimal layout is 219 lines inside and
+	 * 4 + 13 + 1 + 219 + 4 = 241 outside. Below the 21-line title bar there
 	 * are 235 lines, so the window has to cover part of the title bar: it
-	 * ends on the last line of the screen, at top 256 - 239 = 17. */
+	 * ends on the last line of the screen, at top 256 - 241 = 15. */
 	static const struct gt_screen_metrics pal_13 = {
 		640, 256, 20, 4, 4, 4, 4, 13, 110, ROWS
 	};
 	static const struct expected pal_13_window = {
-		GT_TIER_MINIMAL, 570, 217, 35, 17
+		GT_TIER_MINIMAL, 570, 219, 35, 15
 	};
 	/* PAL HighRes with topaz 8 as Kickstart 3.1 opens it: WBorTop 2,
 	 * WBorBottom 2, BarHeight 10, an 11-line window title bar. The compact
-	 * layout has 14-line rows 16 apart: 2 heading rows and 11 body rows
-	 * (208), a 2-line gap, the status row (14) and 4 lines below it make
-	 * 228 inside and 2 + 9 + 228 + 2 = 241 outside. That leaves 4 of the
-	 * 245 lines below the screen's title bar, 2 above the window: top is
-	 * 11 + 2 = 13. The page list is "Diagnostics" (88) plus 24. */
+	 * layout has a 4-line top margin, 14-line rows 16 apart: 2 heading
+	 * rows and 11 body rows (208), a 2-line gap, the status row (14) and
+	 * 4 lines below it make 232 inside and 2 + 9 + 232 + 2 = 245 outside.
+	 * That is all 245 lines below the screen's title bar: top is 11. The
+	 * page list is "Diagnostics" (88) plus 24. */
 	static const struct gt_screen_metrics pal_topaz = {
 		640, 256, 10, 4, 2, 4, 2, 8, 112, ROWS
 	};
 	static const struct expected pal_topaz_window = {
-		GT_TIER_COMPACT, 570, 228, 35, 13
+		GT_TIER_COMPACT, 570, 232, 35, 11
 	};
-	/* NTSC HighRes with topaz 8. Only the minimal layout fits: 12-line
-	 * rows 13 apart, 11 body rows (143), the status row (12) and 2 lines
-	 * make 157 inside and 170 outside. 19 of the 189 lines below the
-	 * screen's title bar are left, 9 above the window: top is 11 + 9. */
+	/* NTSC HighRes with topaz 8. Only the minimal layout fits: a 2-line
+	 * top margin, 12-line rows 13 apart, 11 body rows (143), the status
+	 * row (12) and 2 lines make 159 inside and 172 outside. 17 of the 189
+	 * lines below the screen's title bar are left, 8 above the window: top
+	 * is 11 + 8. */
 	static const struct gt_screen_metrics ntsc_topaz = {
 		640, 200, 10, 4, 2, 4, 2, 8, 112, ROWS
 	};
 	static const struct expected ntsc_topaz_window = {
-		GT_TIER_MINIMAL, 570, 157, 35, 20
+		GT_TIER_MINIMAL, 570, 159, 35, 19
 	};
 	/* NTSC HighRes with the 13-pixel font and the borders measured above:
-	 * the 239-line minimal window is 39 lines taller than the screen. */
+	 * the 241-line minimal window is 41 lines taller than the screen. */
 	static const struct gt_screen_metrics ntsc_13 = {
 		640, 200, 20, 4, 4, 4, 4, 13, 110, ROWS
 	};
@@ -154,7 +161,7 @@ int main(void)
 	check(gt_layout_window(&layout, &ntsc_13, &box) == 0,
 		"640x200, 13-pixel font", "a window taller than the screen is "
 		"reported as fitting");
-	check_word((WORD)(box.outer_height - ntsc_13.height), 39,
+	check_word((WORD)(box.outer_height - ntsc_13.height), 41,
 		"640x200, 13-pixel font", "lines the screen is too short by");
 
 	if (failures)

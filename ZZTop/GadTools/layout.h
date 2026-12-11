@@ -85,6 +85,10 @@ static inline void gt_layout_measure(struct gt_layout *layout,
 	const struct gt_screen_metrics *m, UWORD tier)
 {
 	int minimal = tier == GT_TIER_MINIMAL;
+	/* Lines between the title bar and the page, and below the status
+	 * row: without the top one the page list and the heading touch the
+	 * title bar. */
+	WORD margin = minimal ? 2 : 4;
 	WORD screen_inner = (WORD)(m->width - m->wbor_left - m->wbor_right);
 	WORD wanted_width = MAX_WORD(570, m->sidebar_width + 450);
 	WORD status_bottom;
@@ -102,19 +106,18 @@ static inline void gt_layout_measure(struct gt_layout *layout,
 	}
 	layout->border_left = m->wbor_left;
 	layout->border_top = (WORD)(m->wbor_top + m->font_y + 1);
-	layout->page_top = layout->border_top;
+	layout->page_top = (WORD)(layout->border_top + margin);
 	layout->width = wanted_width < screen_inner ? wanted_width : screen_inner;
 	layout->page_left = (WORD)(layout->border_left + m->sidebar_width + 8);
 	layout->page_width = (WORD)(layout->width - m->sidebar_width - 12);
-	layout->body_top = (WORD)(layout->border_top +
+	layout->body_top = (WORD)(layout->page_top +
 		(minimal ? 0 : layout->row_step * 2));
 	layout->body_bottom = (WORD)(layout->body_top +
 		layout->row_step * (WORD)m->rows);
 	status_bottom = (WORD)(layout->body_bottom + layout->section_gap +
 		layout->row_height);
-	layout->height = (WORD)(status_bottom + (minimal ? 2 : 4) -
-		layout->border_top);
-	layout->page_height = (WORD)(layout->body_bottom - layout->border_top);
+	layout->height = (WORD)(status_bottom + margin - layout->border_top);
+	layout->page_height = (WORD)(layout->body_bottom - layout->page_top);
 }
 
 /* Lay the window out in the first tier that fits below the screen's title
