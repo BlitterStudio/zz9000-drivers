@@ -26,13 +26,13 @@
 (if (>= #rtgmajor 40)
     (set #installp96
        (askbool
-          (prompt "Install the ZZ9000 Picasso96 RTG driver and settings?\n\nFound Picasso96 rtg.library " #rtgmajor "." #rtgminor ".")
-          (help "Installs ZZ9000.card, configures the Devs:Monitors/ZZ9000 monitor file and installs the ZZ9000 Picasso96Settings.\n\nAnswer No if you use another RTG system, such as PrismRTG, that comes with its own ZZ9000 driver. The rest of the installation is not affected.")
+          (prompt "Install the ZZ9000 graphics driver for Picasso96?\n\nPicasso96 is installed (rtg.library " #rtgmajor "." #rtgminor "). The driver lets Workbench and your programs use the ZZ9000 screen modes.")
+          (help "Installs ZZ9000.card, sets up the ZZ9000 monitor file in Devs:Monitors and installs the ZZ9000 screen mode settings (Devs:Picasso96Settings).\n\nAnswer No if you use another RTG system, such as PrismRTG, that comes with its own ZZ9000 driver. The rest of the installation is not affected.")
           (default 1)))
     (
        (set #installp96 0)
-       (message "Picasso96 was not found (Libs:Picasso96/rtg.library version 40 or newer). The ZZ9000 Picasso96 driver and settings will be skipped; the rest of the installation continues.\n\nOther RTG systems, such as PrismRTG, come with their own ZZ9000 driver.\n\nTo use Picasso96, choose Abort, install Picasso96 with *Altais* as the graphics card, then run this installer again."
-          (help "You can use either the old shareware Picasso96 on Aminet, or the new P96 by Individual Computers (recommended). To purchase it, register at https://icomp.de/shop-icomp/en/register.html and log in to their shop. P96 then appears as a product."))))
+       (message "Picasso96 was not found, so the ZZ9000 graphics driver for Picasso96 is skipped. Everything else is installed as usual.\n\nOther RTG systems, such as PrismRTG, come with their own ZZ9000 driver.\n\nTo use Picasso96: choose Abort, install Picasso96 and pick *Altais* as the graphics card, then run this installer again.\n\n(The installer looks for Libs:Picasso96/rtg.library version 40 or newer.)"
+          (help "You can use the old shareware Picasso96 from Aminet or the newer P96 from Individual Computers (recommended). To buy P96, register at https://icomp.de/shop-icomp/en/register.html and log in to the shop. P96 then appears as a product."))))
 
 (if #installp96
 (
@@ -47,19 +47,19 @@
              (set #oldmajor (/ #oldver 65536))
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-             (if (askbool (prompt "Replace existing ZZ9000.card (P96 RTG driver)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                          (help "Installs the ZZ9000 graphics card driver for the Picasso96 RTG system."))
+             (if (askbool (prompt "Replace the installed ZZ9000 graphics driver (ZZ9000.card)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                          (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer."))
                  (copyfiles
-                    (prompt "Install ZZ9000.card (P96 RTG driver)")
-                    (help "Installs the ZZ9000 graphics card driver for the Picasso96 RTG system.")
+                    (prompt "Install ZZ9000.card into Libs:Picasso96")
+                    (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer.")
                     (source "Libs/Picasso96/ZZ9000.card")
                     (dest "Libs:Picasso96")))
           )
-          (if (askbool (prompt "Install ZZ9000.card (P96 RTG driver)?\n\nNew version: " #newmajor "." #newminor)
-                       (help "Installs the ZZ9000 graphics card driver for the Picasso96 RTG system."))
+          (if (askbool (prompt "Install the ZZ9000 graphics driver (ZZ9000.card)?\n\nVersion: " #newmajor "." #newminor)
+                       (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer."))
               (copyfiles
-                 (prompt "Install ZZ9000.card (P96 RTG driver)")
-                 (help "Installs the ZZ9000 graphics card driver for the Picasso96 RTG system.")
+                 (prompt "Install ZZ9000.card into Libs:Picasso96")
+                 (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer.")
                  (source "Libs/Picasso96/ZZ9000.card")
                  (dest "Libs:Picasso96"))))
 
@@ -73,8 +73,8 @@
          (
             (if (not #zzmonexists)
                 (copyfiles
-                   (prompt "Create Monitor file for ZZ9000")
-                   (help "Creates Devs:Monitors/ZZ9000 from the Altais monitor file - needed to expose the ZZ9000 screenmodes.")
+                   (prompt "Create the ZZ9000 monitor file in Devs:Monitors")
+                   (help "Copies the Altais monitor file, which the Picasso96 installer created, to Devs:Monitors/ZZ9000. Picasso96 needs this file to offer the ZZ9000 screen modes.")
                    (source "Devs:Monitors/Altais")
                    (infos)
                    (dest "Devs:Monitors")
@@ -82,22 +82,22 @@
 
             (if #monexists
                 (delete "Devs:Monitors/Altais"
-                   (prompt "Delete the Altais monitor file (it has been renamed to ZZ9000).")
-                   (help "The installer renamed Altais to ZZ9000; the original file is no longer needed.")
+                   (prompt "Delete the Altais monitor file? It was copied to ZZ9000 and is no longer needed.")
+                   (help "Devs:Monitors/ZZ9000 now does the job of the Altais monitor file, so the original is no longer needed.")
                    (confirm)
                    (infos)))
 
             (complete 20)
 
             (tooltype
-               (prompt "Configure the ZZ9000 Monitor file for ZZ9000.card")
-               (help "Registers ZZ9000.card as the P96 card driver in the monitor file.")
+               (prompt "Set up the ZZ9000 monitor file")
+               (help "Sets the ToolTypes of Devs:Monitors/ZZ9000 so that Picasso96 loads ZZ9000.card: BOARDTYPE=ZZ9000, FAKENATIVEMODES=No and DISPLAYCHAIN=Yes.")
                (dest "Devs:Monitors/ZZ9000")
                (settooltype "BOARDTYPE"       "ZZ9000")
                (settooltype "FAKENATIVEMODES" "No")
                (settooltype "DISPLAYCHAIN"    "Yes"))
          )
-         (message "No ZZ9000 monitor file yet\n\nDevs:Monitors has no Altais or ZZ9000 monitor file, so Picasso96 will not load ZZ9000.card yet. The installer continues with the Picasso96 settings and the other drivers.\n\nTo finish the Picasso96 setup, run the Picasso96 installer and select *Altais* as the graphics card, then run this installer again. It turns the Altais monitor into the ZZ9000 monitor and configures it."))
+         (message "No ZZ9000 monitor file yet\n\nDevs:Monitors has no Altais or ZZ9000 monitor file, so Picasso96 cannot use the ZZ9000 driver yet. The installer carries on with the screen mode settings and the other drivers.\n\nTo finish the Picasso96 setup, run the Picasso96 installer and pick *Altais* as the graphics card. Then run this installer again: it turns the Altais monitor file into the ZZ9000 one and sets it up."))
 
       (complete 30)
 
@@ -109,20 +109,20 @@
       (if (and (exists "Devs:Picasso96Settings")
                (not (exists "ENVARC:ZZ9000.P96Settings")))
          (
-            (message "Picasso96Settings migration required\n\nZZ9000.card 2.4 and newer identifies the board as BT_MNT_ZZ9000 instead of the older uaegfx board type. Existing Picasso96Settings files saved for board type 14 may not attach their modes to the new driver identity.\n\nThe installer will back up your current Devs:Picasso96Settings before installing the ZZ9000 settings file bundled with this release.")
+            (message "Your Picasso96 screen mode settings will be replaced\n\nSince version 2.4, ZZ9000.card reports the card to Picasso96 as board type BT_MNT_ZZ9000 instead of uaegfx (board type 14). Screen modes saved in an older Devs:Picasso96Settings may not appear with the new driver.\n\nThe installer first makes a backup copy of your Devs:Picasso96Settings, then installs the settings file from this release.")
 
             (if (not (exists "Devs:Picasso96Settings.pre-ZZ9000-2.4"))
                 (copyfiles
-                   (prompt "Back up your existing Picasso96Settings to Picasso96Settings.pre-ZZ9000-2.4")
-                   (help "Preserves your current Picasso96 settings before installing the native BT_MNT_ZZ9000 settings file required by ZZ9000.card 2.4 and newer.")
+                   (prompt "Back up your Picasso96 settings as Devs:Picasso96Settings.pre-ZZ9000-2.4")
+                   (help "Keeps a copy of your current Picasso96 settings before the ZZ9000 settings file replaces them. To go back, rename this copy to Picasso96Settings.")
                    (source "Devs:Picasso96Settings")
                    (dest "Devs:")
                    (newname "Picasso96Settings.pre-ZZ9000-2.4")))
 
             (if (not (exists "Devs:Picasso96Settings.bak"))
                 (copyfiles
-                   (prompt "Back up your existing Picasso96Settings to Picasso96Settings.bak")
-                   (help "Saves Devs:Picasso96Settings as Picasso96Settings.bak before we overwrite it.")
+                   (prompt "Back up your Picasso96 settings as Devs:Picasso96Settings.bak")
+                   (help "Keeps a second copy of your current Picasso96 settings, under the usual backup name, before the ZZ9000 settings file replaces them.")
                    (source "Devs:Picasso96Settings")
                    (dest "Devs:")
                    (newname "Picasso96Settings.bak")))
@@ -140,27 +140,27 @@
       (if (and (= @user-level 0)
                (exists "Devs:Picasso96Settings")
                (exists "ENVARC:ZZ9000.P96Settings"))
-         (transcript "Kept the existing Devs:Picasso96Settings, which an earlier ZZ9000 install placed. Run the installer as Intermediate or Expert user to choose a profile.")
+         (transcript "Kept the existing Devs:Picasso96Settings, which an earlier ZZ9000 installation placed. To choose a different profile, run the installer again as Intermediate or Expert user.")
          (
             (set #zz-p96-profile
                (askchoice
-                  (prompt "Which ZZ9000 Picasso96Settings profile should be installed?")
-                  (help "Use the Zorro II-safe profile unless this machine has a Zorro III ZZ9000. The Zorro III profile enables 1920x1080x32, which needs more framebuffer memory than the Zorro II aperture exposes.")
+                  (prompt "Which ZZ9000 screen mode settings should be installed?")
+                  (help "Choose the Zorro II-safe profile unless your ZZ9000 runs as a Zorro III card. Only the Zorro III profile has the 1920x1080 mode in 32-bit colour (1920x1080x32), which needs more card memory than the Amiga can reach over Zorro II.")
                   (choices "Zorro II-safe / shared profile" "Zorro III high-memory profile")
                   (default 0)))
             (set #zz-p96-settings
                (if (= 1 #zz-p96-profile) "Picasso96Settings-Z3" "Picasso96Settings"))
 
             (copyfiles
-               (prompt "Install native ZZ9000 Picasso96Settings")
-               (help "Installs the Picasso96 configuration containing ZZ9000-specific screenmodes and monitor DPMS capabilities. ZZ9000.card 2.4 and newer use the native BT_MNT_ZZ9000 board type, so this matching settings file is required when upgrading from older releases.")
+               (prompt "Install the ZZ9000 screen mode settings as Devs:Picasso96Settings")
+               (help "This Picasso96 settings file holds the ZZ9000 screen modes and the monitor power-saving (DPMS) settings. ZZ9000.card 2.4 and newer need it, because they report the card as board type BT_MNT_ZZ9000.")
                (source (tackon "Devs" #zz-p96-settings))
                (dest "Devs:")
                (newname "Picasso96Settings"))
 
             (textfile
-               (prompt "Mark Picasso96Settings as ZZ9000-installed in ENVARC:ZZ9000.P96Settings")
-               (help "Records that this installer placed the current Picasso96Settings, so later runs skip the migration notice and backups.")
+               (prompt "Note in ENVARC:ZZ9000.P96Settings that this installer placed Devs:Picasso96Settings")
+               (help "Later runs of this installer read this note. They then skip the settings replacement notice and the backup copies and, at Novice level, keep the settings file as it is.")
                (append "ZZ9000")
                (dest "ENVARC:ZZ9000.P96Settings"))
          ))
@@ -185,7 +185,7 @@
     (set #zz-drawer-parent
        (askdir
           (prompt "Where should the ZZ9000 drawer be created?")
-          (help "A new drawer named ZZ9000 will be created inside the location you pick, and ZZTop and ZZPlay installed into it. Choose the parent, not the drawer itself: picking SYS:Utilities creates SYS:Utilities/ZZ9000/.\n\nThe default is SYS:Utilities, where Workbench applications normally live.")
+          (help "The installer creates a drawer named ZZ9000 in the place you pick and puts ZZTop and ZZPlay in it. Pick the parent drawer, not the ZZ9000 drawer itself: picking SYS:Utilities creates SYS:Utilities/ZZ9000.\n\nThe default is SYS:Utilities, where Workbench programs usually go.")
           (default #zz-drawer-parent))))
 
 (set #zz-drawer (tackon #zz-drawer-parent "ZZ9000"))
@@ -201,7 +201,7 @@
     (set #docs-dest
        (askdir
           (prompt "Where should the ZZ9000 manuals be installed?")
-          (help "Each manual is installed together with the part it documents, into this drawer. The ZZTop and ZZPlay manuals always go next to the programs themselves.\n\nThe default is the ZZ9000 drawer, keeping everything in one place.")
+          (help "The manuals are AmigaGuide files that you open with MultiView. Each one is installed together with the part it describes. The ZZTop and ZZPlay manuals always go next to those programs.\n\nThe default is the ZZ9000 drawer, so everything stays in one place.")
           (default #docs-dest))))
 
 
@@ -209,18 +209,18 @@
 ; USB Poseidon hardware driver (zzusbhw.device)
 ; --------------------------------------------------------------------
 
-(if (askbool (prompt "Install the Poseidon USB hardware driver (zzusbhw.device)? Requires an existing Poseidon USB stack.")
-             (help "Installs zzusbhw.device into DEVS:USBHardware/. If Poseidon does not auto-detect it, add driver name zzusbhw.device, unit 0, from Trident's Hardware page."))
+(if (askbool (prompt "Install the USB driver for Poseidon (zzusbhw.device)?\n\nIt lets the Poseidon USB software use USB devices plugged into the ZZ9000. Poseidon must already be installed.")
+             (help "Installs zzusbhw.device in DEVS:USBHardware. If Poseidon does not find it on its own, open Trident, go to the Hardware page, add the driver zzusbhw.device with unit 0 and save."))
    (
       (set #installusb 1)
 
       (if (not (exists "Devs:USBHardware"))
           (
-             (if (askbool (prompt "DEVS:USBHardware does not exist. Poseidon may not be installed.\n\nCreate DEVS:USBHardware and install zzusbhw.device anyway?")
-                          (help "Poseidon hardware drivers are normally stored in DEVS:USBHardware/. If you plan to install Poseidon later, creating this drawer now is harmless."))
+             (if (askbool (prompt "The drawer DEVS:USBHardware does not exist, so Poseidon may not be installed yet.\n\nCreate the drawer and install zzusbhw.device anyway?")
+                          (help "Poseidon keeps its hardware drivers in DEVS:USBHardware. If you plan to install Poseidon later, it does no harm to create the drawer now."))
                  (makedir "Devs:USBHardware"
                     (prompt "Create DEVS:USBHardware")
-                    (help "Creates the standard Poseidon hardware-driver drawer.")
+                    (help "Creates the drawer where Poseidon looks for its hardware drivers.")
                     (infos))
                  (set #installusb 0))
           ))
@@ -237,30 +237,30 @@
                     (set #oldmajor (/ #oldver 65536))
                     (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-                    (if (askbool (prompt "Replace existing zzusbhw.device (Poseidon USB driver)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                                 (help "The Poseidon hardware driver that exposes the ZZ9000 USB controller to Poseidon's class drivers."))
+                    (if (askbool (prompt "Replace the installed USB driver (zzusbhw.device)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                                 (help "zzusbhw.device lets Poseidon use the ZZ9000's USB controller. Use the driver and the firmware from the same ZZ9000 release."))
                         (copyfiles
-                           (prompt "Install zzusbhw.device into DEVS:USBHardware/")
-                           (help "The Poseidon hardware driver that exposes the ZZ9000 USB controller to Poseidon's class drivers.")
+                           (prompt "Install zzusbhw.device into DEVS:USBHardware")
+                           (help "zzusbhw.device lets Poseidon use the ZZ9000's USB controller. Use the driver and the firmware from the same ZZ9000 release.")
                            (source "Devs/USBHardware/zzusbhw.device")
                            (infos)
                            (dest "Devs:USBHardware")))
                  )
                  (copyfiles
-             (prompt "Install zzusbhw.device (version " #newmajor "." #newminor ") into DEVS:USBHardware/")
-             (help "The Poseidon hardware driver that exposes the ZZ9000 USB controller to Poseidon's class drivers.")
+             (prompt "Install zzusbhw.device (version " #newmajor "." #newminor ") into DEVS:USBHardware")
+             (help "zzusbhw.device lets Poseidon use the ZZ9000's USB controller. Use the driver and the firmware from the same ZZ9000 release.")
              (source "Devs/USBHardware/zzusbhw.device")
              (infos)
              (dest "Devs:USBHardware")))
 
              (makedir #docs-dest (infos))
           (copyfiles
-             (prompt "usb-poseidon.guide (Poseidon USB setup)")
+             (prompt "usb-poseidon.guide (USB driver manual)")
              (source "Docs/usb-poseidon.guide")
              (infos)
              (dest #docs-dest))
 
-          (message "Poseidon USB driver installed.\n\nIf Poseidon does not bind it automatically, open Trident, go to Hardware, add driver zzusbhw.device with unit 0, save, then reboot or restart Poseidon.\n\nFull setup notes are in usb-poseidon.guide, installed with the driver.")
+          (message "The USB driver is installed.\n\nIf Poseidon does not pick it up on its own, open Trident, go to the Hardware page, add the driver zzusbhw.device with unit 0 and save. Then restart the Amiga or Poseidon.\n\nThe manual usb-poseidon.guide, installed with the driver, has the full setup steps.")
           ))
    )
 )
@@ -274,8 +274,8 @@
 
 (if (exists "Devs:ZZ9000USBStorage.device")
     (delete "Devs:ZZ9000USBStorage.device"
-       (prompt "Remove Devs:ZZ9000USBStorage.device? It has been superseded by the Poseidon USB hardware driver, zzusbhw.device.")
-       (help "This old USB storage-only driver is no longer needed; zzusbhw.device covers USB through Poseidon's class drivers.")
+       (prompt "Delete the old USB storage driver, Devs:ZZ9000USBStorage.device? zzusbhw.device and Poseidon replace it.")
+       (help "This older driver only handled USB storage. zzusbhw.device works with Poseidon, which handles USB storage and other USB devices, so the old driver is no longer needed.")
        (infos)))
 
 (complete 65)
@@ -288,13 +288,13 @@
 (
 
       (set #mac (askstring
-         (prompt "Enter your unique Ethernet MAC address (printed in your ZZ9000 manual). Only the last six hex digits need to change.")
-         (help "To change the MAC later, edit ENVARC:ZZ9K_MAC. With firmware 2.3+ it can also live as mac in ZZ9000.CFG on the SD card (ZZTop's System page); the ENV variable overrides the config file when both exist.")
+         (prompt "Type the network (MAC) address of your ZZ9000, as printed in its manual.\n\nEvery device on a network needs its own address. You normally change only the last six digits of the suggestion.")
+         (help "To change the address later, edit the file ENVARC:ZZ9K_MAC. With firmware 2.3 or newer you can also store it in ZZ9000.CFG on the card's microSD card, from the System page of ZZTop. If both are set, ZZ9K_MAC wins.")
          (default "68:82:f2:01:02:00")))
 
       (textfile
          (prompt "Saving your MAC address to ENVARC:ZZ9K_MAC")
-         (help "")
+         (help "ZZ9000Net.device reads the address from ENV:ZZ9K_MAC, which AmigaOS copies from ENVARC: at startup.")
          (append #mac)
          (dest "ENVARC:ZZ9K_MAC"))
 
@@ -308,18 +308,18 @@
              (set #oldmajor (/ #oldver 65536))
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-             (if (askbool (prompt "Replace existing ZZ9000Net.device?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                          (help "The SANA-II Ethernet driver. Any SANA-II TCP/IP stack can use it."))
+             (if (askbool (prompt "Replace the installed network driver (ZZ9000Net.device)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                          (help "ZZ9000Net.device connects the ZZ9000's Ethernet port to your TCP/IP software, such as Roadshow, Miami DX or AmiTCP. It works with any SANA-II network stack."))
                  (copyfiles
-                    (prompt "Install ZZ9000Net.device into Devs:Networks/")
-                    (help "The SANA-II Ethernet driver. Any SANA-II TCP/IP stack can use it.")
+                    (prompt "Install the network driver ZZ9000Net.device into Devs:Networks")
+                    (help "ZZ9000Net.device connects the ZZ9000's Ethernet port to your TCP/IP software, such as Roadshow, Miami DX or AmiTCP. It works with any SANA-II network stack.")
                     (source "Devs/Networks/ZZ9000Net.device")
                     (infos)
                     (dest "Devs:Networks")))
           )
           (copyfiles
-             (prompt "Install ZZ9000Net.device (version " #newmajor "." #newminor ") into Devs:Networks/")
-             (help "The SANA-II Ethernet driver. Any SANA-II TCP/IP stack can use it.")
+             (prompt "Install the network driver ZZ9000Net.device (version " #newmajor "." #newminor ") into Devs:Networks")
+             (help "ZZ9000Net.device connects the ZZ9000's Ethernet port to your TCP/IP software, such as Roadshow, Miami DX or AmiTCP. It works with any SANA-II network stack.")
              (source "Devs/Networks/ZZ9000Net.device")
              (infos)
              (dest "Devs:Networks")))
@@ -334,12 +334,12 @@
              ""))
 
       (if (askbool
-             (prompt "Install the Roadshow NetInterface template for ZZ9000Net.device?" #rstemplate-note)
-             (help "Installs Devs:NetInterfaces/ZZ9000Net, a Roadshow NetInterface that uses DHCP. Edit it to change the settings.\n\nAnswer No if you use a different TCP/IP stack. Configure ZZ9000Net.device, unit 0, in that stack instead.")
+             (prompt "Install a Roadshow network setup file for the ZZ9000?" #rstemplate-note)
+             (help "Installs Devs:NetInterfaces/ZZ9000Net for Roadshow. It gets its network settings automatically (DHCP). Edit the file if your network needs fixed settings.\n\nAnswer No if you use another TCP/IP stack, and set that stack up to use ZZ9000Net.device, unit 0.")
              (default #roadshowfound))
           (copyfiles
-             (prompt "Install Roadshow NetInterface template into Devs:NetInterfaces/")
-             (help "A Roadshow NetInterface template defaulting to DHCP; edit it to customise.")
+             (prompt "Install the Roadshow setup file into Devs:NetInterfaces")
+             (help "A Roadshow interface file that gets its settings by DHCP. Edit it to change them.")
              (source "Devs/NetInterfaces/ZZ9000Net")
              (infos)
              (dest "Devs:NetInterfaces")))
@@ -364,25 +364,25 @@
              (set #oldmajor (/ #oldver 65536))
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-             (if (askbool (prompt "Replace existing zz9000ax.audio?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                          (help "The AHI subdriver that exposes the ZZ9000AX DAC to AHI-aware applications."))
+             (if (askbool (prompt "Replace the installed ZZ9000AX sound driver for AHI (zz9000ax.audio)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                          (help "zz9000ax.audio lets programs that use AHI play sound through the ZZ9000AX audio board, and record from its RCA input when the firmware supports recording."))
                  (copyfiles
-                    (prompt "Install zz9000ax.audio into Devs:AHI/")
-                    (help "The AHI subdriver that exposes the ZZ9000AX DAC to AHI-aware applications.")
+                    (prompt "Install zz9000ax.audio into Devs:AHI")
+                    (help "zz9000ax.audio lets programs that use AHI play sound through the ZZ9000AX audio board, and record from its RCA input when the firmware supports recording.")
                     (source "Devs/AHI/zz9000ax.audio")
                     (infos)
                     (dest "Devs:AHI")))
           )
           (copyfiles
-             (prompt "Install zz9000ax.audio (version " #newmajor "." #newminor ") into Devs:AHI/")
-             (help "The AHI subdriver that exposes the ZZ9000AX DAC to AHI-aware applications.")
+             (prompt "Install zz9000ax.audio (version " #newmajor "." #newminor ") into Devs:AHI")
+             (help "zz9000ax.audio lets programs that use AHI play sound through the ZZ9000AX audio board, and record from its RCA input when the firmware supports recording.")
              (source "Devs/AHI/zz9000ax.audio")
              (infos)
              (dest "Devs:AHI")))
 
       (copyfiles
-         (prompt "Install the ZZ9000AX AHI AudioMode")
-         (help "The AudioMode descriptor telling AHI which mode selects the ZZ9000AX DAC.")
+         (prompt "Install the ZZ9000AX entry for AHI (Devs:AudioModes/ZZ9000AX)")
+         (help "This file lists the ZZ9000AX sound modes, so that they appear in the AHI preferences and in programs that use AHI.")
          (source "Devs/AudioModes/ZZ9000AX")
          (infos)
          (dest "Devs:AudioModes"))
@@ -397,17 +397,17 @@
              (set #oldmajor (/ #oldver 65536))
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-             (if (askbool (prompt "Replace existing mhizz9000.library?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                          (help "Lets MHI-aware players (AmigaAmp and friends) use the ZZ9000AX hardware MP3 decoder."))
+             (if (askbool (prompt "Replace the installed MP3 decoder library for MHI (mhizz9000.library)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                          (help "Lets MP3 players that support MHI, such as AmigaAMP, use the hardware MP3 decoder on the ZZ9000AX."))
                  (copyfiles
-                    (prompt "Install mhizz9000.library into LIBS:MHI/ (MHI hardware MP3 decoder)")
-                    (help "Lets MHI-aware players (AmigaAmp and friends) use the ZZ9000AX hardware MP3 decoder.")
+                    (prompt "Install mhizz9000.library into LIBS:MHI")
+                    (help "Lets MP3 players that support MHI, such as AmigaAMP, use the hardware MP3 decoder on the ZZ9000AX.")
                     (source "Libs/MHI/mhizz9000.library")
                     (dest "LIBS:MHI")))
           )
           (copyfiles
-              (prompt "Install mhizz9000.library (version " #newmajor "." #newminor ") into LIBS:MHI/")
-              (help "Lets MHI-aware players (AmigaAmp and friends) use the ZZ9000AX hardware MP3 decoder.")
+              (prompt "Install mhizz9000.library (version " #newmajor "." #newminor ") into LIBS:MHI")
+              (help "Lets MP3 players that support MHI, such as AmigaAMP, use the hardware MP3 decoder on the ZZ9000AX.")
               (source "Libs/MHI/mhizz9000.library")
               (dest "LIBS:MHI")))
 
@@ -418,21 +418,21 @@
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
              (delete "LIBS:mhizz9000.library"
-                (prompt "Remove obsolete LIBS:mhizz9000.library?\n\nInstalled version at old path: " #oldmajor "." #oldminor "\n\nThe MHI library belongs in LIBS:MHI/.")
-                (help "Older installer versions placed mhizz9000.library directly in LIBS:. The corrected destination is LIBS:MHI/.")
+                (prompt "Delete the old copy of mhizz9000.library in LIBS:?\n\nVersion of the old copy: " #oldmajor "." #oldminor "\n\nThe library now lives in LIBS:MHI, where the new version was just installed.")
+                (help "Older versions of this installer put mhizz9000.library straight into LIBS:. MHI players look for it in LIBS:MHI.")
                 (confirm))
           ))
 
       ; The audio manual follows the drivers it documents.
       (makedir #docs-dest (infos))
       (copyfiles
-         (prompt "ahi.guide (ZZ9000AX audio stack)")
+         (prompt "ahi.guide (ZZ9000AX audio manual)")
          (source "Docs/ahi.guide")
          (infos)
          (dest #docs-dest))
 
-      (message "ZZ9000AX audio installed.\n\nUse ZZTop's Audio page to adjust balance and sound settings with matched firmware.\n\nThe old ZZ9K_MIX_LEVELS and ZZ9000AX-NOLPF environment variables are no longer used. No environment settings are needed for normal use."
-         (help "ENV:ZZ9K_INT2 is still supported for interrupt-conflict troubleshooting and affects both audio drivers. See ahi.guide, installed with the audio drivers, for details."))
+      (message "The ZZ9000AX audio drivers are installed.\n\nUse the Audio page in ZZTop to set the balance and the other sound settings. It needs firmware from the same ZZ9000 release.\n\nThe old ZZ9K_MIX_LEVELS and ZZ9000AX-NOLPF environment variables are no longer used. Normal use needs no environment variables."
+         (help "ENV:ZZ9K_INT2 still works. It moves the ZZ9000 drivers, both audio drivers included, to interrupt INT2 when INT6 conflicts with another card. See ahi.guide, installed with the audio drivers, for details."))
 )
 
 (complete 85)
@@ -458,22 +458,22 @@
                 (set #oldmajor (/ #oldver 65536))
                 (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-                (if (askbool (prompt "Replace existing zz9k.library?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                             (help "The AmigaOS gateway library for the ZZ9000's firmware services."))
+                (if (askbool (prompt "Replace the installed zz9k.library?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                             (help "zz9k.library connects Amiga programs to the ZZ9000's ARM processor and its firmware services."))
                     (copyfiles
                        (prompt "Install zz9k.library into LIBS:")
-                       (help "The AmigaOS gateway library for the ZZ9000's firmware services.")
+                       (help "zz9k.library connects Amiga programs to the ZZ9000's ARM processor and its firmware services.")
                        (source "Libs/zz9k.library")
                        (dest "LIBS:")))
              )
              (copyfiles
                 (prompt "Install zz9k.library into LIBS:")
-                (help "The AmigaOS gateway library for the ZZ9000's firmware services.")
+                (help "zz9k.library connects Amiga programs to the ZZ9000's ARM processor and its firmware services.")
                 (source "Libs/zz9k.library")
                 (dest "LIBS:")))
 
-         (if (askbool (prompt "Install the ARM-accelerated mpega.library into LIBS:?\n\nA software mpega.library already in LIBS: is kept as LIBS:mpega-software.library. The ZZ9000 library hands MP3 decoding to it when the card cannot decode.")
-                      (help "A drop-in MPEGA replacement: MP3 decoding runs on the ZZ9000's ARM cores instead of the 68k. Applications using mpega.library (e.g. AmigaAMP) need no changes.\n\nWithout the card's MP3 service (no SDK firmware, or no room in the Zorro 2 host window) it uses LIBS:mpega-software.library. To go back to the software library, delete LIBS:mpega.library and rename mpega-software.library to mpega.library."))
+         (if (askbool (prompt "Install the ZZ9000 version of mpega.library?\n\nMP3 players that use mpega.library, such as AmigaAMP, then decode MP3 files on the card instead of the Amiga's processor.\n\nIf LIBS: already has a normal mpega.library, it is kept as LIBS:mpega-software.library and used whenever the card cannot decode.")
+                      (help "Programs need no changes. Without the card's MP3 service (firmware without SDK services, or no room left in the Zorro II transfer area) the library uses LIBS:mpega-software.library.\n\nTo go back to the normal library, delete LIBS:mpega.library and rename LIBS:mpega-software.library to mpega.library."))
              (
                 ; Keep the first software library found. A ZZ9000 build
                 ; carries "ZZ9000 SDK" in its version string; Search
@@ -482,40 +482,40 @@
                          (not (exists "LIBS:mpega-software.library"))
                          (<> 0 (run "Search >NIL: LIBS:mpega.library \"ZZ9000 SDK\" QUIET")))
                     (copyfiles
-                       (prompt "Keep the existing software mpega.library as LIBS:mpega-software.library")
-                       (help "The ZZ9000 mpega.library loads this file when the card cannot decode a stream.")
+                       (prompt "Keep the existing mpega.library as LIBS:mpega-software.library")
+                       (help "The ZZ9000 mpega.library uses this file when the card cannot decode an MP3 stream.")
                        (source "LIBS:mpega.library")
                        (dest "LIBS:")
                        (newname "mpega-software.library")))
                 (copyfiles
                    (prompt "Install mpega.library into LIBS:")
-                   (help "ARM-accelerated drop-in MPEGA replacement.")
+                   (help "The ZZ9000 version of mpega.library, which decodes MP3 on the card.")
                    (source "Libs/mpega.library")
                    (dest "LIBS:"))
              ))
 
          (copyfiles
-            (prompt "Install zz9k-picture.datatype into SYS:Classes/DataTypes/")
-            (help "Picture datatype class that decodes JPEG, PNG and WebP images on the ZZ9000. It is installed beside the system picture.datatype and does not replace it.")
+            (prompt "Install zz9k-picture.datatype into SYS:Classes/DataTypes")
+            (help "Lets MultiView and other programs that use datatypes show JPEG, PNG and WebP pictures, decoded on the ZZ9000. It goes next to the system picture.datatype and does not replace it. It is used only for the formats whose descriptors you copy to DEVS:DataTypes.")
             (source "Classes/DataTypes/zz9k-picture.datatype")
             (dest "SYS:Classes/DataTypes"))
 
          (copyfiles
-            (prompt "Install zz9k-sound.datatype into SYS:Classes/DataTypes/")
-            (help "Sound datatype class that decodes MP3, FLAC and Ogg Vorbis files on the ZZ9000 and hands the samples to the system sound.datatype for playback. It is installed beside the system sound.datatype and does not replace it.")
+            (prompt "Install zz9k-sound.datatype into SYS:Classes/DataTypes")
+            (help "Lets programs that use datatypes play MP3, FLAC and Ogg Vorbis files, decoded on the ZZ9000. The system sound.datatype plays the sound; this class goes next to it and does not replace it. It is used only for the formats whose descriptors you copy to DEVS:DataTypes.")
             (source "Classes/DataTypes/zz9k-sound.datatype")
             (dest "SYS:Classes/DataTypes"))
 
          (copyfiles
-            (prompt "Stage the ZZ9000 datatype descriptors into SYS:Storage/DataTypes/ (inactive)")
-            (help "Installs the JPEG, PNG, WebP, MP3, FLAC and Ogg Vorbis descriptors. They stay inactive in SYS:Storage/DataTypes until you move the ones you want to DEVS:DataTypes yourself; each one you activate routes that format through the ZZ9000.")
+            (prompt "Copy the ZZ9000 datatype descriptors into SYS:Storage/DataTypes (switched off)")
+            (help "Copies the JPEG, PNG, WebP, MP3, FLAC and Ogg Vorbis descriptors to SYS:Storage/DataTypes, where they stay switched off. To let the ZZ9000 decode a format, copy its descriptor to DEVS:DataTypes yourself.")
             (source "Storage/DataTypes")
             (all)
             (dest "SYS:Storage/DataTypes"))
 
          (copyfiles
-            (prompt "Install the ZZ9000 SDK command-line tools into C:")
-            (help "Diagnostics: zz9k-info (board/firmware details) and zz9k-services (firmware services + capability flags; zz9k-services --check-release runs the release smoke check). Feature tools: zz9k-view (accelerated JPEG, PNG and WebP viewer), zz9k-mp3 (ARM MP3 player), zz9k-cryptobench (crypto-offload benchmark) and zz9k-archive (accelerated archive extraction). All require zz9k.library and the SDK-service firmware. ZZPlay is installed separately into the ZZ9000 drawer because it is a Workbench application.")
+            (prompt "Install the ZZ9000 SDK commands into C:")
+            (help "zz9k-info shows card and firmware details. zz9k-services lists the firmware services; zz9k-services --check-release runs the release check. zz9k-view shows JPEG, PNG and WebP pictures, zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives, all with help from the card. They need zz9k.library and firmware with SDK services.")
             (source "Tools")
             (pattern "zz9k-#?")
             (dest "C:")
@@ -528,7 +528,7 @@
 
          (copyfiles
             (prompt ("Install ZZPlay into %s/" #zz-drawer))
-            (help "ZZPlay is the ZZ9000 media player: MPEG-1/2, WebM and animated WebP video in the P96 video window or fullscreen, and MP3, FLAC and Ogg Vorbis audio through MHI, AHI or ZZ9000AX. It has a Workbench interface and an icon, so it goes in the ZZ9000 drawer with ZZTop. It also takes CLI arguments from a Shell, and scripts can control it through its ARexx port, ZZPLAY. Requires zz9k.library and the SDK-service firmware.")
+            (help "ZZPlay is the ZZ9000 media player. It plays MPEG-1/2, WebM and animated WebP video in a window or full screen, and MP3, FLAC and Ogg Vorbis audio through MHI, AHI or the ZZ9000AX. It has a Workbench icon, so it goes in the ZZ9000 drawer with ZZTop. It also runs from the Shell, and scripts can control it through its ARexx port, ZZPLAY. It needs zz9k.library and firmware with SDK services.")
             (source "Tools")
             (pattern "ZZPlay#?")
             (dest #zz-drawer))
@@ -539,7 +539,7 @@
          ; the installer drawer people unpack and then delete.
          (copyfiles
             (prompt ("Install the ZZPlay manual into %s/" #zz-drawer))
-            (help "ZZPlay.guide documents the player window, menus and keys, the settings, the audio backends, fullscreen video, the ARexx commands, ToolTypes and the command-line arguments. Open it with MultiView. Docs/ZZPlay-project.info in this installer drawer is a project icon you can copy next to a media file so double-clicking it plays through ZZPlay.")
+            (help "ZZPlay.guide explains the player window, menus and keys, settings, sound output, full-screen video, ARexx commands, ToolTypes and Shell arguments. Open it with MultiView.\n\nDocs/ZZPlay-project.info in this installer drawer is a project icon. Copy it next to a media file and give it the file's name plus .info: double-clicking the file then plays it in ZZPlay.")
             (source "Docs/ZZPlay.guide")
             (infos)
             (dest #zz-drawer))
@@ -547,7 +547,7 @@
          ; The SDK payload manual follows the runtime it documents.
          (makedir #docs-dest (infos))
          (copyfiles
-            (prompt "sdk.guide (SDK runtime payloads)")
+            (prompt "sdk.guide (SDK runtime manual)")
             (source "Docs/sdk.guide")
             (infos)
             (dest #docs-dest))
@@ -571,8 +571,8 @@
             (exists "Libs/AmiSSL/68060/amissl_v41x.library")))
    (if (OR (exists "LIBS:AmiSSL/amissl_v362.library")
            (exists "LIBS:AmiSSL/amissl_v41x.library"))
-       (if (askbool (prompt "Install the ZZ9000-accelerated AmiSSL libraries?\n\nReplaces the installed AmiSSL 5.27 (amissl_v362.library) core with the bundled 5.27 build, and the installed AmiSSL 6 (amissl_v41x.library) core with the bundled 6.2 build. The bundled builds offload supported TLS crypto to the card; without compatible hardware or firmware they run the stock AmiSSL software paths.\n\nEach original library is backed up with a .bak suffix.")
-                    (help "Drop-in AmiSSL cores with ZZ9000 crypto offload: amissl_v362.library serves AmiSSL 5 applications, amissl_v41x.library AmiSSL 6 ones. Only libraries already in LIBS:AmiSSL are replaced. Zorro 2 needs a matched stack and shares its small host heap with other SDK clients; an allocation that cannot be made falls back to software. The combined binaries are GPLv3; sources are in the BlitterStudio zz9000-firmware repository."))
+       (if (askbool (prompt "Install the ZZ9000 versions of the AmiSSL libraries?\n\nAmiSSL handles secure (https) connections. These versions let the ZZ9000 do part of the encryption work. Where the card cannot help, they work like normal AmiSSL.\n\nThey replace the installed AmiSSL 5.27 core (amissl_v362.library) and AmiSSL 6 core (amissl_v41x.library) with builds of 5.27 and 6.2. Each original is kept with a .bak suffix.")
+                    (help "Programs that use AmiSSL need no changes. Only libraries already in LIBS:AmiSSL are replaced. On Zorro II this needs firmware, drivers and SDK files from the same release; programs that use the card at the same time share a small transfer area, and when it is full AmiSSL does the work itself. The libraries are GPLv3; the sources are in the BlitterStudio zz9000-firmware repository."))
            (
               ; Pick the CPU build exactly as AmiSSL's own installer does: default
               ; to the 68060 build when the OS reports a 68060, or 68060.library /
@@ -586,8 +586,8 @@
                  1 0))
               (set #zz-amissl-cpu
                  (askchoice
-                    (prompt "Which CPU should the accelerated AmiSSL builds target?")
-                    (help "Pick the AmiSSL core build matching this machine's CPU, exactly as AmiSSL's own installer does. The 68020-40 build is for 68020/030/040 (and the Apollo 68080); the 68060 build is for the 68060 (and Amithlon). Installing the 68020-40 build on a 68060 forces 64-bit multiplies to be trap-emulated in software, making TLS crypto markedly slower.")
+                    (prompt "Which processor (CPU) does this Amiga have?")
+                    (help "Pick the build for your processor, the same choice the AmiSSL installer offers. The first is for the 68020, 68030, 68040 and Apollo 68080; the second is for the 68060 and Amithlon. The installer suggests one from what it finds on your system.\n\nThe first build also runs on a 68060, but encryption is then much slower.")
                     (choices "68020/030/040/080 or MorphOS" "68060 or Amithlon")
                     (default #zz-amissl-cpu)))
               (set #zz-amissl-dir (tackon "Libs/AmiSSL" (if (= 1 #zz-amissl-cpu) "68060" "68020-40")))
@@ -600,14 +600,14 @@
                  (
                     (if (not (exists "LIBS:AmiSSL/amissl_v362.library.bak"))
                        (copyfiles
-                          (prompt "Back up the original amissl_v362.library to amissl_v362.library.bak")
-                          (help "Saves LIBS:AmiSSL/amissl_v362.library as amissl_v362.library.bak before we overwrite it, so you can revert: delete the accelerated amissl_v362.library and rename the .bak back. Made only if no .bak exists yet, so re-running this installer never overwrites your original stock library.")
+                          (prompt "Back up the original amissl_v362.library as amissl_v362.library.bak")
+                          (help "Keeps your original LIBS:AmiSSL/amissl_v362.library as amissl_v362.library.bak. To go back, delete the ZZ9000 amissl_v362.library and rename the .bak copy. The backup is made only once, so running this installer again never overwrites your original library.")
                           (source "LIBS:AmiSSL/amissl_v362.library")
                           (newname "amissl_v362.library.bak")
                           (dest "LIBS:AmiSSL")))
                     (copyfiles
-                       (prompt "Install the accelerated amissl_v362.library (AmiSSL 5.27) into LIBS:AmiSSL/")
-                       (help "The ZZ9000-accelerated AmiSSL 5.27 core library for the selected CPU, used by applications built for AmiSSL 5.")
+                       (prompt "Install the ZZ9000 amissl_v362.library (AmiSSL 5.27) into LIBS:AmiSSL")
+                       (help "The ZZ9000 version of the AmiSSL 5.27 core library for the processor you chose. Programs built for AmiSSL 5 use it.")
                        (source (tackon #zz-amissl-dir "amissl_v362.library"))
                        (dest "LIBS:AmiSSL"))
                  )
@@ -617,14 +617,14 @@
                  (
                     (if (not (exists "LIBS:AmiSSL/amissl_v41x.library.bak"))
                        (copyfiles
-                          (prompt "Back up the original amissl_v41x.library to amissl_v41x.library.bak")
-                          (help "Saves LIBS:AmiSSL/amissl_v41x.library as amissl_v41x.library.bak before we overwrite it, so you can revert: delete the accelerated amissl_v41x.library and rename the .bak back. Made only if no .bak exists yet, so re-running this installer never overwrites your original stock library.")
+                          (prompt "Back up the original amissl_v41x.library as amissl_v41x.library.bak")
+                          (help "Keeps your original LIBS:AmiSSL/amissl_v41x.library as amissl_v41x.library.bak. To go back, delete the ZZ9000 amissl_v41x.library and rename the .bak copy. The backup is made only once, so running this installer again never overwrites your original library.")
                           (source "LIBS:AmiSSL/amissl_v41x.library")
                           (newname "amissl_v41x.library.bak")
                           (dest "LIBS:AmiSSL")))
                     (copyfiles
-                       (prompt "Install the accelerated amissl_v41x.library (AmiSSL 6.2) into LIBS:AmiSSL/")
-                       (help "The ZZ9000-accelerated AmiSSL 6.2 core library for the selected CPU, used by applications built for AmiSSL 6.")
+                       (prompt "Install the ZZ9000 amissl_v41x.library (AmiSSL 6.2) into LIBS:AmiSSL")
+                       (help "The ZZ9000 version of the AmiSSL 6.2 core library for the processor you chose. Programs built for AmiSSL 6 use it.")
                        (source (tackon #zz-amissl-dir "amissl_v41x.library"))
                        (dest "LIBS:AmiSSL"))
                  )
@@ -632,13 +632,13 @@
               ; The AmiSSL manual follows the libraries it documents.
               (makedir #docs-dest (infos))
               (copyfiles
-                 (prompt "amissl.guide (accelerated AmiSSL)")
+                 (prompt "amissl.guide (ZZ9000 AmiSSL manual)")
                  (source "Docs/amissl.guide")
                  (infos)
                  (dest #docs-dest))
            )
        )
-       (message "The accelerated AmiSSL libraries were not installed:\n\nno AmiSSL 5.27 or 6.1 installation was found (LIBS:AmiSSL/amissl_v362.library or LIBS:AmiSSL/amissl_v41x.library).\n\nInstall AmiSSL from Aminet first, then re-run this installer.")
+       (message "The ZZ9000 AmiSSL libraries were not installed, because AmiSSL was not found. The installer looked for AmiSSL 5.27 or AmiSSL 6 (LIBS:AmiSSL/amissl_v362.library or LIBS:AmiSSL/amissl_v41x.library).\n\nTo add them later, install AmiSSL from Aminet, then run this installer again.")
    )
 )
 
@@ -656,7 +656,7 @@
 
       (copyfiles
          (prompt ("Install ZZTop into %s/" #zz-drawer))
-         (help "The ZZ9000 control panel: card status, native video output and picture alignment, the audio mixer, system settings stored on the SD card, and firmware install/restore, all in one window. Runs on every AmigaOS 3 system and fits Workbench screens down to 640x200.")
+         (help "ZZTop is the ZZ9000 control panel. In one window it shows the card's status and sets up the picture of the normal Amiga display, the ZZ9000AX sound mixer and the card settings stored on the microSD card. It also installs and restores firmware. It runs on AmigaOS 3.0 or newer and fits Workbench screens down to 640x200.")
          (source "Tools/ZZTop")
          (infos)
          (dest #zz-drawer))
@@ -664,7 +664,7 @@
 
       (copyfiles
          (prompt ("Install the ZZTop manual into %s/" #zz-drawer))
-         (help "ZZTop.guide is the control-panel manual: every page, the output/refresh table, picture alignment, the audio mixer, firmware install and restore, and how Save and Revert work. Open it with MultiView.")
+         (help "ZZTop.guide is the ZZTop manual: every page, the output and refresh table, picture alignment, the sound mixer, firmware install and restore, and how Save and Revert work. Open it with MultiView.")
          (source "Docs/ZZTop.guide")
          (infos)
          (dest #zz-drawer))
@@ -674,8 +674,8 @@
       ; older one keeps working from the old location.
       (if (exists "SYS:Tools/ZZTop")
           (delete "SYS:Tools/ZZTop"
-             (prompt ("Remove the old SYS:Tools/ZZTop? It has moved to %s/." #zz-drawer))
-             (help "Previous ZZ9000 releases installed ZZTop into SYS:Tools. Leaving it there means you have two copies and the stale one will not match this release.")
+             (prompt ("Delete the old SYS:Tools/ZZTop? ZZTop is now in %s/." #zz-drawer))
+             (help "Earlier ZZ9000 releases put ZZTop in SYS:Tools. If you keep it, you have two copies, and the old one does not match this release.")
              (infos)))
 
       ; The C: tools install without further confirmation: the section
@@ -683,37 +683,37 @@
       ; clicks. Each copy still lists separately in the procedure log.
       (copyfiles
          (prompt "Install ZZScanlines into C:")
-         (help "CLI front-end for the ZZ9000's scanline bitstream (classic / soft / gradient patterns with parity control). Requires firmware 2.0.0 or later.")
+         (help "Shell command that turns the scanline effect on or off, picks its style (classic, soft or gradient) and chooses which lines are darkened. Needs firmware 2.0.0 or newer.")
          (source "Tools/ZZScanlines")
          (dest "C:"))
 
       (copyfiles
          (prompt "Install ZZGamma into C:")
-         (help "Sets the output gamma of the ZZ9000's video formatter live (0.20-5.00, 1.00 or OFF = off; above 1.00 brightens, below darkens). Not saved across reboots: write gamma = x.xx to ZZ9000.CFG to keep a setting. Requires firmware and a bitstream with the gamma LUT; older stacks report it as unavailable.")
+         (help "Shell command that makes the ZZ9000 video output brighter or darker: gamma 0.20 to 5.00, where 1.00 or OFF means no change, above 1.00 brightens and below darkens. The setting is not saved; to keep it, put gamma = x.xx in ZZ9000.CFG or use the Gamma slider in ZZTop. Needs firmware and a bitstream with gamma support; with older ones ZZGamma reports that it is not available.")
          (source "Tools/ZZGamma")
          (dest "C:"))
 
       (copyfiles
          (prompt "Install ZZFwUpdate into C:")
-         (help "Pushes a file (e.g. a new BOOT.bin) onto the ZZ9000's FAT32 SD card via the Zorro bus, so firmware updates can be applied without removing the card. Requires firmware with FWUP protocol support.")
+         (help "Shell command that installs a new ZZ9000 firmware (BOOT.bin and its modules) on the card's microSD card, so you do not have to take the card out. It can also copy a single file to the microSD card and restore the previous firmware. Needs firmware that supports updates over the Zorro bus (the FWUP protocol).")
          (source "Tools/ZZFwUpdate")
          (dest "C:"))
 
       (copyfiles
          (prompt "Install ZZNetStats into C:")
-         (help "Dumps SANA-II global statistics for ZZ9000Net.device - useful for debugging link / throughput issues.")
+         (help "Shell command that shows the statistics of the network driver, ZZ9000Net.device. Useful for finding connection or speed problems.")
          (source "Tools/ZZNetStats")
          (dest "C:"))
 
       (copyfiles
          (prompt "Install ZZDiag into C:")
-         (help "Dumps ZZ9000 board, firmware, VideoCap, USB, SD, AX and Ethernet diagnostic registers.")
+         (help "Shell command that prints diagnostic information about the card: board, firmware, video capture, USB, SD card, audio and Ethernet. Useful when you report a problem.")
          (source "Tools/ZZDiag")
          (dest "C:"))
 
       (copyfiles
          (prompt "Install ZZNetReady into C:")
-         (help "Boot-time check for S:User-Startup: is the ZZ9000 present and its Ethernet link negotiated? Exit codes 0 (start the network) and 5 (not ready: no card, no link, or bad arguments). On firmware without link reporting it exits 0, keeping the old always-start behaviour.")
+         (help "For S:User-Startup: checks that the ZZ9000 is present and its Ethernet link is up before your network starts. It returns 0 when the network can start, and 5 (WARN) when there is no card, no link or a wrong argument. With firmware that cannot report the link it returns 0 as soon as it finds the card, so the network starts as before.")
          (source "Tools/ZZNetReady")
          (dest "C:"))
 
@@ -733,17 +733,17 @@
                     (set #oldmajor (/ #oldver 65536))
                     (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-                    (if (askbool (prompt "Replace existing aar.library?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor "\n\nProceed with overwrite?")
-                                 (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000."))
+                    (if (askbool (prompt "Replace the installed aar.library?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                                 (help "aar.library lets aar-run and other launchers load and run ARM programs on the ZZ9000."))
                         (copyfiles
                            (prompt "Install aar.library into LIBS:")
-                           (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. It needs mmu.library 41 or later. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
+                           (help "aar.library lets aar-run and other launchers load and run ARM programs on the ZZ9000. It needs mmu.library 41 or newer. The App runtime section of Docs/sdk.guide lists the card, firmware and library requirements.")
                            (source "Libs/aar.library")
                            (dest "LIBS:")))
                  )
                  (copyfiles
                     (prompt "Install aar.library into LIBS:")
-                    (help "The AAR client library: aar-run and other launchers use it to load, run and serve ARM apps on the ZZ9000. It needs mmu.library 41 or later. See App runtime in Docs/sdk.guide for the board, firmware and library requirements.")
+                    (help "aar.library lets aar-run and other launchers load and run ARM programs on the ZZ9000. It needs mmu.library 41 or newer. The App runtime section of Docs/sdk.guide lists the card, firmware and library requirements.")
                     (source "Libs/aar.library")
                     (dest "LIBS:")))
           ))
@@ -752,21 +752,21 @@
       ; and packages it with its icon and manual, like ZZPlay.
       (copyfiles
          (prompt "Install aar-run into C:")
-         (help "Runs trusted ARM apps on the ZZ9000 through aar.library, which this release includes. It needs mmu.library 41 or later in LIBS:. See App runtime in Docs/sdk.guide for the board, firmware and library requirements. See Docs/aar-run.guide for ROOT, Workbench ToolTypes, file access and launcher behaviour.")
+         (help "Starts trusted ARM programs on the ZZ9000 from the Shell or Workbench. It works through aar.library, which comes with this release, and needs mmu.library 41 or newer in LIBS:. The App runtime section of Docs/sdk.guide lists the requirements; Docs/aar-run.guide explains ROOT, the Workbench ToolTypes, file access and how the launcher works.")
          (source "Tools/aar-run")
          (infos)
          (dest "C:"))
 
       (makedir #docs-dest (infos))
       (copyfiles
-         (prompt "aar-run.guide (trusted app launcher)")
+         (prompt "aar-run.guide (ARM app launcher manual)")
          (source "Docs/aar-run.guide")
          (infos)
          (dest #docs-dest))
 
       ; The command-line tool manual follows the tools it documents.
       (copyfiles
-         (prompt "tools.guide (command-line tools)")
+         (prompt "tools.guide (command-line tools manual)")
          (source "Docs/tools.guide")
          (infos)
          (dest #docs-dest))
@@ -782,7 +782,7 @@
 
 (makedir #docs-dest (infos))
 (copyfiles
-   (prompt "ZZ9000Installer.guide (package overview)")
+   (prompt "ZZ9000Installer.guide (package overview manual)")
    (source "Docs/ZZ9000Installer.guide")
    (infos)
    (dest #docs-dest))
@@ -793,34 +793,35 @@
 (set #old-guide (tackon #docs-dest "ZZ9000Drivers_Installer.guide"))
 (if (exists #old-guide)
     (delete #old-guide
-       (prompt "Remove the old ZZ9000Drivers_Installer.guide? ZZ9000Installer.guide replaces it.")
-       (help "Earlier releases installed the package overview under this name. The manual just installed is the current copy.")
+       (prompt "Delete the old manual ZZ9000Drivers_Installer.guide? ZZ9000Installer.guide replaces it.")
+       (help "Earlier releases installed the package overview under this name. The manual just installed is the current one.")
        (infos)
        (confirm)))
 (if (exists ("%s." #old-guide))
     (delete ("%s." #old-guide)
-       (prompt "Remove ZZ9000Drivers_Installer.guide., the cut-off icon of the old package overview?")
-       (help "AmigaOS file names hold 30 characters, so the old manual's icon was stored under a shortened name that Workbench does not match to any file.")
+       (prompt "Delete ZZ9000Drivers_Installer.guide., the cut-off icon of the old manual?")
+       (help "AmigaOS file names can have at most 30 characters, so the icon of the old manual was saved under a shortened name that Workbench cannot match to any file.")
        (confirm)))
 
 ; --------------------------------------------------------------------
 
 (if (askbool
-       (prompt "Install ZZCapture (advanced native-video timing diagnostic) into C:?")
-       (help "Use info and observe to collect native-video timing evidence without changing capture phase. The phase, check, startup and calibrate commands are experimental A4000/C28 diagnostics: use only with the matching firmware/bitstream, run Stack 32768 first, and read Docs/ZZCapture.guide. The tool never saves ZZ9000.CFG.")
+       (prompt "Install ZZCapture into C:?\n\nZZCapture is an advanced tool for examining how the ZZ9000 captures the normal Amiga picture.")
+       (help "ZZCapture info and ZZCapture observe collect timing information without changing the capture phase. The phase, check, startup and calibrate commands are experimental tests for the A4000 (C28 capture): use them only with the matching firmware and bitstream, run Stack 32768 first, and read Docs/ZZCapture.guide. ZZCapture never saves ZZ9000.CFG.")
        (default 0))
-    (copyfiles
-       (prompt "Install ZZCapture into C:")
-       (help "Installs the optional native-video timing and C28 calibration diagnostic. Its complete manual is Docs/ZZCapture.guide in this installer drawer.")
-       (source "Tools/ZZCapture")
-       (dest "C:"))
-    ; The diagnostic manual follows the tool.
-    (makedir #docs-dest (infos))
-    (copyfiles
-       (prompt "ZZCapture.guide (native capture diagnostic)")
-       (source "Docs/ZZCapture.guide")
-       (infos)
-       (dest #docs-dest)))
+    (
+       (copyfiles
+          (prompt "Install ZZCapture into C:")
+          (help "Installs the optional video capture diagnostic. Its manual is Docs/ZZCapture.guide in this installer drawer.")
+          (source "Tools/ZZCapture")
+          (dest "C:"))
+       ; The diagnostic manual follows the tool.
+       (makedir #docs-dest (infos))
+       (copyfiles
+          (prompt "ZZCapture.guide (video capture diagnostic manual)")
+          (source "Docs/ZZCapture.guide")
+          (infos)
+          (dest #docs-dest))))
 
 ; --------------------------------------------------------------------
 ; Command path for the ZZ9000 drawer
@@ -836,14 +837,14 @@
 (if #zz-drawer-used
     (if (askbool
            (prompt ("Add %s to the command path?" #zz-drawer))
-           (help ("ZZTop and ZZPlay were installed into %s. Workbench can start them by double-clicking either way, but a Shell will not find them by name unless that drawer is on the command path - path entries do not search sub-drawers.\n\nAnswering yes adds a Path command to S:User-Startup. It takes effect for Shells opened after the next reboot.\n\nAnswer no if you prefer to manage your own path, or only ever launch them from Workbench." #zz-drawer))
+           (help ("ZZTop and ZZPlay are in %s. Workbench starts them by double-click either way, but the Shell finds them by name only when that drawer is on the command path. Drawers inside a path drawer are not searched.\n\nYes adds a Path command to S:User-Startup. It works in Shells opened after the next restart.\n\nAnswer No if you manage the path yourself or only start them from Workbench." #zz-drawer))
            (default 1))
         (startup "ZZ9000"
            (prompt ("Add %s to the command path in S:User-Startup" #zz-drawer))
-           (help "Appends a Path ... ADD command inside a ;BEGIN ZZ9000 / ;END ZZ9000 block, so it can be found and removed later, and re-running this installer updates it in place.")
+           (help "Adds a Path ... ADD command to S:User-Startup between ;BEGIN ZZ9000 and ;END ZZ9000 lines. Running this installer again updates that block instead of adding a second one, and you can find and remove it later.")
            (command ("Path %s ADD" #zz-drawer)))))
 
 (complete 100)
 
 
-(message "Installation complete. Please reboot to pick up the changes.\n\n  Repo & docs:       https://github.com/BlitterStudio/zz9000-drivers\n  Firmware updates:  https://github.com/BlitterStudio/zz9000-firmware\n\nEnjoy your ZZ9000!")
+(message "Installation complete. Restart the Amiga to use the new drivers.\n\n  Drivers and manuals: https://github.com/BlitterStudio/zz9000-drivers\n  Firmware updates:    https://github.com/BlitterStudio/zz9000-firmware\n\nEnjoy your ZZ9000!")
