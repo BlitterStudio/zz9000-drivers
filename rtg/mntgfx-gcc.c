@@ -191,17 +191,12 @@ struct GFXDataByteCache {
 
 static struct GFXDataByteCache gfxdata_byte_cache;
 static BOOL zz_overlay_hooks_enabled = FALSE;
-struct ZZBitMap;
-struct ZZZ2PIPAllocationRequest {
-	BOOL pending;
-	ULONG pitch;
-	ULONG size;
-	ULONG width;
-	ULONG height;
-	ULONG format;
-};
-static struct ZZZ2PIPAllocationRequest zz_z2_pip_request;
-static struct ZZBitMap *zz_z2_pip_bitmap = NULL;
+static __typeof__(((struct BoardInfo *)0)->AllocCardMem) zz_z2_pip_alloc;
+static __typeof__(((struct BoardInfo *)0)->FreeCardMem) zz_z2_pip_free;
+static struct Task *zz_z2_pip_owner;
+static ULONG zz_z2_pip_size;
+static UWORD zz_z2_pip_width;
+static BOOL zz_z2_pip_claimed;
 /* Card memory addressable from MemoryBase (autoconfig window minus the
  * 64 KB register space). b->MemorySize is SMALLER on Z3: it only caps
  * P96's own VRAM allocator, while the firmware surface heap for
@@ -219,6 +214,24 @@ static inline BOOL zz_z2_layout_active(struct BoardInfo *b) {
 		b->CardData[ZZ_CARD_DATA_APERTURE_INFO] != 0 &&
 		b->CardData[ZZ_CARD_DATA_TEMPLATE_OFFSET] != 0;
 }
+
+static APTR zz_z2_pip_pool(struct BoardInfo *b) {
+	return (UBYTE *)b->MemoryBase + b->CardData[ZZ_CARD_DATA_PIP_OFFSET];
+}
+
+static APTR zz_z2_pip_alloc_card(__REGA0(struct BoardInfo *b),
+		__REGD0(ULONG size), __REGD1(BOOL force), __REGD2(BOOL system),
+		__REGD3(ULONG pitch), __REGA1(struct ModeInfo *mi),
+		__REGD7(RGBFTYPE format)) {
+	if (!zz_z2_pip_claimed && size && size == zz_z2_pip_size &&
+	    size <= b->CardData[ZZ_CARD_DATA_PIP_SIZE] && FindTask(NULL) == zz_z2_pip_owner) {
+		zz_z2_pip_claimed = TRUE;
+		return zz_z2_pip_pool(b);
+	}
+	return zz_z2_pip_alloc(b, size, force, system, pitch, mi, format);
+}
+
+static BOOL zz_z2_pip_free_card(__REGA0(struct BoardInfo *b), __REGA1(APTR pixels));
 
 static inline uint32_t zz_z2_template_offset(struct BoardInfo *b) {
 	return zz_z2_layout_active(b) ?
@@ -817,8 +830,8 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 	b->CardData[ZZ_CARD_DATA_FW_CAPABILITIES] = 0;
 	b->CardData[ZZ_CARD_DATA_GC_REJECTED] = 0;
 	zz_overlay_hooks_enabled = FALSE;
-	memset(&zz_z2_pip_request, 0, sizeof(zz_z2_pip_request));
-	zz_z2_pip_bitmap = NULL;
+	zz_z2_pip_owner = NULL;
+	zz_z2_pip_claimed = FALSE;
 	if ((cd = find_unconfigured_configdev(ExpansionBase, MNT_MANUFACTURER, ZZ9000_PRODUCT_Z3))) zorro_version = 3;
 	else if ((cd = find_unconfigured_configdev(ExpansionBase, MNT_MANUFACTURER, ZZ9000_PRODUCT_Z2))) zorro_version = 2;
 
@@ -1095,9 +1108,7 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	 * would leak VRAM on every bitmap free. Kill switch on capable
 	 * firmware: ENV:ZZ9000-NO-OFFSCREEN, the ZZ9000.CFG
 	 * offscreen_bitmaps key (both read in FindCard), or the
-	 * OFFSCREENBITMAPS tooltype, which wins over both.  The bounded Z2 PIP
-	 * path installs these hooks separately below, but ZZ_AllocBitMap refuses
-	 * every Z2 request outside CreateFeature's managed-source allocation. */
+	 * OFFSCREENBITMAPS tooltype, which wins over both. */
 	{
 		UWORD fwrev = ((volatile uint16_t*)b->RegisterBase)[0xC0/2];
 		BOOL offscreen = (BOOL)b->CardData[ZZ_CARD_DATA_OFFSCREEN_BITMAPS];
@@ -1117,12 +1128,9 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	b->SetSpriteImage = (void *)SetSpriteImage;
 	b->SetSpriteColor = (void *)SetSpriteColor;
 
-	/* P96 video window (PIP): Features API + BIF_VIDEOWINDOW. Requires
-	 * firmware 2.6+ (OP_VIDEO_OVERLAY compositor) and the off-screen
-	 * bitmap hooks (CreateFeature allocates the YUV source through
-	 * AllocBitMap). Kill switch: ENV:ZZ9000-NO-PIP, the ZZ9000.CFG
-	 * video_overlay key (both read in FindCard), or the VIDEOPIP
-	 * tooltype, which wins over both. */
+	/* P96 video window (PIP): needs the firmware compositor and either
+	 * Z3 off-screen allocation or the negotiated Z2 pool. The VIDEOPIP
+	 * tooltype overrides the settings read in FindCard. */
 	{
 		UWORD fwrev = ((volatile uint16_t*)b->RegisterBase)[0xC0/2];
 		BOOL pip = (BOOL)b->CardData[ZZ_CARD_DATA_VIDEO_OVERLAY];
@@ -1131,13 +1139,13 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 			pip = !value_is_false(value);
 		BOOL z3_ready = (b->CardFlags & CARDFLAG_ZORRO_3) && b->AllocBitMap;
 		BOOL z2_ready = zz_z2_layout_active(b) && zz_gfxdata(b) &&
-			b->CardData[ZZ_CARD_DATA_PIP_SIZE] != 0;
+			b->CardData[ZZ_CARD_DATA_PIP_SIZE] != 0 &&
+			b->AllocCardMem && b->FreeCardMem && b->AllocBitMap && b->FreeBitMap;
 		if (pip && fwrev >= VIDEO_OVERLAY_MIN_FWREV &&
 				(z3_ready || z2_ready)) {
 			if (z2_ready) {
-				b->AllocBitMap = (void *)ZZ_AllocBitMap;
-				b->FreeBitMap = (void *)ZZ_FreeBitMap;
-				b->GetBitMapAttr = (void *)ZZ_GetBitMapAttr;
+				zz_z2_pip_free = b->FreeCardMem;
+				b->FreeCardMem = zz_z2_pip_free_card;
 			}
 			b->Flags |= BIF_VIDEOWINDOW;
 			b->GetFeatureAttrs = (void *)ZZ_GetFeatureAttrs;
@@ -1408,8 +1416,19 @@ UWORD CalculateBytesPerRow(__REGA0(struct BoardInfo *b), __REGA1(struct ModeInfo
 	 * because cgxvideo has no modulo attribute (RendererCGXInit.i,
 	 * "modulo.... (cgx sux!)") - any padding breaks every VLayer
 	 * writer with that assumption */
-	if (zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0)
+	if (zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0) {
+		/* P96 rounds allocation widths up to 16 pixels. Use the actual
+		 * source width while constructing the managed Z2 overlay so the
+		 * BitMap, P96's RenderInfo and scanout all share the tight pitch. */
+		if (zz_z2_pip_owner && !(b->CardFlags & CARDFLAG_ZORRO_3) &&
+		    FindTask(NULL) == zz_z2_pip_owner) {
+			UWORD pitch = (UWORD)zz_overlay_line_bytes(zz_z2_pip_width);
+			if (!zz_z2_pip_claimed)
+				zz_z2_pip_size = (ULONG)pitch * height;
+			return pitch;
+		}
 		return (UWORD)zz_offscreen_bytes_per_row(format, width);
+	}
 	if (!supported_rgb_format(format))
 		return 0;
 
@@ -2203,7 +2222,6 @@ static struct ZZBitMap *zz_bitmap_ours(struct BoardInfo *b, struct BitMap *bm) {
 }
 
 struct BitMap * ZZ_AllocBitMap(__REGA0(struct BoardInfo *b), __REGD0(ULONG width), __REGD1(ULONG height), __REGA1(struct TagItem *tags)) {
-	BOOL z3 = (b->CardFlags & CARDFLAG_ZORRO_3) != 0;
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 	ULONG rgbformat = RGBFB_CLUT;
 	ULONG mode_width = 0;
@@ -2271,9 +2289,6 @@ struct BitMap * ZZ_AllocBitMap(__REGA0(struct BoardInfo *b), __REGD0(ULONG width
 	uint16_t bytesperrow;
 	uint32_t size;
 	uint32_t card_offset;
-	ULONG bitmap_width = width;
-	ULONG bitmap_height = height;
-	ULONG bitmap_format = rgbformat;
 
 	if (!row_bytes || !height || row_bytes > UINT16_MAX ||
 	    height > UINT32_MAX / row_bytes)
@@ -2281,71 +2296,37 @@ struct BitMap * ZZ_AllocBitMap(__REGA0(struct BoardInfo *b), __REGD0(ULONG width
 	bytesperrow = (uint16_t)row_bytes;
 	size = row_bytes * height;
 
-	if (!z3) {
-		/* Z2 exposes no general off-screen heap.  Only CreateFeature's
-		 * nested P96-managed source allocation may claim the one fixed
-		 * aperture pool, and only once. */
-		if (!zz_z2_layout_active(b) || !zz_z2_pip_request.pending ||
-		    zz_z2_pip_bitmap != NULL ||
-		    !b->CardData[ZZ_CARD_DATA_PIP_SIZE] ||
-		    height != zz_z2_pip_request.height ||
-		    zz_z2_pip_request.pitch > UINT16_MAX ||
-		    zz_z2_pip_request.size > b->CardData[ZZ_CARD_DATA_PIP_SIZE])
-			return NULL;
-		bytesperrow = (uint16_t)zz_z2_pip_request.pitch;
-		size = (uint32_t)zz_z2_pip_request.size;
-		card_offset = (uint32_t)b->CardData[ZZ_CARD_DATA_PIP_OFFSET];
-		bitmap_width = zz_z2_pip_request.width;
-		bitmap_height = zz_z2_pip_request.height;
-		bitmap_format = zz_z2_pip_request.format;
-	} else {
-		dmy_cache
-		writeGfxDataU8(gfxdata, 1, 1);
-		/* 1 = caller did not ask for ABMA_Clear: firmware skips the
-		 * zero-fill (AllocBitMap does not promise cleared memory, and
-		 * a re-allocated smart-refresh save buffer must not black out
-		 * the window it backs). 0 keeps the legacy cleared surface.
-		 * Direct write, NOT writeGfxDataU8: byte cache slot 3 is
-		 * MINTERM's, and DrawLine writes this same byte (line
-		 * padding) directly -- routing through the cache helper would
-		 * alias the minterm slot and let stale paddings suppress the
-		 * flag write. */
-		gfxdata->u8_user[3] = clear_requested ? 0 : 1;
-		gfxdata->offset[1] = size;
-		zzwrite16(&registers->blitter_acc_op, ACC_OP_ALLOC_SURFACE);
-		card_offset = gfxdata->offset[0];
-		if (!card_offset)
-			return NULL;
-	}
+	dmy_cache
+	writeGfxDataU8(gfxdata, 1, 1);
+	/* 1 skips the clear when the caller did not request one. This byte
+	 * is also DrawLine padding; don't route it through the minterm cache. */
+	gfxdata->u8_user[3] = clear_requested ? 0 : 1;
+	gfxdata->offset[1] = size;
+	zzwrite16(&registers->blitter_acc_op, ACC_OP_ALLOC_SURFACE);
+	card_offset = gfxdata->offset[0];
+	if (!card_offset)
+		return NULL;
 
 	struct ZZBitMap *zbm = (struct ZZBitMap *)AllocMem(sizeof(struct ZZBitMap), MEMF_PUBLIC | MEMF_CLEAR);
 	if (!zbm) {
-		if (z3) {
-			gfxdata->offset[0] = card_offset;
-			writeGfxDataU8(gfxdata, 0, 0);
-			zzwrite16(&registers->blitter_acc_op, ACC_OP_FREE_SURFACE);
-		}
+		gfxdata->offset[0] = card_offset;
+		writeGfxDataU8(gfxdata, 0, 0);
+		zzwrite16(&registers->blitter_acc_op, ACC_OP_FREE_SURFACE);
 		return NULL;
-	}
-	if (!z3) {
-		memset((void *)((uint32_t)b->MemoryBase + card_offset), 0,
-			size);
 	}
 
 	zbm->bm.BytesPerRow = bytesperrow;
-	zbm->bm.Rows = bitmap_height;
-	zbm->bm.Depth = (UBYTE)zz_rgbformat_depth(bitmap_format);
+	zbm->bm.Rows = height;
+	zbm->bm.Depth = (UBYTE)zz_rgbformat_depth(rgbformat);
 	zbm->bm.Planes[0] = (PLANEPTR)((uint32_t)b->MemoryBase + card_offset);
 	zbm->magic = ZZ_OFFSCREEN_MAGIC;
 	zbm->card_offset = card_offset;
 	zbm->allocation_size = size;
-	zbm->rgbformat = bitmap_format;
-	zbm->width = bitmap_width;
-	zbm->height = bitmap_height;
+	zbm->rgbformat = rgbformat;
+	zbm->width = width;
+	zbm->height = height;
 	zbm->next = zz_bitmap_list;
 	zz_bitmap_list = zbm;
-	if (!z3)
-		zz_z2_pip_bitmap = zbm;
 
 	return &zbm->bm;
 }
@@ -2360,17 +2341,11 @@ BOOL ZZ_FreeBitMap(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm), __R
 	if (*pp)
 		*pp = zbm->next;
 
-	if (b->CardFlags & CARDFLAG_ZORRO_3) {
-		MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
-		dmy_cache
-		gfxdata->offset[0] = zbm->card_offset;
-		writeGfxDataU8(gfxdata, 0, 0);
-		zzwrite16(&registers->blitter_acc_op, ACC_OP_FREE_SURFACE);
-	} else if (zz_z2_layout_active(b) &&
-		zbm->card_offset == b->CardData[ZZ_CARD_DATA_PIP_OFFSET]) {
-		if (zz_z2_pip_bitmap == zbm)
-			zz_z2_pip_bitmap = NULL;
-	}
+	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
+	dmy_cache
+	gfxdata->offset[0] = zbm->card_offset;
+	writeGfxDataU8(gfxdata, 0, 0);
+	zzwrite16(&registers->blitter_acc_op, ACC_OP_FREE_SURFACE);
 
 	FreeMem(zbm, sizeof(struct ZZBitMap));
 	return TRUE;
@@ -2481,17 +2456,10 @@ int ZZ_WriteYUVRect(__REGA0(struct BoardInfo *b), __REGA1(APTR src), __REGD0(SHO
  * into the display (OP_VIDEO_OVERLAY + shadow scanout). One overlay
  * at a time.
  *
- * The source bitmap MUST be P96-MANAGED (from p96AllocBitMap, in
- * rtg.library's own bookkeeping): every bench round that handed out a
- * bare driver-cooked bitmap froze the machine at RiVA's first
- * LockVLayer (P96's cgxvideo emulation walks its bitmap bookkeeping),
- * while the round with a p96AllocBitMap source played video through
- * the software path. On-board placement comes from a FRIEND bitmap
- * with board affinity: b->VisibleBitMap, the displayed screen's
- * bitmap, which P96 maintains in the BoardInfo - Intuition-free, so
- * no LockPubScreen deadlock (that variant froze CreateFeature). A
- * source P96 still places in system RAM fails the open cleanly into
- * P96's software PIP instead of risking the frozen hardware path. */
+ * P96 must own the source bitmap's metadata. A bare driver bitmap locks
+ * up cgxvideo when it looks the bitmap up at LockVLayer. On Z2, scope the
+ * card memory allocator to the nested P96 call so the managed bitmap
+ * uses the reserved PIP pool instead of the normal VRAM heap. */
 
 static struct ZZOverlayState zz_overlay;
 static struct BitMap *zz_overlay_bitmap = NULL;
@@ -2503,22 +2471,64 @@ static struct Library *P96Base = NULL;
  * a managed bitmap - RiVA played video through exactly this pair. */
 static struct RastPort zz_overlay_rport;
 static void zz_overlay_free_source(struct BoardInfo *b) {
-	zz_z2_pip_request.pending = FALSE;
-	if (!zz_overlay_bitmap)
-		return;
-	p96FreeBitMap(zz_overlay_bitmap);
+	if (b->CardFlags & CARDFLAG_ZORRO_3)
+		p96FreeBitMap(zz_overlay_bitmap);
+	else
+		b->FreeBitMap(b, zz_overlay_bitmap, NULL);
 	zz_overlay_bitmap = NULL;
-	/* P96 normally invokes our FreeBitMap hook synchronously.  If an
-	 * allocation-failure path did not, reclaim the underlying fixed-pool
-	 * wrapper explicitly so the single-owner state cannot leak. */
-	if (zz_z2_pip_bitmap)
-		ZZ_FreeBitMap(b, &zz_z2_pip_bitmap->bm, NULL);
+}
+
+static struct BitMap *zz_z2_pip_alloc_source(struct BoardInfo *b) {
+	uint32_t size;
+	if (!zz_overlay_surface_size(zz_overlay.src_w, zz_overlay.src_h, &size) ||
+	    size > b->CardData[ZZ_CARD_DATA_PIP_SIZE])
+		return NULL;
+
+	/* Use the P96 overlay API's displayable, visible allocation, independent
+	 * of Workbench depth. P96 retains the true YUV format and dimensions. */
+	struct TagItem tags[] = {
+		{ ABMA_RGBFormat, zz_overlay.rgbformat },
+		{ ABMA_Clear, TRUE },
+		{ ABMA_Displayable, TRUE },
+		{ ABMA_Visible, TRUE },
+		{ TAG_DONE, 0 }
+	};
+	zz_z2_pip_size = 0;
+	zz_z2_pip_width = zz_overlay.src_w;
+	zz_z2_pip_alloc = b->AllocCardMem;
+	zz_z2_pip_owner = FindTask(NULL);
+	b->AllocCardMem = zz_z2_pip_alloc_card;
+	struct BitMap *bitmap = b->AllocBitMap(b, zz_overlay.src_w, zz_overlay.src_h, tags);
+	b->AllocCardMem = zz_z2_pip_alloc;
+	zz_z2_pip_owner = NULL;
+	if (!bitmap)
+		zz_z2_pip_claimed = FALSE;
+	return bitmap;
+}
+
+static struct BitMap *zz_z3_pip_alloc_source(struct BoardInfo *b) {
+	if (!P96Base)
+		P96Base = OpenLibrary((APTR)"Picasso96API.library", 2);
+	if (!P96Base)
+		return NULL;
+
+	/* The visible friend gives board affinity, but determines the pitch
+	 * from its own pixel size. Adjust the nominal width to reserve a full
+	 * packed-YUV row even when the display has a different depth. */
+	ULONG width = zz_overlay_friend_width(zz_overlay.src_w,
+		zz_rgbformat_bytes_per_pixel(b->RGBFormat));
+	if (width == 0)
+		return NULL;
+	return p96AllocBitMap(width, zz_overlay.src_h, 16, BMF_CLEAR,
+		b->VisibleBitMap, (RGBFTYPE)zz_overlay.rgbformat);
 }
 
 /* Push the full overlay state (or OFF) to the firmware; returns the
  * firmware status word (0 = OK). */
 static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 	if (!b || !zz_gfxdata(b) || (!off && !zz_overlay_bitmap))
+		return 1;
+	if (!off && !(b->CardFlags & CARDFLAG_ZORRO_3) && !zz_z2_pip_claimed)
 		return 1;
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 
@@ -2549,9 +2559,19 @@ static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 	return gfxdata->u32_user[0];
 }
 
+static BOOL zz_z2_pip_free_card(__REGA0(struct BoardInfo *b), __REGA1(APTR pixels)) {
+	if (pixels == zz_z2_pip_pool(b) && zz_z2_pip_claimed) {
+		zz_z2_pip_claimed = FALSE;
+		/* P96 can move a visible bitmap when changing modes. Stop scanout
+		 * if it releases the pool before deleting the feature. */
+		if (zz_overlay.magic == ZZ_OVERLAY_MAGIC)
+			zz_overlay_push(b, 1);
+		return TRUE;
+	}
+	return zz_z2_pip_free(b, pixels);
+}
+
 APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1(struct TagItem *tags)) {
-	ULONG friend_bpp;
-	ULONG alloc_width;
 	ULONG allocated_pitch;
 #ifdef DEBUG
 	/* build fingerprint: identifies the exact binary in every capture
@@ -2562,10 +2582,10 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 		return NULL;
 	if (zz_overlay_bitmap)
 		return NULL; /* one overlay at a time (WinUAE parity) */
-	if (!b->AllocBitMap ||
-	    (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
-	     (!zz_z2_layout_active(b) ||
-	      !b->CardData[ZZ_CARD_DATA_PIP_SIZE] || !zz_gfxdata(b))))
+	BOOL z3 = (b->CardFlags & CARDFLAG_ZORRO_3) != 0;
+	if (z3 ? !b->AllocBitMap :
+	    (!zz_z2_layout_active(b) || !b->CardData[ZZ_CARD_DATA_PIP_SIZE] ||
+	     !zz_gfxdata(b) || zz_z2_pip_owner || zz_z2_pip_claimed))
 		return NULL;
 
 	memset(&zz_overlay, 0, sizeof(zz_overlay));
@@ -2595,72 +2615,14 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 			(LONG)zz_overlay.rgbformat);
 		return NULL;
 	}
-	if (!(b->CardFlags & CARDFLAG_ZORRO_3)) {
-		uint32_t surface_size;
-
-		if (!zz_overlay_surface_size(zz_overlay.src_w, zz_overlay.src_h,
-				&surface_size) ||
-		    surface_size > b->CardData[ZZ_CARD_DATA_PIP_SIZE]) {
-			KPrintF("ZZ9000: CreateFeature Z2 source exceeds PIP pool\n");
-			return NULL;
-		}
-		zz_z2_pip_request.pitch = zz_overlay_line_bytes(zz_overlay.src_w);
-		zz_z2_pip_request.size = surface_size;
-		zz_z2_pip_request.width = zz_overlay.src_w;
-		zz_z2_pip_request.height = zz_overlay.src_h;
-		zz_z2_pip_request.format = zz_overlay.rgbformat;
-	}
-
-	/* P96-managed source (see the block comment above the statics):
-	 * p96AllocBitMap with b->VisibleBitMap as the friend for board
-	 * affinity. No BMF_DISPLAYABLE - a displayable YUV request has no
-	 * display mode and lands in system RAM; the friend is what pins
-	 * the board. */
-	if (!P96Base)
-		P96Base = OpenLibrary((APTR)"Picasso96API.library", 2);
-	if (!P96Base) {
-		KPrintF("ZZ9000: CreateFeature: no Picasso96API.library\n");
+	zz_overlay_bitmap = z3 ? zz_z3_pip_alloc_source(b) : zz_z2_pip_alloc_source(b);
+	if (!zz_overlay_bitmap)
 		return NULL;
-	}
-#ifdef DEBUG
-	KPrintF("ZZ9000: CreateFeature friend VisibleBitMap %08lx\n",
-		(ULONG)b->VisibleBitMap);
-#endif
-	/* P96 sizes the managed bitmap from the friend's storage format despite
-	 * the requested YUV format. Choose a nominal width that yields the
-	 * required packed-YUV row span in every screen depth: half width for a
-	 * 32-bit friend, full width for 15/16-bit, double width for 8-bit. The
-	 * feature retains the true source geometry. */
-	/* BoardInfo.RGBFormat is authoritative for the active display friend.
-	 * Do not query the foreign VisibleBitMap through our GetBitMapAttr
-	 * fallback: its conservative planar answer would mis-size the source. */
-	friend_bpp = zz_rgbformat_bytes_per_pixel(b->RGBFormat);
-	alloc_width = zz_overlay_friend_width(zz_overlay.src_w, friend_bpp);
-	if (alloc_width == 0) {
-		KPrintF("ZZ9000: CreateFeature unsupported display fmt %ld\n",
-			(LONG)b->RGBFormat);
-		return NULL;
-	}
-#ifdef DEBUG
-	KPrintF("ZZ9000: CreateFeature friend bpp %ld alloc width %ld\n",
-		(LONG)friend_bpp, (LONG)alloc_width);
-#endif
-	if (!(b->CardFlags & CARDFLAG_ZORRO_3))
-		zz_z2_pip_request.pending = TRUE;
-	zz_overlay_bitmap = p96AllocBitMap(alloc_width,
-		zz_overlay.src_h, 16, BMF_CLEAR, b->VisibleBitMap,
-		(RGBFTYPE)zz_overlay.rgbformat);
-	zz_z2_pip_request.pending = FALSE;
-	if (!zz_overlay_bitmap) {
-		KPrintF("ZZ9000: CreateFeature p96AllocBitMap FAILED\n");
-		if (zz_z2_pip_bitmap)
-			ZZ_FreeBitMap(b, &zz_z2_pip_bitmap->bm, NULL);
-		return NULL;
-	}
 	allocated_pitch = zz_overlay_bitmap->BytesPerRow;
-	if (!zz_overlay_tighten_pitch(zz_overlay.src_w,
-			&zz_overlay_bitmap->BytesPerRow)) {
-		KPrintF("ZZ9000: CreateFeature source pitch too small (%ld < %ld)\n",
+	if (z3 ? !zz_overlay_tighten_pitch(zz_overlay.src_w,
+				&zz_overlay_bitmap->BytesPerRow)
+	       : !zz_overlay_pitch_valid(zz_overlay.src_w, allocated_pitch)) {
+		KPrintF("ZZ9000: CreateFeature unexpected source pitch (%ld, expected %ld)\n",
 			(LONG)allocated_pitch,
 			(LONG)zz_overlay_line_bytes(zz_overlay.src_w));
 		zz_overlay_free_source(b);
@@ -2675,13 +2637,15 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 			(LONG)zz_overlay_bitmap->BytesPerRow);
 	}
 #ifdef DEBUG
-	KPrintF("ZZ9000: CreateFeature bm fmt %ld w %ld bpr %ld bpp %ld p96 %ld onboard %ld\n",
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_RGBFORMAT),
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_WIDTH),
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_BYTESPERROW),
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_BYTESPERPIXEL),
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_ISP96),
-		p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_ISONBOARD));
+	if (z3) {
+		KPrintF("ZZ9000: CreateFeature bm fmt %ld w %ld bpr %ld bpp %ld p96 %ld onboard %ld\n",
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_RGBFORMAT),
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_WIDTH),
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_BYTESPERROW),
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_BYTESPERPIXEL),
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_ISP96),
+			p96GetBitMapAttr(zz_overlay_bitmap, P96BMA_ISONBOARD));
+	}
 #endif
 
 	/* the compositor reads the source from card VRAM: a source the
@@ -2697,14 +2661,14 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 
 		source_bytes = source_size_ok ?
 			(uint32_t)allocated_pitch * zz_overlay.src_h : 0;
-		if (!source_size_ok ||
-		    !zz_offscreen_range_within(
-			(uint32_t)zz_overlay_bitmap->Planes[0], source_bytes,
-			(uint32_t)b->MemoryBase, (uint32_t)zz_card_window_size) ||
-		    (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
-		     (uint32_t)zz_overlay_bitmap->Planes[0] !=
-			(uint32_t)b->MemoryBase +
-			(uint32_t)b->CardData[ZZ_CARD_DATA_PIP_OFFSET])) {
+		/* P96 can reserve a leading row before the exposed pixel data.
+		 * Check the actual source span against the allocation, not just
+		 * the pool's first address. */
+		uint32_t base = (uint32_t)(z3 ? b->MemoryBase : zz_z2_pip_pool(b));
+		uint32_t size = z3 ? zz_card_window_size :
+			(zz_z2_pip_claimed ? zz_z2_pip_size : 0);
+		if (!source_size_ok || !zz_offscreen_range_within(
+			(uint32_t)zz_overlay_bitmap->Planes[0], source_bytes, base, size)) {
 			KPrintF("ZZ9000: CreateFeature source NOT on board (%08lx)\n",
 				(ULONG)zz_overlay_bitmap->Planes[0]);
 			zz_overlay_free_source(b);

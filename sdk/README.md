@@ -68,6 +68,7 @@ Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CP
 | `zz9k-archive` streamed decode, test, and extract | Yes | Yes | Input and output share `min(48 KiB, host window)`. A 16 KiB profile starts with 8 KiB chunks and retries a failed pair allocation down to 4 KiB. |
 | Accelerated `amissl.library` | Yes | Yes | Hardware algorithms need a 32-byte host-window probe. Scratch buffers are 16-byte aligned and grow to the requested size. |
 | ZZPlay MPEG Program Stream and Transport Stream video/PIP | No | No | Current code accepts only an acknowledged generation-1 PIP layout. A legacy 4 MiB pool of 224 KiB fits 352x288 YUY2 (202,752 bytes) and rejects 640x360 (460,800 bytes). |
+| Picasso96 hardware PIP | No | Yes | Uses the 224 KiB source pool on an acknowledged 4 MiB layout. A 352x288 YUY2 source fits; 640x360 does not. Verified with `Picasso96API.library` 2.487 in Amiberry. ZZPlay uses its own SDK video path. |
 | `zz9k-inflate`, `zz9k-mp3`, crypto diagnostics, `zz9k-smoke`, and plain `zz9k-jpeg <file>` | No | No | These paths use a legacy default shared allocation. On Zorro II, use adapted clients or `zz9k-jpeg --fb`. |
 
 The host window is shared across clients. Keep firmware, bitstream, SDK payloads, and drivers in one release set. Run `zz9k-info` after boot, confirm that the aperture is active and the layout is acknowledged, then inspect the host-window counters when clients run together.

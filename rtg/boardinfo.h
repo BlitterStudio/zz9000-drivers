@@ -418,7 +418,7 @@ struct BoardInfo{
 
         ULONG                                            PixelClockCount[MAXMODES];
 
-        APTR ASM                                       (*AllocCardMem)(__REGA0(struct BoardInfo *bi), __REGD0(ULONG size), __REGD1(BOOL force), __REGD2(BOOL system));
+        APTR ASM                                       (*AllocCardMem)(__REGA0(struct BoardInfo *bi), __REGD0(ULONG size), __REGD1(BOOL force), __REGD2(BOOL system), __REGD3(ULONG bytesperrow), __REGA1(struct ModeInfo *mi), __REGD7(RGBFTYPE));
         BOOL ASM                                        (*FreeCardMem)(__REGA0(struct BoardInfo *bi), __REGA1(APTR membase));
 
         BOOL ASM                                        (*SetSwitch)(__REGA0(struct BoardInfo *), __REGD0(BOOL));
