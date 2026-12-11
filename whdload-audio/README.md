@@ -42,10 +42,11 @@ and `ogg` in that order for each track number and uses the first file it
 finds. It does not try another extension if that file cannot be played.
 On older firmware, WHDLoad only looks for `wav`.
 
-The driver checks the file header. It accepts native FLAC, MPEG Layer III
-(including files with an ID3v2 tag), and Ogg Vorbis. These are decoded on
-the card. AAC, M4A, WMA and Ogg Opus are not available through the codec
-ring, and the plugin does not decode them on the Amiga.
+The WHDLoad audio interface does not pass the file extension, so the driver
+checks the file header. It accepts native FLAC, MPEG Layer III (including
+files with an ID3v2 tag), and Ogg Vorbis. These are decoded on the card. AAC,
+M4A, WMA and Ogg Opus are not available through the codec ring, and the
+plugin does not decode them on the Amiga.
 
 The driver converts WAV on the Amiga. It accepts:
 
@@ -88,9 +89,6 @@ or in the directory of WHDLoad, and calls it through the header at its start.
 There is no way to load a second plugin file, and the driver table is inside the
 hunk, so the driver has to be part of that file. Copy `out/WHDLoad.Audio` over
 the plugin in the directory of WHDLoad.
-
-The WHDLoad audio interface does not pass the track's file extension, so
-the driver reads the file's header.
 
 ## How it plays
 
@@ -139,8 +137,8 @@ even on older firmware that ignores stream markers.
 For WAV, the driver applies volume as `(sample * volume) >> 15`, with a plain
 copy at `$7fff` for 16 bit stereo. Mono is written to both channels, 8 bit is
 converted from unsigned. The card applies volume for compressed tracks. The
-stereo separation of the card (ZZTop setting,
-`audio_separation`) is a DSP stage behind the mixer that joins Paula and the
+stereo separation of the card (set in ZZTop, `audio_separation` in
+`ZZ9000.CFG`) is a DSP stage after the mixer that joins Paula and the
 playback of the card, so it applies to these tracks as well.
 
 ### Heartbeat
@@ -148,31 +146,36 @@ playback of the card, so it applies to these tracks as well.
 The firmware revokes a lease whose heartbeat token has not changed for 2000 ms.
 `waud_irq` publishes a new heartbeat on every card interrupt. While WHDLoad has
 the operating system active (it loads a track or a file) the plugin is not
-called, and the driver leaves nothing in the operating system that could run
-instead: no interrupt server, no task, no interrupt. (An exec vertical blank
-server that did this made the machine reset on a 68060 with WHDLoad 21.0 beta;
-the reason was not found.) The lease is acquired with `IDLE_PAUSED`, which
-suspends the firmware's timeout while the producer line carries `PAUSED`. The
-line is `PAUSED` from `waud_init` until the first track, after `waud_stop`,
+called. The driver leaves nothing in the operating system that could publish a
+heartbeat instead: no interrupt server, no task, no interrupt. An exec vertical
+blank server that published it made the machine reset on a 68060 with WHDLoad
+21.0 beta, for a reason that was not found.
+
+The lease is acquired with `IDLE_PAUSED`, which suspends the firmware's
+timeout while the producer line carries `PAUSED`. The line is `PAUSED` from
+`waud_init` until the first track, after `waud_stop`, after a refused track,
 after a finished track once the card has played it, and from `waud_suspend`
 until `waud_resume`. `waud_resume` clears it only while a track is playing.
 So the timeout runs only while a track plays and the level 2 interrupt is
-served. The card interrupt is enabled only while a track is
-playing: `waud_play` enables it, `waud_resume` enables it only if a track is
-playing, and `waud_stop`, `waud_suspend`, the end of a track once the card has
-played it, and `waud_exit` (before anything else) disable it. WHDLoad gives the
-operating system back after `waud_stop`, and the PORTS chain of the operating
-system does not know the vblank interrupt of the card: left enabled it would
-raise level 2 interrupts that nothing acknowledges. With 21.0 beta build 7269
-the first version of this driver left it enabled after a stop, and quitting
-ended on a black screen.
+served.
 
-When the firmware has revoked the lease anyway (the level 2 interrupt masked for
-2 s or longer while a track plays, or a fault), the driver sees a generation or status change in
-the firmware line, ends the track like a finished one and refuses further
-tracks. The plugin cannot take a new lease, because that needs the mailbox and
-the operating system. WHDLoad has to be started again. The trace file says
-`lease lost` and the firmware status (1 = heartbeat timeout, 2 = cursor fault).
+The card interrupt is enabled while a track is playing. `waud_play` enables
+it, and after a refused file it stays enabled for the one interrupt that
+reports the end. `waud_resume` enables it only if a track is playing.
+`waud_stop`, `waud_suspend`, the end of a track once the card has played it,
+and `waud_exit` (before anything else) disable it. WHDLoad gives the operating
+system back after `waud_stop`, and the PORTS chain of the operating system
+does not know the vblank interrupt of the card. If the card interrupt stayed
+enabled, it would raise level 2 interrupts that nothing acknowledges; with
+WHDLoad 21.0 beta build 7269 quitting then ended on a black screen.
+
+The firmware can still revoke the lease, when the level 2 interrupt is masked
+for 2 s or longer while a track plays, or on a fault. The driver then sees a
+generation or status change in the firmware line, ends the track like a
+finished one and refuses further tracks. The plugin cannot take a new lease,
+because that needs the mailbox and the operating system. WHDLoad has to be
+started again. The trace file says `lease lost` and the firmware status
+(1 = heartbeat timeout, 2 = cursor fault).
 
 ### Limits
 
@@ -267,22 +270,24 @@ file tells whether it does.
 `./build.sh diag` writes `out/WHDLoad.Audio.diag`, for finding out where the
 driver stops on a card. It behaves like the normal plugin and adds:
 
-- progress codes: characters written to `REG_ZZ_PRINT_CHR` (`0xF0`), which the
+- Progress codes: characters written to `REG_ZZ_PRINT_CHR` (`0xF0`), which the
   firmware prints on its UART between its own lines. The register lies in the
-  page that `waud_mem` gives to WHDLoad. `C` card found and INT2 mode, `Z`
-  `zz9k.library` open, `L` lease taken, `O` init done; `R` `waud_resume`, `S` `waud_suspend`, `v` `waud_volume`, `P`
-  `waud_play`, `T` `waud_stop`, `X` `waud_exit`, `+` the card interrupt is about
-  to be enabled (written directly after it); in `waud_exit`, `D` card interrupt
-  disabled, `E` lease released, `F` library closed. In the level 2 routine, for the
-  first 300 codes only: `i` entry, the card status word as four hex digits and a
-  blank, `a` acknowledged, `c` reading the credit line, `p` publishing and `e` end. The last character before a reset is
-  the place to look at.
-- files in `ENV:` that switch parts off, checked in `waud_init`: `ZZ9K_WA_NORESUME`
-  (`waud_resume` does not enable the card interrupt), `ZZ9K_WA_NOIRQ` (`waud_irq` returns at once; use it
-  with NORESUME, otherwise nothing acknowledges the card), `ZZ9K_WA_NOARM` (the
-  card interrupt is never enabled). `echo "" >ENV:ZZ9K_WA_NOARM` creates one;
-  the trace file shows the switches as a number (1 = NORESUME, 4 = NOIRQ,
-  8 = NOARM).
+  page that `waud_mem` gives to WHDLoad. The last character before a reset
+  shows where the driver stopped. In `waud_init`: `C` card found and INT2
+  mode, `Z` `zz9k.library` open, `L` lease taken, `O` init done. Calls from
+  WHDLoad: `R` `waud_resume`, `S` `waud_suspend`, `v` `waud_volume`, `P`
+  `waud_play`, `T` `waud_stop`, `X` `waud_exit`, and `+` when the card
+  interrupt is about to be enabled (written directly after it). In
+  `waud_exit`: `D` card interrupt disabled, `E` lease released, `F` library
+  closed. In the level 2 routine, for the first 300 codes only: `i` entry, the
+  card status word as four hex digits and a blank, `a` acknowledged, `c`
+  reading the credit line, `p` publishing and `e` end.
+- Files in `ENV:` that switch parts off, checked in `waud_init`:
+  `ZZ9K_WA_NORESUME` (`waud_resume` does not enable the card interrupt),
+  `ZZ9K_WA_NOIRQ` (`waud_irq` returns at once; use it with NORESUME, otherwise
+  nothing acknowledges the card) and `ZZ9K_WA_NOARM` (the card interrupt is
+  never enabled). `echo "" >ENV:ZZ9K_WA_NOARM` creates one. The trace file
+  shows the switches as a number (1 = NORESUME, 4 = NOIRQ, 8 = NOARM).
 
 ## Host test
 

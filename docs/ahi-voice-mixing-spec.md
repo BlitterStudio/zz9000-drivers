@@ -19,8 +19,8 @@ memory and cannot follow a buffer that changes, so such a load fails with
 `16 bit Stereo++`.
 
 The modes need firmware that advertises the voice engine in the audio
-service flags and `zz9k.library` revision 42 or newer. The existing modes
-`$CAFE0000` and `$CAFE0001` are unchanged.
+service flags and `zz9k.library` revision 42 or newer. The software modes
+`$CAFE0000` and `$CAFE0001` do not use the voice engine.
 
 ## Mode identity
 
@@ -30,10 +30,9 @@ mode id: `AHIDB_ZZVoice` (`AHI_TagBase + 500`) for `$CAFE0002`,
 `AHIDB_ZZVoiceCubic` (`AHI_TagBase + 502`) for `$CAFE0004`. A tag whose data
 is another mode's id makes no hardware mode. `ahi.device`
 passes the mode's tag list to `AHIsub_AllocAudio` and `AHIsub_GetAttr`, so the
-driver reads the mode from there and needs no state of its own. The ids
-`$CAFE0000` to `$CAFE0003` keep the meaning they had: the cubic mode is a
-separate id, so a program or a saved AHI setting that names an older mode
-plays as before.
+driver reads the mode from there and needs no state of its own. The cubic
+mode has its own id, so a program or a saved AHI setting that names
+`$CAFE0000` to `$CAFE0003` gets the same mode as with older drivers.
 
 | AHI property | Value |
 | --- | --- |
@@ -44,25 +43,29 @@ plays as before.
 | `AHIDB_PingPong` | TRUE: a negative length plays a sound backward |
 | `AHIDB_HiFi` | FALSE |
 | `AHIDB_Record`, `AHIDB_FullDuplex` | FALSE: playback only |
-| `AHIDB_MaxPlaySamples` | 33554432 frames, the largest bank |
+| `AHIDB_MaxPlaySamples` | 33554432, the size in bytes of the largest bank (`ZZ9K_VOICE_BANK_MAX_BYTES`) |
 | `AHIDB_Realtime` | TRUE |
 
 ## What is refused
 
 `AHI_AllocAudio` fails (`AHISF_ERROR`) and the debug channel carries one line
-that starts with `ZZ9000AX: hardware mixing refused:`. Nothing falls back to
+that starts with `ZZ9000AX: hardware mixing refused:`. A second AHI owner is
+the exception: when another AHI client already owns the card, the allocation
+fails without a debug line, as in the software modes. Nothing falls back to
 software mixing inside a hardware mode.
 
 | Condition | Debug text | Remedy |
 | --- | --- | --- |
 | More than 32 channels requested | `N channels, the voice engine has 32` | Fewer channels, or a software mode |
+| The card reports no ZZ9000AX codec | `ZZ9000AX audio not detected` | Check the daughterboard |
 | `zz9k.library` missing | `zz9k.library is not available` | Install the matched drivers release |
 | Library older than revision 42 | `older than revision 42` | Install the matched drivers release |
 | Firmware without the voice flag | `does not advertise the voice engine` | Install matched firmware |
 | `$CAFE0004` on firmware that does not advertise cubic interpolation | `does not advertise cubic interpolation` | Install matched firmware, or use `$CAFE0003`. The cubic mode never plays with another interpolation |
 | Engine busy (another voice client, a register-driven AHI client, no card memory for the buffers) | `refused the session` with the status | Close the other voice client |
 | No card memory for the bank at any size, or no room in the Zorro II host window for the session buffers | `no memory for the sample bank, or on Zorro II the host window has no room for the session` | Free card memory or lower `ENV:ZZ9K_AHI_BANK`; on Zorro II close other SDK clients that hold the host window |
-| A legacy MHI owner, or a second AHI owner | `audio hardware already owned` | Close the other owner |
+| The engine refuses one of the four sample definitions over the bank | `refused the sample views` with the status | Report the line |
+| A legacy MHI owner, or an AHI owner that took the card while the session opened | `audio hardware already owned` | Close the other owner |
 
 A refused allocation leaves the owner, the library base and the card as they
 were. Only a fabric-qualified MHI may play beside a hardware-mixing session.
@@ -88,12 +91,12 @@ record with the model time at which `ahi.device` would have made the change.
   (`zz9k_voice_pass_frames` in `zz9k/voice.h`), and `SoundFunc` is called at
   that frame, in frame order. The walk keeps the channels that have a
   boundary due in a heap ordered by (frame, channel number), so a boundary
-  costs one heap update whatever the channel count; a call made inside
-  `SoundFunc` can move any channel's boundary, and the heap is built again
-  then. The model uses 32-bit arithmetic on that path (a 64-bit product from
-  16-bit pieces, a long division in base 65536 for the pass length),
-  bit-identical to `zz9k_voice_pass_frames`, because the 68060 does not
-  execute the 64-bit `mulu.l` and `divu.l` forms. A rate of 48 kHz or more
+  costs one heap update whatever the channel count. A call made inside
+  `SoundFunc` can move any channel's boundary; the heap is then built again.
+- The 68060 does not execute the 64-bit `mulu.l` and `divu.l` forms, so the
+  model uses 32-bit arithmetic on that path: a 64-bit product from 16-bit
+  pieces, and a long division in base 65536 for the pass length. The results
+  are bit-identical to `zz9k_voice_pass_frames`. A rate of 48 kHz or more
   over a pass longer than 65535 frames still takes the shared function and
   its libgcc divide. The driver is built with `-m68020-60` for the same
   reason.
@@ -104,11 +107,11 @@ record with the model time at which `ahi.device` would have made the change.
   late record is not resynchronised; it is counted as `late`.
 - `AHI_ControlAudio` stop resets the engine and stops the model. Start begins
   a new timeline and every channel that was sounding starts again at its
-  model position. A reset moves the engine on (its playing frame resumes at
-  the staged cursor and it renders silence up to the lead again), so Start
-  and a resync read the status again after the reset and anchor on that
-  one; an anchor from the status before it would sit behind the new horizon
-  and count its first records as `late`.
+  model position. A reset moves the engine on: its playing frame resumes at
+  the staged cursor and it renders silence up to the lead again. Start and a
+  resync therefore read the status again after the reset and anchor the
+  timeline on that reading. An anchor from the status before the reset would
+  sit behind the new horizon and count its first records as `late`.
 
 ## AHI calls and engine records
 
@@ -137,7 +140,7 @@ record with the model time at which `ahi.device` would have made the change.
 
 A batch of calls that arrives together, for example the three calls of one
 `AHI_PlayA` channel, makes one `START`. `AHIsub_Disable` keeps the batch
-whole and keeps the client's hooks quiet: while the client holds `Disable`
+together and keeps the client's hooks quiet: while the client holds `Disable`
 the worker takes nothing from the queue and calls no `PlayerFunc`,
 `SoundFunc` or channel-info hook. It still reads the status block, so the
 session stays alive, and sends the records it already made.
@@ -163,8 +166,7 @@ The driver reads the features word of the status block (`ZZ9K_VOICE_FEATURE_*`
 in `zz9k/voice.h`) once, after the session opens, and sends `CONFIG` records
 only for what the word advertises. Every Start sends them again, at the first
 stamp of the new timeline and after the `MASTER` record. Firmware that
-advertises none of it gets the records of the earlier driver and nothing
-else.
+advertises none of these features gets no `CONFIG` records.
 
 | Firmware advertises | Record | Content |
 | --- | --- | --- |
@@ -188,11 +190,10 @@ the bank bytes the engine can read for a voice at every `STOP` and at every
 `START` over a sounding voice. The range is the region the engine plays and
 its programmed loop, taken from the model's picture of the engine and not from
 the channel's AHI state, plus one frame on each side (inside the sound's
-guards, see Sample bank). A tail
-lasts until the engine horizon is strictly past the stamp of the record plus
-the ramp length. A range of an unloaded sound is handed out again only after
-the plain rule (the horizon is past the unload) and when no tail overlaps
-it.
+guards, see Sample bank). A tail lasts until the engine horizon is strictly
+past the stamp of the record plus the ramp length. A range of an unloaded
+sound is handed out again only after the plain rule (the horizon is past the
+unload) and when no tail overlaps it.
 
 - Equal ranges share one entry, and an entry only ever ends later, so a later
   record, even one made with a shorter ramp, cannot shorten an earlier tail.
@@ -236,62 +237,63 @@ diverge.
 ## Sample bank
 
 All sounds live in one bank on the card. The driver defines four engine
-samples over the whole bank, one per sample type, and addresses a sound as
-its type and a byte offset in the bank. So the number of sounds is not limited
-by the engine's 256 samples, and the next pass can be any sound of the same
-type.
+samples, one per sample type, that each span the bank, and addresses a sound
+as its type and a byte offset in the bank. So the number of sounds is not
+limited by the engine's 256 samples, and the next pass can be any sound of the
+same type.
 
 Every sound has an allocation of its own: 8 bytes of zero (two frames of the
 widest format), the data rounded up to 4 bytes, and 8 bytes of zero. The
 bank offset of the sound is that of its data, and the allocator hands out,
-takes back and quarantines the whole allocation. From audio_voice.c, nearest
-and linear reading stay inside a pass, and cubic reading goes one frame
-(at most 4 bytes) outside it, so the guard is more than the engine can read
-and the margin also covers a vector load of whole taps. `AHI_LoadSound`
-writes the guards and the rounding bytes on every load, because the range
-may hold an older sound. A sound's samples are therefore the same whatever its
-neighbours hold, and whatever is loaded, changed, unloaded or loaded again
-beside it.
+takes back and quarantines the allocation with its guards. In the engine
+(`audio_voice.c` in the firmware), nearest and linear reading stay inside a
+pass, and cubic reading goes one frame (at most 4 bytes) outside it. The
+guard is larger than the engine can read, and the margin also covers a vector
+load of whole taps. `AHI_LoadSound` writes the guards and the rounding bytes
+on every load, because the range may hold an older sound. A sound's samples
+are therefore the same whatever its neighbours hold, and whatever is loaded,
+changed, unloaded or loaded again beside it.
 
 A pass that is queued after another sound's pass and wraps into it in the
-engine reads that sound by design, while it is loaded; unloading it clears the
-loop (see Fade tails and the bank).
+engine reads that sound as intended, while it is loaded; unloading it clears
+the loop (see Fade tails and the bank).
 
 - The driver asks for 16 MiB. `ENV:ZZ9K_AHI_BANK` (in KiB) overrides the
   request. When the card has no memory for it, the driver halves the request
-  down to 1 MiB, then asks again with the default host buffers.
+  down to 1 MiB. If that fails too, it starts again from the full request with
+  the default host buffers.
 - On Zorro III the session uses a 1024-record ring and a 64 KiB staging
   buffer, so a multi-megabyte sample set loads in few round trips. On Zorro
   II it uses the library defaults, a 64-record ring and a 4 KiB staging
   buffer, which take 6,208 bytes of the 16 KiB host window.
 - `AHI_LoadSound` copies the guard, the sample and the rounding and guard
-  zeros in staging-sized pieces, then defines the
-  sound in the driver. The voice session belongs to the worker process that
-  opened it, and the firmware refuses a voice request under any other
-  client id. Before revision 44, `zz9k.library` sent `ZZ9KVoiceOpen`, `Close`
-  and `Reset` as client 0 and `ZZ9KCall` as the client id of the calling
-  task's opener; from revision 44 both carry the opener's id. The worker does
-  not open `zz9k.library` itself, so with every revision its open and its raw
-  upload and define requests all carry client 0, the id the session was
-  opened under. The worker therefore sends the copy:
-  the calling task reserves the bank range and
-  checks for a held sound as before, hands the sample to the worker, wakes
-  it and waits for the answer. Two tasks that load at once take turns. The
-  worker copies one staging buffer per pass and reads the status in every
-  pass, so a large sample neither lets the session lapse (it closes after 2
-  seconds without a heartbeat) nor stalls the voices that play meanwhile. A
-  failed upload, or a session the card has closed, frees the range and
-  returns `AHIE_UNKNOWN`. A full bank returns `AHIE_NOMEM` and prints the
-  free space.
+  zeros in staging-sized pieces, then defines the sound in the driver. The
+  voice session belongs to the worker process that opened it, and the
+  firmware refuses a voice request under any other client id. The worker
+  therefore sends the copy. The calling task reserves the bank range, checks
+  for a held sound, hands the sample to the worker, wakes it and waits for the
+  answer. Two tasks that load at once take turns.
+- The worker does not open `zz9k.library` itself, so with every library
+  revision its open and its raw upload and define requests all carry client
+  0, the id the session was opened under. (Before revision 44,
+  `zz9k.library` sent `ZZ9KVoiceOpen`, `Close` and `Reset` as client 0 and
+  `ZZ9KCall` as the client id of the calling task's opener. From revision 44
+  both carry the opener's id.)
+- The worker copies one staging buffer per pass and reads the status in every
+  pass. A large sample therefore neither lets the session lapse (it closes
+  after 2 seconds without a heartbeat) nor stalls the voices that play
+  meanwhile. A failed upload, or a session the card has closed, frees the
+  range and returns `AHIE_UNKNOWN`. A full bank returns `AHIE_NOMEM` and
+  prints the free space.
 - Loading a sound number that is still loaded replaces it, as `ahi.device`
   replaces its own entry. A voice that plays the old sound stops first.
 - `AHI_UnloadSound` never calls the mailbox, so it cannot break a `Forbid()`.
   The worker frees the sound: a voice that plays it stops at the model time,
   and the bank range is handed out again only after the engine horizon has
   passed that frame and no fade tail reads the range (see Fade tails and the
-  bank). The driver tracks up to 256 such ranges. Past that, the
-  range stays with its sound number until the horizon passes, and loading
-  that number again in the meantime returns `AHIE_NOMEM`.
+  bank). The driver tracks up to 256 such ranges. Past that, the range stays
+  with its sound number until the horizon passes, and loading that number
+  again in the meantime returns `AHIE_NOMEM`.
 - `AHIST_S8S` and `AHIST_S16S` need firmware that advertises
   `ZZ9K_SERVICE_FLAG_AUDIO_VOICE_STEREO` (bit 29 of the audio service flags).
   Without the flag a stereo `AHI_LoadSound` returns `AHIE_BADSAMPLETYPE` and
@@ -306,15 +308,16 @@ loop (see Fade tails and the bank).
 | `ENV:ZZ9K_AHI_VOICE_STATS` | Written by the driver when a hardware-mixing session closes |
 
 The stats line holds the engine counters (`late`, `rejected`, `underruns`,
-`dropped`) and the driver's own: `ringfull` (writes the ring could not take
-whole), `ticks` (`PlayerFunc` calls), `frames` (model frames run),
-`resyncs`, `fifodrops` (calls lost because the call queue was full),
-`recorddrops` (records lost because the record buffer was full), `overload`
-(tick walks cut short), `features` (the features word the firmware
-advertised), `ramp` (the ramp length of the last Start, 0 for off) and
-`limiter` (1 when the last Start switched the soft knee on). A clean run has
-zero `late`, `rejected`, `underruns`, `dropped`, `ringfull`, `resyncs`,
-`fifodrops`, `recorddrops` and `overload`; the other fields describe the run.
+`dropped`) and the driver's own, in this order: `ringfull` (record writes
+that did not fit in the ring in one piece), `ticks` (`PlayerFunc` calls),
+`frames` (model frames run), `resyncs`, `fifodrops` (calls lost because the
+call queue was full), `recorddrops` (records lost because the record buffer
+was full), `features` (the features word the firmware advertised), `ramp`
+(the ramp length of the last Start, 0 for off), `limiter` (1 when the last
+Start switched the soft knee on) and `overload` (tick walks cut short). A
+clean run has zero `late`, `rejected`, `underruns`, `dropped`, `ringfull`,
+`resyncs`, `fifodrops`, `recorddrops` and `overload`; the other fields
+describe the run.
 
 ## Tests
 
@@ -322,9 +325,8 @@ zero `late`, `rejected`, `underruns`, `dropped`, `ringfull`, `resyncs`,
   against the firmware's engine source (`voice_ref_test.c`): every voice, on
   every frame, against an independent AHI frame stepper, for random call
   sequences with up to 32 channels. Every sequence runs with one of eight
-  quality settings, from none (the earlier modes) to a 512 frame ramp with
-  the limiter and cubic reading, and a voice that fades out counts as
-  silent in the AHI picture.
+  quality settings, from none to a 512 frame ramp with the limiter and cubic
+  reading, and a voice that fades out counts as silent in the AHI picture.
 - The same test runs unload and reload against fade tails: two worlds get
   the same client calls and a real engine each, one that never reuses a bank
   range and one that uses the model's allocator in a small bank, polled with
@@ -347,9 +349,9 @@ zero `late`, `rejected`, `underruns`, `dropped`, `ringfull`, `resyncs`,
   still held, the next is free), with shared sounds, restarts, stops at
   different and equal stamps, a shorter later ramp, a full tail list and
   stamps across the frame counter wrap, and that a ramp changes none of the
-  other records, the `SoundFunc` order or the channel offsets, and the
-  guarded allocations: offsets, the room the guards need and the release of
-  a whole allocation.
+  other records, the `SoundFunc` order or the channel offsets. It also checks
+  the guarded allocations: offsets, the room the guards need and the release
+  of an allocation with its guards.
 - `voice_math_test.c` (also in `make ahi-voice-tests`) compares the model's
   32-bit arithmetic with the plain 64-bit expressions and with
   `zz9k_voice_pass_frames`: the edges of every fast path and millions of
@@ -374,12 +376,12 @@ line the error counters (`late`, `rejected`, `underruns`, `dropped`,
 passed in all three modes, and `$CAFE0004` with `ANTICLICK 0` reported
 `ramp=0`. That is 181 statistics lines in seven runs.
 
-What this shows: with `ahi.device` 6.6 the client's `AHIA_AntiClickSamples`
+The run shows that with `ahi.device` 6.6 the client's `AHIA_AntiClickSamples`
 reached the driver, the driver sent the ramp and the limiter, and the engine
-took the records without a late, rejected or dropped one. What it does not
-show: the speakers were off, so nothing was heard and no PCM was captured. The
-sound of the ramp, the limiter and cubic reading is not qualified. The host
-tests have no independent oracle for the level or the PCM with ramp, limiter
-or cubic reading enabled: the level oracle of `voice_ref_test` runs with the
-quality features off, and the isolation test compares two banks against each
-other. The firmware's own golden tests cover the engine.
+took the records without a late, rejected or dropped one. The speakers were
+off, so nothing was heard and no PCM was captured. The sound of the ramp, the
+limiter and cubic reading is not qualified. The host tests have no
+independent oracle for the level or the PCM with ramp, limiter or cubic
+reading enabled: the level oracle of `voice_ref_test` runs with the quality
+features off, and the isolation test compares two banks against each other.
+The firmware's own golden tests cover the engine.

@@ -27,9 +27,9 @@ tools/check-release.sh
 # sdk/work/zz9000-firmware clone.
 if [ -n "${ZZ9000_SDK:-}" ]; then
     sdk_src=$ZZ9000_SDK
-elif [ -d "$repo_root/../zz9000-firmware/sdk/scripts/md2guide.py" ]; then
+elif [ -f "$repo_root/../zz9000-firmware/sdk/scripts/md2guide.py" ]; then
     sdk_src="$repo_root/../zz9000-firmware/sdk"
-elif [ -d "$repo_root/sdk/work/zz9000-firmware/sdk/scripts/md2guide.py" ]; then
+elif [ -f "$repo_root/sdk/work/zz9000-firmware/sdk/scripts/md2guide.py" ]; then
     sdk_src="$repo_root/sdk/work/zz9000-firmware/sdk"
 else
     echo "ERROR: no SDK tree for md2guide; set ZZ9000_SDK=/path/to/sdk or run sdk/build.sh first" >&2

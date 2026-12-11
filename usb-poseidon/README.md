@@ -25,8 +25,8 @@ If Poseidon does not find the driver during a hardware scan, add it in Trident:
    fields at their defaults.
 4. Save the entry, then reboot or restart Poseidon.
 
-The release installation path is the filesystem copy in `DEVS:USBHardware/`.
-Some firmware images may also expose a ROM copy of the driver.
+Release packages install the driver as a file in `DEVS:USBHardware/`. Some
+firmware images may also carry a copy of the driver in ROM.
 
 ## Interrupt line
 
@@ -64,11 +64,11 @@ layout, command IDs, capability bits, and transfer limits.
 | Hot-plug, abort, timeout, and reset | Uses generation and epoch fencing with exact-once request retirement. | Host race and error models passed. The 100-cycle hardware check remains unrun. |
 | Speed and topology | Supports high speed and split full speed behind a high-speed hub. | Single-TT and multi-TT hub runs have not been recorded. |
 
-The qualification record contains the test boundaries and outstanding device
-checks: [`docs/usb-qualification-matrix.md`](../docs/usb-qualification-matrix.md).
-The earlier high-speed storage measurement of about 4 MB/s write and 3 MB/s
-read on a Zorro III-capable Amiga is historical only; it is not a result for
-the matched release.
+The qualification record lists the test boundaries and the device checks that
+are still open: [`docs/usb-qualification-matrix.md`](../docs/usb-qualification-matrix.md).
+An earlier report measured about 4 MB/s write and 3 MB/s read with high-speed
+storage on a Zorro III-capable Amiga. That measurement predates the current
+driver and firmware pair and is not a result for this release.
 
 ## Limits and replacement
 

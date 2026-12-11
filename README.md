@@ -4,12 +4,12 @@
 
 This package installs the AmigaOS drivers, utilities, configuration panels, and
 SDK runtime payloads for an MNT ZZ9000 Zorro II or Zorro III card. It is the
-Amiga-side half of the stack; the matching FPGA logic and ARM firmware are in
+Amiga side of the stack. The matching FPGA logic and ARM firmware are in
 [zz9000-firmware](https://github.com/BlitterStudio/zz9000-firmware).
 
-Use firmware, bitstream, SDK payloads, and drivers from the same release. That
-is especially important on Zorro II, where the stack negotiates the board's
-shared-memory layout before SDK services are exposed.
+Install the firmware, bitstream, SDK payloads, and drivers from the same
+release. This matters most on Zorro II, where the drivers and firmware agree on
+the card's shared-memory layout before SDK services start.
 
 ## Components
 
@@ -20,14 +20,14 @@ shared-memory layout before SDK services are exposed.
 | [Networking](#networking-and-diagnostics) | `ZZ9000Net.device`, the optional Roadshow `ZZ9000Net` template, `ZZNetReady`, and `ZZNetStats`. |
 | [Board and command-line tools](docs/cli-tools.md) | `ZZDiag`, `ZZFwUpdate`, `ZZScanlines`, `ZZGamma`, and their command-line reference. |
 | [ZZCapture](ZZCapture/README.md) | Native-video timing observation and experimental A4000/C28 capture diagnostics. |
-| [aar-run](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md) | Shell and Workbench launcher for trusted ARM apps, built in the aar repository and shipped with the SDK runtime; each app instance gets its own claim. |
+| [aar-run](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md) | Shell and Workbench launcher for trusted ARM apps. It is built in the aar repository and ships with the SDK runtime. Each app instance gets its own claim. |
 | [ZZ9000AX audio](ahi/README.md) | `zz9000ax.audio`, its AudioModes (software mixing, and hardware mixing of up to 32 channels on the card), and `mhizz9000.library` for PCM playback, recording, and hardware MP3 decoding. |
-| [WHDLoad audio](whdload-audio/README.md) | The ZZ9000AX driver for `WHDLoad.Audio` plays CDTV and CD32 tracks in WHDLoad 21: WAV, plus FLAC, MP3 and Ogg Vorbis with codec-ring firmware. Built from source, not part of the installer. |
+| [WHDLoad audio](whdload-audio/README.md) | The ZZ9000AX driver for `WHDLoad.Audio`, which plays CDTV and CD32 tracks in WHDLoad 21: WAV, plus FLAC, MP3 and Ogg Vorbis with codec-ring firmware. Built from source; the installer does not include it. |
 | [Poseidon USB](usb-poseidon/README.md) | `zzusbhw.device` for the external Poseidon 4.5 USB stack. |
 | [SD-card boot](sd-boot/README.md) | `zzsd.device` in `BOOT.bin`, which boots an HDF file from the FAT-formatted microSD card. |
 | [ZZTop](ZZTop/README.md) | The `ZZTop` control panel. |
 | [SDK runtime payloads](sdk/README.md) | SDK-built `zz9k.library`, `aar.library`, `mpega.library`, `zz9k-picture.datatype`, `zz9k-sound.datatype`, SDK tools, ZZPlay, and aar-run. |
-| [AmiSSL provider](amissl/README.md) | CPU-specific `amissl_v362.library` (AmiSSL 5.27) and `amissl_v41x.library` (AmiSSL 6.2) builds with supported ZZ9000 TLS crypto offload. |
+| [AmiSSL provider](amissl/README.md) | CPU-specific `amissl_v362.library` (AmiSSL 5.27) and `amissl_v41x.library` (AmiSSL 6.2) builds that offload supported TLS crypto to the ZZ9000. |
 
 ## Install from a release
 
@@ -38,28 +38,29 @@ shared-memory layout before SDK services are exposed.
 4. Reboot after installing or replacing drivers.
 
 The installer places the drivers, tools, icons, optional Picasso96 settings,
-and optional Roadshow template. It also stages the SDK runtime and selects
-the matching AmiSSL builds for the detected CPU when AmiSSL 5.27 or 6 is
-installed. The AmiSSL 6 core in the package is built on 6.2 and replaces any
-installed AmiSSL 6 core. Its AmiGuide manuals install beside ZZTop and ZZPlay
-or into the documentation drawer selected during installation.
+and optional Roadshow template. It also installs the SDK runtime. When AmiSSL
+5.27 or 6 is installed, it offers the AmiSSL builds for the detected CPU. The
+AmiSSL 6 core in the package is built on 6.2 and replaces any installed AmiSSL
+6 core. The AmigaGuide manuals go next to ZZTop and ZZPlay, or into the
+manuals drawer chosen during installation.
 
-ZZTop and ZZPlay install in `SYS:Utilities/ZZ9000/`. Expert installation can
-add that drawer to the command path by updating its `;BEGIN ZZ9000` block in
-`S:User-Startup`. Upgrades can remove the former `SYS:Tools/ZZTop` location.
+ZZTop and ZZPlay install in `SYS:Utilities/ZZ9000/`; at the Expert user level
+the installer asks for a different parent drawer. Its last question offers to
+add that drawer to the command path with a `;BEGIN ZZ9000` block in
+`S:User-Startup`. On an upgrade it deletes the old `SYS:Tools/ZZTop`.
 
 `ZZTop` runs on AmigaOS 3.0 or newer. It fits screens down to NTSC HighRes
 640x200 with an 8-pixel screen font, and PAL HighRes 640x256 with fonts up to
 13 pixels. See the [ZZTop manual](ZZTop/README.md) for setup, configuration,
 and feature requirements.
 
-## 2.9.0 release
+## Matched firmware
 
-`ZZ9000.card` 2.14 changes the Zorro III boundary between Picasso96-owned
-VRAM and firmware-owned memory. This is a matched update: firmware 2.9.0 and
-its matching bitstream are required. Install the firmware, bitstream,
-`ZZ9000.card`, and SDK payloads from the 2.9.0 release together; do not pair
-these drivers with an older firmware release.
+`ZZ9000.card` 2.15 needs firmware (`BOOT.bin`) 2.9.0 or newer. With older
+firmware it shows an alert and does not start. Install the firmware, its
+bitstream, `ZZ9000.card`, and the SDK payloads from the same release: the
+driver and the firmware must agree on where Picasso96 VRAM ends and
+firmware-owned memory begins on Zorro III.
 
 ## Picasso96 graphics
 
@@ -67,10 +68,9 @@ Install Picasso96 before running the installer if you want to use it. The
 Picasso96 part is optional: when Picasso96 is not found, or you answer No,
 the installer skips it and installs everything else. Other RTG systems, such
 as PrismRTG, come with their own ZZ9000 driver. For Picasso96, the installer
-configures
-`Devs:Monitors/ZZ9000` with `BOARDTYPE=ZZ9000`, `FAKENATIVEMODES=No`, and
-`DISPLAYCHAIN=Yes`. Keep `DISPLAYCHAIN` enabled so the ZZ9000 can switch the
-native Amiga signal through its flicker fixer.
+configures `Devs:Monitors/ZZ9000` with `BOARDTYPE=ZZ9000`,
+`FAKENATIVEMODES=No`, and `DISPLAYCHAIN=Yes`. Keep `DISPLAYCHAIN` enabled so
+the ZZ9000 can switch the native Amiga signal through its flicker fixer.
 
 Set `MASKEDBLITS=On` and `PLANAR2CHUNKY=On` in the P96 Preferences Editor for
 hardware-accelerated masked blits and planar conversion. Keep `BLITTER` on and
@@ -80,18 +80,20 @@ can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
 
 Firmware that advertises `ZZ_FW_CAP_CUSTOM_MODE` accepts progressive custom
-P96 timings. Width must be 320–2560 pixels and a multiple of eight; height must
-be at least 200. Both axes need positive porch and sync values, totals no
-larger than 4095, and a 25–165 MHz pixel clock that the PLL can produce within
-0.5%. Use equal sync polarity and avoid doubled-clock or doubled-scan flags.
+P96 timings:
+
+- Width 320 to 2560 pixels, a multiple of eight; height at least 200.
+- Positive porch and sync values on both axes, and totals no larger than 4095.
+- A pixel clock of 25 to 165 MHz that the PLL can produce within 0.5%.
+- The same polarity for both syncs, and no doubled-clock or doubled-scan flags.
+
 Test a mode in P96Prefs/Picasso96Mode before saving it. A rejected mode keeps
 the last accepted `BoardInfo.ModeInfo` and blocks panning until another mode is
-accepted.
-For an initial 960x720 test, use 53.000 MHz; horizontal total 1184, front
-porch 48, and sync width 96; vertical total 746, front porch 3, and sync width
-4; with both syncs negative. This produces about 60.00471 Hz. Fixed packaged
-timings retain the fixed-preset path, including its polarity handling. `QUIET`
-is unavailable; `BELOW`, `LEFT-OF`, `RIGHT-OF`, `MONITORWIDTH`, and
+accepted. For a first 960x720 test, use 53.000 MHz; horizontal total 1184,
+front porch 48, and sync width 96; vertical total 746, front porch 3, and sync
+width 4; with both syncs negative. This gives about 60.00471 Hz. Modes that
+match a packaged timing use the fixed preset, including its polarity handling.
+`QUIET` is unavailable. `BELOW`, `LEFT-OF`, `RIGHT-OF`, `MONITORWIDTH`, and
 `MONITORHEIGHT` place a second graphics board and do not affect a single
 ZZ9000.
 
@@ -114,15 +116,17 @@ installed firmware and bitstream advertise.
 | 720x576 / 720x480 - filtered | NTSC Amiga clock | `filtered_ntsc_exact` |
 
 The centered 60 Hz profile requires firmware capability bit 3; centered 50 Hz
-requires bits 3 and 4; `centered_1080p_match` requires bits 3–5 and a matched
-v2.8 stack. `full_exact` selects fixed PAL/NTSC approximations rather than
-source-synchronised output. The [ZZTop manual](ZZTop/README.md) describes
-picture alignment, sampling controls, and the capability checks for each mode.
+requires bits 3 and 4; `centered_1080p_match` requires bits 3, 4 and 5 and a
+matched 2.8 or later stack. `full_exact` uses fixed PAL/NTSC approximations,
+not output synchronised to the source. The [ZZTop manual](ZZTop/README.md)
+describes picture alignment, sampling controls, and the capability checks for
+each mode.
+
 `centered_1080p_60` places unchanged 1280x1024 content at `(320,28)` in a
 1920x1080 raster. Its content rectangle is `[320,1600) x [28,1052)`; the
 surrounding pixels are black. It uses a 148.5714286 MHz clock and 2200x1125
-totals for approximately 60.02886 Hz. The Zorro III P96 profile separately
-offers 1920x1080x32.
+totals for about 60.02886 Hz. The Zorro III P96 profile also offers a
+1920x1080x32 screen mode.
 
 The firmware reads `ZZ9000.CFG` from the microSD-card root at boot. See
 [firmware configuration](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/configuration.md)
@@ -136,21 +140,22 @@ precedence over the card file. Remove `ZZ9K_INT2`, `ZZ9K_MAC`,
 `ZZ9000Net.device` is a SANA-II Ethernet driver and works with any SANA-II
 TCP/IP stack, including Roadshow, Miami DX, and AmiTCP. It programs the
 firmware multicast hash filter for joined groups. Several programs can have it
-open at once, for example a TCP/IP stack and ShapeShifter's network driver:
-each one gets its own copy of a received frame of a type it reads, for up to
-eight programs. `S2_READORPHAN` requests get the frames no program reads.
-`ZZNetReady` reports whether
-the card is present and Ethernet has negotiated; `ZZNetStats` reports SANA-II
-counters and firmware receive-backlog and drop registers. `ZZDiag` reports
-board, firmware, VideoCap, USB, SD, audio, and Ethernet diagnostics.
+open at once, for example a TCP/IP stack and ShapeShifter's network driver.
+Up to eight of them each get their own copy of a received frame of a type they
+read. `S2_READORPHAN` requests get the frames that no program reads.
+
+`ZZNetReady` reports whether the card is present and Ethernet has negotiated.
+`ZZNetStats` reports SANA-II counters and the firmware receive-backlog and drop
+registers. `ZZDiag` reports board, firmware, VideoCap, USB, SD, audio, and
+Ethernet diagnostics.
 
 `ZZFwUpdate` installs a `BOOT.bin` and, when it has a sibling `ZZ9K/` drawer,
 the release's optional `*.ZZM` modules. It sends modules first and `BOOT.bin`
-last, preserves the card's own `ZZ9000.CFG`, and keeps `BOOT.bak` rollback
-images. It requires firmware with the FWUP protocol; firmware that reports the
-CRC check also has every chunk and file verified (see
-[transfer verification](docs/cli-tools.md#transfer-verification)). Use the
-[command-line tool manual](docs/cli-tools.md) for its backup and restore
+last, leaves the card's own `ZZ9000.CFG` alone, and keeps `BOOT.bak` rollback
+images. It requires firmware with the FWUP protocol. When the firmware reports
+the CRC check, every chunk and file is verified (see
+[transfer verification](docs/cli-tools.md#transfer-verification)). The
+[command-line tool manual](docs/cli-tools.md) has the backup and restore
 procedure. ZZTop's Firmware page uses the same protocol and can also check
 GitHub for a newer firmware release and install the complete bundle.
 
@@ -159,15 +164,15 @@ GitHub for a newer firmware release and install the complete bundle.
 | Area | Requirement or status |
 |---|---|
 | Base platform | `m68k-amigaos`, an MNT ZZ9000 Zorro II or Zorro III card, and Picasso96 for RTG graphics. |
+| RTG driver | `ZZ9000.card` 2.15 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
 | Audio | A ZZ9000AX daughterboard for AHI, MHI, and AX tools. The AHI hardware mixing modes also need firmware that advertises the voice engine and `zz9k.library` revision 42 or newer; see [ZZ9000AX audio](ahi/README.md#hardware-mixing-modes). |
-| SD boot | `zzsd.device` is embedded in `BOOT.bin`; its 7424-byte boot-ROM limit is checked by CI. |
+| SD boot | `zzsd.device` is embedded in `BOOT.bin`. CI checks that it stays below the 7424-byte boot-ROM limit. |
 | Configuration | Firmware 2.3 or newer reads `ZZ9000.CFG`. |
 | Display power management | Picasso96 DPMS needs firmware 2.7 or newer with the matching rebuilt bitstream. |
 | USB | Use matching firmware and drivers with USB proxy protocol v2 for interrupt and ISO transfers. The [USB manual](usb-poseidon/README.md) and [qualification matrix](docs/usb-qualification-matrix.md) record tested devices and pending qualification. |
-| RTG 2.9.0 | `ZZ9000.card` 2.14 requires matching firmware 2.9.0 and its matching bitstream because it changes the Zorro III P96/firmware memory boundary. |
 | Zorro II SDK services | Generation 1 supplies a 64 KiB host heap; generation 2 supplies a 16 KiB host heap and reserves 48 KiB for the audio direct ring. The [SDK manual](sdk/README.md) lists supported payloads, PIP limits, fallbacks, and qualification status. |
 | App runtime | The [SDK manual](sdk/README.md#app-runtime) lists the board, firmware, and library requirements for `aar-run` and `aar.library`. |
-| ZZCapture calibration | `phase`, `check`, `startup`, and `calibrate` remain experimental A4000/C28 diagnostics. Follow the [ZZCapture manual](ZZCapture/README.md) before running them. |
+| ZZCapture calibration | `phase`, `check`, `startup`, and `calibrate` are experimental A4000/C28 diagnostics. Follow the [ZZCapture manual](ZZCapture/README.md) before running them. |
 
 ## Building and releases
 
@@ -178,9 +183,9 @@ checks release contents. Run `make build-all` for the local equivalent. The
 [build script](tools/build-all.sh), [CI workflow](.github/workflows/ci.yml),
 and [release guide](RELEASING.md) define the artifact and tag procedures.
 
-GCC 16 is still in release candidates, so the image tag moves often. The
-daily `m68k toolchain update` workflow compares the pin with the tag and, when
-they differ, moves every pin (`tools/m68k-toolchain-pin.sh set`) on the
+The image tag follows GCC 16 release candidates and moves often. The daily
+`m68k toolchain update` workflow compares the pin with the tag. When they
+differ, it moves every pin (`tools/m68k-toolchain-pin.sh set`) on the
 `build/m68k-toolchain` branch and opens or updates a pull request, on which CI
 runs as usual. It acts as the ZZ9000 toolchain GitHub App (organization
 variable `M68K_TOOLCHAIN_APP_ID`, secret `M68K_TOOLCHAIN_APP_PRIVATE_KEY`).
@@ -188,15 +193,15 @@ variable `M68K_TOOLCHAIN_APP_ID`, secret `M68K_TOOLCHAIN_APP_PRIVATE_KEY`).
 
 `make package-local` creates `zz9000-drivers-local.lha` and needs an `lha`
 with compression support. CI uses the `lha` in the compiler image. Release
-binaries come from CI; [binary policy](docs/BINARY_POLICY.md) describes the
-source-tree exceptions.
+binaries come from CI; the [binary policy](docs/BINARY_POLICY.md) describes
+the source-tree exceptions.
 
 ## Provenance and license
 
-This independent BlitterStudio-maintained fork is maintained by Dimitris
-Panokostas and has no affiliation with MNT Research GmbH. MNT Research designs
-and manufactures the ZZ9000 hardware. Send hardware questions to MNT Research
-and driver, installer, or fork issues to this repository's
+This independent fork is maintained by Dimitris Panokostas for BlitterStudio
+and has no affiliation with MNT Research GmbH. MNT Research designs and
+manufactures the ZZ9000 hardware. Send hardware questions to MNT Research and
+driver, installer, or fork issues to this repository's
 [issue tracker](https://github.com/BlitterStudio/zz9000-drivers/issues).
 
 The original source is at <https://source.mnt.re/amiga/zz9000-drivers>.
