@@ -23,7 +23,7 @@ esac
 # GCC 16 (amigadev/crosstools), pinned by digest because the tag follows
 # release candidates. This is the only pin: CI builds through this wrapper,
 # and tools/m68k-toolchain-pin.sh moves it.
-image=${AMIGA_IMAGE:-amigadev/crosstools:m68k-amigaos@sha256:a595dfbf535039d966f279b6492a2c1a95665d94c42984bc5df78ea6c15b17a5}
+image=${AMIGA_IMAGE:-amigadev/crosstools:m68k-amigaos@sha256:586fbfba0f14f175a4338ea29b51cc00a0a49d5363d3be9b41ccc874c344f742}
 engine=${CONTAINER_ENGINE:-}
 
 if [ -z "$engine" ]; then
