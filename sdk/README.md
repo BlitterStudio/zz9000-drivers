@@ -42,12 +42,12 @@ The ZZ9000 app runtime requires:
 
 See the
 [aar-run manual](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md),
-installed as `aar-run.guide`, for launcher behaviour. The installer updates
-the launcher, but starting multiple AAR windows also needs the matching
-firmware. A drivers-only upgrade over public RC2 does not fix a second
-window being refused. See the firmware's
+installed as `aar-run.guide`, for launcher behaviour. Use the matching BOOT
+image to open multiple AAR windows and to select several pictures in Image
+Viewer's file requester. A drivers-only upgrade over public RC2 still leaves
+both features unavailable. See the firmware's
 [app interface](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/app-runtime.md#app-interface)
-for display behaviour.
+for display and requester behaviour.
 
 The SDK package also holds `libaarserve.a` in `Developer/Lib/` and its header
 `libraries/aar_serve.h` in `Developer/Include/`, for programs that embed the
