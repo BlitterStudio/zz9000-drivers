@@ -1334,6 +1334,7 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
     case ZZUSB_CMD_PERIODIC_ARM:
     case ZZUSB_CMD_PERIODIC_REAP:
     case ZZUSB_CMD_PERIODIC_STOP:
+    case ZZUSB_CMD_PERIODIC_READY:
         cmd->xfer_type = ZZUSB_XFER_INTERRUPT;
         break;
     case ZZUSB_CMD_ISO_XFER:
@@ -3745,6 +3746,35 @@ legacy_done:
 }
 
 /*
+ * Ask firmware which endpoints have a completion queued, so the reap pass
+ * sends PERIODIC_REAP only to those instead of to every armed endpoint, of
+ * which all but one usually answer NAK. Returns 0 when the answer is not
+ * known; the caller then reaps every armed endpoint. Called with zz_Lock.
+ */
+static int query_periodic_ready(struct ZZUSBUnit *unit,
+                                struct ZZUSBProtocolState *state,
+                                struct zzusb_ready_set *ready)
+{
+    volatile uint8_t *base = (volatile uint8_t*)unit->zz_Registers;
+    volatile struct ZZUSBCommand *result =
+        (volatile struct ZZUSBCommand*)(base + 0xa000);
+    struct ZZUSBCommand cmd;
+
+    if (!(state->capabilities & ZZUSB_CAP_PERIODIC_READY))
+        return 0;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.cmd = ZZUSB_CMD_PERIODIC_READY;
+    cmd.direction = 0x80;
+    cmd.data_length = ZZUSB_READY_SIZE;
+    cmd.timeout_ms = 100;
+    if (send_usb_cmd_with_rt_service(base, &cmd, NULL, 0, unit) !=
+        ZZUSB_STATUS_OK)
+        return 0;
+    return zzusb_ready_parse(base + 0xa000 + ZZUSB_DATA_OFFSET,
+                             result->actual_length, ready);
+}
+
+/*
  * Keep successful IN endpoints alive briefly after replying their Poseidon
  * IOR. The usual immediate resubmission can then rearm the existing firmware
  * queue instead of paying a STOP/destroy plus ARM/create cycle per report.
@@ -3756,10 +3786,17 @@ static void poll_int_pending(struct ZZUSBBase *base_dev,
 {
     volatile uint8_t *base = (volatile uint8_t*)unit->zz_Registers;
     struct ZZUSBProtocolState *state = protocol_state_for(base);
+    struct zzusb_ready_set ready;
+    int ready_known = 0;
 
     if (!state || !(state->capabilities & ZZUSB_CAP_PERIODIC)) {
         poll_int_pending_legacy(base_dev, unit);
         return;
+    }
+    if (reap_events) {
+        ObtainSemaphore(&base_dev->zz_Lock);
+        ready_known = query_periodic_ready(unit, state, &ready);
+        ReleaseSemaphore(&base_dev->zz_Lock);
     }
 
     for (int slot_index = 0; slot_index < ZZ_INT_PENDING_SLOTS; slot_index++) {
@@ -3927,7 +3964,10 @@ static void poll_int_pending(struct ZZUSBBase *base_dev,
         }
 
         if (!reply_now && !slot->abort_requested &&
-            !slot->stop_pending && slot->armed && reap_events) {
+            !slot->stop_pending && slot->armed && reap_events &&
+            (!ready_known ||
+             zzusb_ready_contains(&ready, cmd.dev_addr, cmd.endpoint,
+                                  cmd.direction, cmd.reserved))) {
             volatile struct ZZUSBCommand *result;
             uint32_t actual;
             int zero_report = 0;

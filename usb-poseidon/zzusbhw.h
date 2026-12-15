@@ -85,6 +85,7 @@
 #define ZZUSB_CMD_ISO_QUEUE       0x14
 #define ZZUSB_CMD_ISO_REAP        0x15
 #define ZZUSB_CMD_ISO_STOP        0x16
+#define ZZUSB_CMD_PERIODIC_READY  0x17
 
 /* Command status codes (returned by ARM firmware) */
 #define ZZUSB_STATUS_OK         0x00
@@ -229,6 +230,7 @@ struct ZZUSBProtocolExtension {
 #define ZZUSB_CAP_PRECISE_ERRORS   (1UL << 9)
 #define ZZUSB_CAP_MAINTENANCE      (1UL << 10)
 #define ZZUSB_CAP_DONE_IRQ         (1UL << 11)  /* optional, not in BASE */
+#define ZZUSB_CAP_PERIODIC_READY   (1UL << 12)  /* optional, not in BASE */
 #define ZZUSB_CAP_BASE (ZZUSB_CAP_PROTOCOL_V2 | ZZUSB_CAP_REQUEST_ID | \
                         ZZUSB_CAP_CONTROLLER_EPOCH | ZZUSB_CAP_VALIDATION | \
                         ZZUSB_CAP_DIAGNOSTICS | ZZUSB_CAP_PERIODIC | \

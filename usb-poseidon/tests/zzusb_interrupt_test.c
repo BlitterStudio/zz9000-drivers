@@ -27,6 +27,36 @@ int main(void)
     assert(zzusb_isr_ack_value(ZZUSB_EVENT_INTERRUPT_BIT |
                                ZZUSB_DONE_INTERRUPT_BIT) ==
            ((1U << 3) | (1U << 8) | (1U << 9)));
+    /* PERIODIC_READY: the reap pass asks only the endpoints listed. */
+    {
+        static const uint8_t reply[] = {
+            0x00, 0x02, 0x00, 0x00,
+            0x05, 0x81, 0x00, 0x07,    /* address 5, EP1 IN, generation 7 */
+            0x05, 0x02, 0x01, 0x00     /* address 5, EP2 OUT, generation 256 */
+        };
+        static const uint8_t too_many[] = { 0x00, 0x11, 0x00, 0x00 };
+        static const uint8_t empty[] = { 0x00, 0x00, 0x00, 0x00 };
+        struct zzusb_ready_set set;
+
+        assert(ZZUSB_READY_SIZE == 68U);
+        assert(zzusb_ready_parse(reply, sizeof(reply), &set));
+        assert(set.count == 2);
+        assert(zzusb_ready_contains(&set, 5, 1, 0x80, 7));
+        assert(zzusb_ready_contains(&set, 5, 2, 0x00, 256));
+        /* Another direction, generation or address is not listed. */
+        assert(!zzusb_ready_contains(&set, 5, 1, 0x00, 7));
+        assert(!zzusb_ready_contains(&set, 5, 1, 0x80, 8));
+        assert(!zzusb_ready_contains(&set, 6, 1, 0x80, 7));
+        /* A reply cut short or naming more entries than exist is not used. */
+        assert(!zzusb_ready_parse(reply, sizeof(reply) - 1, &set));
+        assert(!zzusb_ready_parse(reply, 3, &set));
+        assert(!zzusb_ready_parse(too_many, ZZUSB_READY_SIZE, &set));
+        /* An empty list is a valid answer: nothing to reap. */
+        assert(zzusb_ready_parse(empty, sizeof(empty), &set));
+        assert(set.count == 0);
+        assert(!zzusb_ready_contains(&set, 5, 1, 0x80, 7));
+    }
+
     /* A completion is not a periodic event: the worker must not reap. */
     assert(!zzusb_event_interrupt_pending(ZZUSB_DONE_INTERRUPT_BIT));
     assert(!zzusb_timer_reap_due(1, ZZUSB_DONE_INTERRUPT_BIT));
