@@ -6,10 +6,34 @@
 
 #define ZZUSB_EVENT_INTERRUPT_BIT (1U << 4)
 #define ZZUSB_EVENT_ACK_VALUE     ((1U << 3) | (1U << 8))
+/* A primary request that set ZZUSB_FLAG_DONE_IRQ has completed. */
+#define ZZUSB_DONE_INTERRUPT_BIT  (1U << 5)
+#define ZZUSB_DONE_ACK_VALUE      ((1U << 3) | (1U << 9))
 
 static inline int zzusb_event_interrupt_pending(uint16_t status)
 {
     return (status & ZZUSB_EVENT_INTERRUPT_BIT) != 0;
+}
+
+static inline int zzusb_done_interrupt_pending(uint16_t status)
+{
+    return (status & ZZUSB_DONE_INTERRUPT_BIT) != 0;
+}
+
+/*
+ * The value the interrupt server writes to acknowledge the USB sources that
+ * the status word shows, both in one write; 0 when neither is pending and
+ * the interrupt belongs to another server.
+ */
+static inline uint16_t zzusb_isr_ack_value(uint16_t status)
+{
+    uint16_t ack = 0;
+
+    if (zzusb_event_interrupt_pending(status))
+        ack |= ZZUSB_EVENT_ACK_VALUE;
+    if (zzusb_done_interrupt_pending(status))
+        ack |= ZZUSB_DONE_ACK_VALUE;
+    return ack;
 }
 
 /*

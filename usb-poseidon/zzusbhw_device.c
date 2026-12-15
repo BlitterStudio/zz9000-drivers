@@ -214,6 +214,13 @@ static struct ZZUSBBase *PollBase;
 static struct Interrupt USBEventInterrupt;
 static volatile uint8_t USBEventPending;
 static uint8_t USBEventIRQInstalled;
+/*
+ * The task waiting in send_usb_cmd_wire for a request sent with
+ * ZZUSB_FLAG_DONE_IRQ, and the signal the interrupt server wakes it with:
+ * the signal of the timer request that task waits on.
+ */
+static struct Task *volatile MailboxWaiter;
+static volatile ULONG MailboxWaiterMask;
 static uint8_t USBEventIRQInt2;
 static uint16_t UnitGeneration[ZZ_NUM_PORTS];
 struct Library *UtilityBase;
@@ -1125,17 +1132,26 @@ static void close_foreground_timer(struct ZZForegroundTimer *timer)
     timer->opened = 0;
 }
 
-static int worker_wait_us(uint32_t microseconds)
+/* The timer request the calling task waits on: its foreground timer if it
+ * owns one, otherwise the worker's. */
+static int current_timer(struct timerequest **request, ULONG *mask)
 {
-    struct timerequest *request = WorkerTimerRequest;
-    ULONG mask = WorkerTimerMask;
-
+    *request = WorkerTimerRequest;
+    *mask = WorkerTimerMask;
     if (ForegroundTimerRequest &&
         ForegroundTimerOwner == FindTask(NULL)) {
-        request = ForegroundTimerRequest;
-        mask = ForegroundTimerMask;
+        *request = ForegroundTimerRequest;
+        *mask = ForegroundTimerMask;
     }
-    if (!request || !mask)
+    return *request && *mask;
+}
+
+static int worker_wait_us(uint32_t microseconds)
+{
+    struct timerequest *request;
+    ULONG mask;
+
+    if (!current_timer(&request, &mask))
         return 0;
     SetSignal(0, mask);
     request->tr_node.io_Command = TR_ADDREQUEST;
@@ -1172,6 +1188,33 @@ static int wait_for_worker_ready(uint32_t timeout_us)
         elapsed_us += wait_us;
     }
     return 1;
+}
+
+/*
+ * Wait for a primary request sent with ZZUSB_FLAG_DONE_IRQ, at most the given
+ * time. The interrupt server signals the timer's own signal. The caller clears
+ * that signal before it reads the request status, so a completion that comes
+ * between the read and this wait ends the wait at once. Returns 1 when the
+ * time ran out, 0 when the signal came first, -1 when the task has no timer.
+ */
+static int mailbox_wait_done_us(uint32_t microseconds)
+{
+    struct timerequest *request;
+    ULONG mask;
+    int expired;
+
+    if (!current_timer(&request, &mask))
+        return -1;
+    request->tr_node.io_Command = TR_ADDREQUEST;
+    request->tr_time.tv_secs = microseconds / 1000000UL;
+    request->tr_time.tv_micro = microseconds % 1000000UL;
+    SendIO((struct IORequest *)request);
+    Wait(mask);
+    expired = CheckIO((struct IORequest *)request) != NULL;
+    if (!expired)
+        AbortIO((struct IORequest *)request);
+    WaitIO((struct IORequest *)request);
+    return expired;
 }
 
 static int worker_now_us(uint64_t *now_us)
@@ -1215,7 +1258,15 @@ static int active_work_aborted(void)
            ActiveWorkSlot->lifecycle.abort_requested;
 }
 
-static uint32_t wire_poll_interval_us(const struct ZZUSBCommand *cmd)
+/*
+ * With completion interrupts the timer only covers an interrupt that never
+ * arrived, and an AbortIO of the work slot, which the loop notices when it
+ * wakes.
+ */
+#define ZZUSB_DONE_IRQ_FALLBACK_US 10000U
+
+static uint32_t wire_poll_interval_us(const struct ZZUSBCommand *cmd,
+                                      int done_irq)
 {
     /*
      * New transfers use a one-millisecond completion cadence for throughput.
@@ -1223,6 +1274,8 @@ static uint32_t wire_poll_interval_us(const struct ZZUSBCommand *cmd)
      * lifetime. The separate retry backoff lets the poll task service mouse,
      * keyboard, hotplug, and realtime queues between those bounded slices.
      */
+    if (done_irq)
+        return ZZUSB_DONE_IRQ_FALLBACK_US;
     if (cmd && cmd->cmd == ZZUSB_CMD_BULK_XFER &&
         cmd->direction == 0x80 &&
         ActiveWorkSlot && ActiveWorkSlot->idle_bulk_retries)
@@ -1246,6 +1299,9 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
     uint32_t max_data = use_v2 ? ZZUSB_V2_DATA_MAX : ZZUSB_MAX_XFER;
     uint32_t elapsed_us;
     uint32_t outer_limit_us;
+    struct timerequest *wait_timer;
+    ULONG wait_mask = 0;
+    int done_irq;
 
     if (data_out_len > max_data)
         return ZZUSB_STATUS_BADPARAM;
@@ -1254,6 +1310,16 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
             ForegroundTimerRequest != NULL, ForegroundTimerMask != 0,
             ForegroundTimerOwner == FindTask(NULL)))
         return ZZUSB_STATUS_HOSTERROR;
+    /* Ask for a completion interrupt only when the server that takes it
+     * is installed: an unacknowledged source holds the shared line. */
+    done_irq = use_v2 && !is_query && state &&
+               (state->capabilities & ZZUSB_CAP_DONE_IRQ) &&
+               USBEventIRQInstalled &&
+               current_timer(&wait_timer, &wait_mask);
+    if (done_irq)
+        cmd->flags |= ZZUSB_FLAG_DONE_IRQ;
+    else
+        cmd->flags &= ~ZZUSB_FLAG_DONE_IRQ;
 
     switch (cmd->cmd) {
     case ZZUSB_CMD_CONTROL_XFER:
@@ -1301,6 +1367,13 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
                   data_out_len);
     }
 
+    if (done_irq) {
+        Disable();
+        MailboxWaiterMask = wait_mask;
+        MailboxWaiter = FindTask(NULL);
+        Enable();
+    }
+
     CacheClearU();
     *((volatile uint16_t*)(base + ZZ_REG_USB_PROXY_CMD)) =
         cmd->cmd | (use_v2 ? ZZUSB_DOORBELL_V2 : 0);
@@ -1312,12 +1385,15 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
         outer_limit_us = (firmware_ms + 150U) * 1000U;
 
         for (elapsed_us = 0; elapsed_us < outer_limit_us;) {
-            uint32_t wait_us = wire_poll_interval_us(cmd);
+            uint32_t wait_us = wire_poll_interval_us(cmd, done_irq);
             int service_rt = ForegroundMailboxBase == base &&
                              ForegroundMailboxUnit &&
                              rt_iso_pending_for_unit(
                                  ForegroundMailboxUnit);
 
+            /* Before the status read: a completion after it signals. */
+            if (done_irq)
+                SetSignal(0, wait_mask);
             CacheClearE((APTR)result,
                         use_v2 ? ZZUSB_V2_HEADER_SIZE : ZZUSB_CMD_SIZE,
                         CACRF_ClearD);
@@ -1333,13 +1409,28 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
             }
             if (wait_us > outer_limit_us - elapsed_us)
                 wait_us = outer_limit_us - elapsed_us;
-            if (!worker_wait_us(wait_us))
-                break;
-            elapsed_us += wait_us;
+            if (done_irq) {
+                int expired = mailbox_wait_done_us(wait_us);
+
+                if (expired < 0)
+                    break;
+                /* An early wake is the completion; it uses no budget. */
+                if (expired)
+                    elapsed_us += wait_us;
+            } else {
+                if (!worker_wait_us(wait_us))
+                    break;
+                elapsed_us += wait_us;
+            }
             if (service_rt)
                 service_rt_iso_during_work(PollBase,
                                            ForegroundMailboxUnit);
         }
+    }
+    if (done_irq) {
+        Disable();
+        MailboxWaiter = NULL;
+        Enable();
     }
 
     CacheClearE((APTR)result,
@@ -1349,7 +1440,7 @@ static int send_usb_cmd_wire(volatile uint8_t *base,
         if (honor_abort && active_work_aborted()) {
             while (result->status == ZZUSB_STATUS_PENDING &&
                    elapsed_us < outer_limit_us) {
-                uint32_t wait_us = wire_poll_interval_us(cmd);
+                uint32_t wait_us = wire_poll_interval_us(cmd, 0);
                 int service_rt = ForegroundMailboxBase == base &&
                                  ForegroundMailboxUnit &&
                                  rt_iso_pending_for_unit(
@@ -3056,19 +3147,27 @@ ULONG cusb_event_isr(struct ZZUSBBase *base __asm("a1"))
 {
     volatile UWORD *status_reg;
     UWORD status;
+    UWORD ack;
 
     if (!base || !base->zz_Units[0].zz_Registers)
         return 0;
     status_reg = (volatile UWORD *)
         ((uint8_t *)base->zz_Units[0].zz_Registers + 0x04);
     status = *status_reg;
-    if (!zzusb_event_interrupt_pending(status))
+    ack = zzusb_isr_ack_value(status);
+    if (!ack)
         return 0;
 
-    *status_reg = ZZUSB_EVENT_ACK_VALUE;
-    USBEventPending = 1;
-    if (base->zz_PollTask && base->zz_PollSignal)
-        Signal(base->zz_PollTask, base->zz_PollSignal);
+    *status_reg = ack;
+    if (zzusb_event_interrupt_pending(status)) {
+        USBEventPending = 1;
+        if (base->zz_PollTask && base->zz_PollSignal)
+            Signal(base->zz_PollTask, base->zz_PollSignal);
+    }
+    /* A completion wakes the task waiting for it, not the worker loop:
+     * nothing is there for the worker to reap. */
+    if (zzusb_done_interrupt_pending(status) && MailboxWaiter)
+        Signal(MailboxWaiter, MailboxWaiterMask);
     return 1;
 }
 
