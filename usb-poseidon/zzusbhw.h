@@ -117,6 +117,7 @@
 #define ZZUSB_FLAG_BULK_IN_POLL   0x0008
 #define ZZUSB_FLAG_TT_THINK_SHIFT 4
 #define ZZUSB_FLAG_TT_THINK_MASK  0x0030
+#define ZZUSB_FLAG_DONE_IRQ       0x0040  /* v2: interrupt on completion */
 
 #define ZZUSB_XFER_CONTROL        0
 #define ZZUSB_XFER_BULK           1
@@ -227,6 +228,7 @@ struct ZZUSBProtocolExtension {
 #define ZZUSB_CAP_EVENT_IRQ        (1UL << 8)
 #define ZZUSB_CAP_PRECISE_ERRORS   (1UL << 9)
 #define ZZUSB_CAP_MAINTENANCE      (1UL << 10)
+#define ZZUSB_CAP_DONE_IRQ         (1UL << 11)  /* optional, not in BASE */
 #define ZZUSB_CAP_BASE (ZZUSB_CAP_PROTOCOL_V2 | ZZUSB_CAP_REQUEST_ID | \
                         ZZUSB_CAP_CONTROLLER_EPOCH | ZZUSB_CAP_VALIDATION | \
                         ZZUSB_CAP_DIAGNOSTICS | ZZUSB_CAP_PERIODIC | \

@@ -44,6 +44,13 @@ Use the driver and firmware from the same release. The driver uses
 That protocol provides request IDs, controller epochs, diagnostics,
 persistent interrupt queues, ISO batches, and a maintenance mailbox.
 
+The driver waits for each request to complete. With firmware that reports
+`ZZUSB_CAP_DONE_IRQ`, it asks for an interrupt when the request completes and
+sleeps until that interrupt arrives, with a 10 ms timer in case it is lost.
+With older firmware, or when the interrupt server could not be installed, it
+reads the request status every millisecond, or every 2.5 ms while it repeats
+an idle bulk-IN poll.
+
 With firmware that does not accept version 2 negotiation, the driver uses the
 legacy transport and does not advertise ISO. Simple ISO requires
 `ZZUSB_CAP_ISO_SIMPLE`. Realtime ISO also requires
@@ -56,7 +63,7 @@ layout, command IDs, capability bits, and transfer limits.
 
 | Area | Driver behavior | Recorded physical evidence |
 |---|---|---|
-| Control, bulk, and mass storage | Control and bulk transfer paths are implemented. | A prior issue-23 report recorded one high-speed storage device as working; the matched pair has not been rerun on hardware. |
+| Control, bulk, and mass storage | Control and bulk transfer paths are implemented. The driver wakes on a completion interrupt when the firmware offers one. | A prior issue-23 report recorded one high-speed storage device as working; the matched pair has not been rerun on hardware. |
 | Persistent interrupt | The driver uses persistent endpoint reuse and event-driven completion. A timer reads the event status every 100 ms in case an interrupt was lost, and follows the endpoint interval for a while after it finds one. Firmware without event reporting is polled at the endpoint interval. | Host lifecycle and cadence models passed. Sun HID and AX88772C hardware checks remain unrun. |
 | Simple ISO IN/OUT | Supports explicit and ASAP frame scheduling. | Firmware and driver batch and retirement models passed. No commercial-Poseidon hardware run is recorded. |
 | Realtime ISO IN/OUT and USB Audio | Implements Poseidon add, remove, start, and stop handlers. | UAC1 capture and playback formats, cadence, and soak have not been qualified. |

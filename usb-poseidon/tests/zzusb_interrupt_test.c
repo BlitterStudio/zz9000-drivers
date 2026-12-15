@@ -15,6 +15,21 @@ int main(void)
     assert(!zzusb_event_interrupt_pending(1U | 2U | 4U));
     assert(zzusb_event_interrupt_pending(ZZUSB_EVENT_INTERRUPT_BIT));
     assert(ZZUSB_EVENT_ACK_VALUE == ((1U << 3) | (1U << 8)));
+
+    /* The server acknowledges exactly the USB sources it saw, in one
+     * write, and leaves the other card sources to their servers. */
+    assert(zzusb_isr_ack_value(0) == 0);
+    assert(zzusb_isr_ack_value(1U | 2U | 4U | 8U) == 0);
+    assert(zzusb_isr_ack_value(ZZUSB_EVENT_INTERRUPT_BIT) ==
+           ZZUSB_EVENT_ACK_VALUE);
+    assert(zzusb_isr_ack_value(ZZUSB_DONE_INTERRUPT_BIT | 1U) ==
+           ZZUSB_DONE_ACK_VALUE);
+    assert(zzusb_isr_ack_value(ZZUSB_EVENT_INTERRUPT_BIT |
+                               ZZUSB_DONE_INTERRUPT_BIT) ==
+           ((1U << 3) | (1U << 8) | (1U << 9)));
+    /* A completion is not a periodic event: the worker must not reap. */
+    assert(!zzusb_event_interrupt_pending(ZZUSB_DONE_INTERRUPT_BIT));
+    assert(!zzusb_timer_reap_due(1, ZZUSB_DONE_INTERRUPT_BIT));
     assert(!zzusb_timer_reap_due(1, 0));
     assert(!zzusb_timer_reap_due(1, 1U | 2U | 4U | 8U));
     assert(zzusb_timer_reap_due(1, ZZUSB_EVENT_INTERRUPT_BIT));
