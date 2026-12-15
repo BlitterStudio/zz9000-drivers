@@ -37,6 +37,71 @@ static inline uint16_t zzusb_isr_ack_value(uint16_t status)
 }
 
 /*
+ * The reply of PERIODIC_READY: the endpoints that have a completion queued,
+ * oldest first. Big-endian u16 count, u16 reserved, then per entry u8 device
+ * address, u8 endpoint address (number, 0x80 for IN), u16 device generation.
+ */
+#define ZZUSB_READY_HEADER_SIZE 4U
+#define ZZUSB_READY_ENTRY_SIZE  4U
+#define ZZUSB_READY_MAX_ENTRIES 16U
+#define ZZUSB_READY_SIZE        (ZZUSB_READY_HEADER_SIZE + \
+                                 ZZUSB_READY_MAX_ENTRIES * \
+                                 ZZUSB_READY_ENTRY_SIZE)
+
+struct zzusb_ready_set {
+    uint16_t count;
+    uint8_t address[ZZUSB_READY_MAX_ENTRIES];
+    uint8_t endpoint[ZZUSB_READY_MAX_ENTRIES];
+    uint16_t generation[ZZUSB_READY_MAX_ENTRIES];
+};
+
+/* Returns 0 for a reply that is short or names more entries than fit, and
+ * the caller then reaps every armed endpoint as without the command. */
+static inline int zzusb_ready_parse(const volatile uint8_t *payload,
+                                    uint32_t length,
+                                    struct zzusb_ready_set *set)
+{
+    uint16_t count;
+    uint16_t entry;
+
+    if (length < ZZUSB_READY_HEADER_SIZE)
+        return 0;
+    count = (uint16_t)((payload[0] << 8) | payload[1]);
+    if (count > ZZUSB_READY_MAX_ENTRIES ||
+        length < ZZUSB_READY_HEADER_SIZE + count * ZZUSB_READY_ENTRY_SIZE)
+        return 0;
+    for (entry = 0; entry < count; entry++) {
+        const volatile uint8_t *p = payload + ZZUSB_READY_HEADER_SIZE +
+                                    entry * ZZUSB_READY_ENTRY_SIZE;
+
+        set->address[entry] = p[0];
+        set->endpoint[entry] = p[1];
+        set->generation[entry] = (uint16_t)((p[2] << 8) | p[3]);
+    }
+    set->count = count;
+    return 1;
+}
+
+/* Whether the endpoint a PERIODIC_REAP would name has a completion queued. */
+static inline int zzusb_ready_contains(const struct zzusb_ready_set *set,
+                                       uint32_t address, uint16_t endpoint,
+                                       uint16_t direction,
+                                       uint16_t generation)
+{
+    uint8_t endpoint_address =
+        (uint8_t)((endpoint & 0x0fU) | (direction & 0x80U));
+    uint16_t entry;
+
+    for (entry = 0; entry < set->count; entry++) {
+        if (set->address[entry] == address &&
+            set->endpoint[entry] == endpoint_address &&
+            set->generation[entry] == generation)
+            return 1;
+    }
+    return 0;
+}
+
+/*
  * The worker's timer expired without an event interrupt. Firmware with the
  * event capability keeps the event bit set until it is acknowledged, so one
  * status read tells whether a completion is waiting, including one whose
