@@ -26,7 +26,7 @@ To use a newer SDK revision, update `SDK_REF`, rebuild with `sdk/build.sh`, and 
 
 ## App runtime
 
-The ZZ9000 app runtime implements AAR API 0.6. The launcher `aar-run` calls the
+The ZZ9000 app runtime implements AAR API 0.7. The launcher `aar-run` calls the
 AAR client library `aar.library`. The firmware SDK builds `aar.library` from
 aar's `client/src/` and its own `sdk/amiga/src/aar_zz9000.c`, and packages it
 with `aar-run`. The library claims an app, loads and starts it and keeps its
@@ -48,6 +48,14 @@ Viewer's file requester. A drivers-only upgrade over public RC2 still leaves
 both features unavailable. See the firmware's
 [app interface](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/app-runtime.md#app-interface)
 for display and requester behaviour.
+
+This `aar.library` claims a card that reports AAR API 0.6 or 0.7. An app that
+needs the API 0.7 calls (code regions for generated code, block stores,
+palette changes that wait for a flip) also needs a BOOT image with the 0.7
+app kernel, firmware [#461](https://github.com/BlitterStudio/zz9000-firmware/pull/461)
+or later. Keep the library and the BOOT image in step: an `aar.library` from
+the API 0.6 SDK does not claim a card with the 0.7 kernel, so a card updated
+first refuses to run AAR apps until the drivers are updated too.
 
 The SDK package also holds `libaarserve.a` in `Developer/Lib/` and its header
 `libraries/aar_serve.h` in `Developer/Include/`, for programs that embed the
