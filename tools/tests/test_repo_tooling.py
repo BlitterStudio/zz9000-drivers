@@ -797,6 +797,7 @@ class RepoToolingTests(unittest.TestCase):
             "zz9k-mp3",
             "zz9k-cryptobench",
             "zz9k-archive",
+            "zz9k-blockstore",
         )
         placeholder = ROOT / "installer/ZZ9000Installer/Tools/.keep"
 
@@ -867,6 +868,53 @@ class RepoToolingTests(unittest.TestCase):
 
         self.assertIn('(source "Tools/aar-run")', installer)
         self.assertIn('(source "Docs/aar-run.guide")', installer)
+
+    BLOCKSTORE_PAYLOADS = ("C/zz9k-blockstore", "Docs/zz9k-blockstore.guide")
+
+    def test_zz9k_blockstore_travels_from_the_sdk_payload_to_the_installer(
+            self):
+        """zz9k-blockstore is built and packaged by the firmware SDK, like
+        aar-run. sdk/build.sh collects it with its manual, the release gate
+        checks both, both assembly paths stage them in the installer drawer
+        and the installer installs the command with the zz9k tools and the
+        manual next to sdk.guide. A hop that drops the manual leaves the
+        tool installed with nothing explaining the SIZE syntax or the
+        protected flag; a hop that drops the tool leaves the package unable
+        to make the stores the 0.7 aar.library can open."""
+        def norm(text):
+            return " ".join(text.split())
+
+        ci = norm(self.read(".github/workflows/ci.yml"))
+        package = norm(self.read("tools/package-local.sh"))
+        sdk_build = norm(self.read("sdk/build.sh"))
+        gate = norm(self.read("tools/check-release.sh"))
+        installer = self.read("installer/ZZ9000Installer/Install ZZ9000")
+
+        _tool, manual = self.BLOCKSTORE_PAYLOADS
+        for rel in self.BLOCKSTORE_PAYLOADS:
+            self.assertIn("check_file sdk/out/%s" % rel, gate)
+        self.assertIn('for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 '
+                      'zz9k-cryptobench zz9k-archive zz9k-blockstore; do',
+                      sdk_build)
+        self.assertIn('cp "$pkg/C/$tool" "$out/C/"', sdk_build)
+        self.assertIn('cp "$pkg/%s" "$out/Docs/"' % manual, sdk_build)
+        for source, root, out in ((package, "$inst", "sdk/out"),
+                                  (ci, "$INST", "artifacts/sdk-payloads")):
+            self.assertIn('for tool in zz9k-info zz9k-services zz9k-view '
+                          'zz9k-mp3 zz9k-cryptobench zz9k-archive '
+                          'zz9k-blockstore; do', source)
+            self.assertIn('install -Dm755 "%s/C/$tool" "%s/Tools/$tool"'
+                          % (out, root), source)
+            self.assertIn(
+                'install -Dm644 %s/Docs/zz9k-blockstore.guide '
+                '"%s/Docs/zz9k-blockstore.guide"' % (out, root), source)
+
+        # The command goes to C: with the other zz9k tools through the
+        # pattern; the manual is a step of its own.
+        self.assertIn('(pattern "zz9k-#?")', installer)
+        self.assertIn("zz9k-blockstore manages the disk images ARM apps open "
+                      "as block stores", installer)
+        self.assertIn('(source "Docs/zz9k-blockstore.guide")', installer)
 
     def test_ci_smokes_aar_run_from_the_sdk_payload(self):
         ci = self.read(".github/workflows/ci.yml")
@@ -1666,10 +1714,12 @@ class RepoToolingTests(unittest.TestCase):
             "C/zz9k-mp3",
             "C/zz9k-cryptobench",
             "C/zz9k-archive",
+            "C/zz9k-blockstore",
             "C/ZZPlay",
             "C/ZZPlay.info",
             "Docs/ZZPlay.guide",
             "Docs/ZZPlay-project.info",
+            "Docs/zz9k-blockstore.guide",
             "Developer/libaarserve.a",
         ] + list(self.AAR_RUN_PAYLOADS)
         for rel in rels:
@@ -1708,7 +1758,7 @@ class RepoToolingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result, out = self._run_sdk_build(pathlib.Path(tmp))
             self.assertEqual(0, result.returncode, result.stdout)
-            for rel in self.AAR_RUN_PAYLOADS:
+            for rel in self.AAR_RUN_PAYLOADS + self.BLOCKSTORE_PAYLOADS:
                 self.assertEqual(rel.encode("ascii"),
                                  (out / rel).read_bytes(), rel)
             # The static library is for developers and stays in the SDK

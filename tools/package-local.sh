@@ -82,7 +82,7 @@ install -Dm644 sdk/out/Classes/DataTypes/zz9k-sound.datatype \
 mkdir -p "$inst/Storage/DataTypes"
 cp -R sdk/out/Storage/DataTypes/.               "$inst/Storage/DataTypes/"
 # End-user CLI tools collected by sdk/build.sh (diagnostics + feature tools).
-for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive; do
+for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
     install -Dm755 "sdk/out/C/$tool" "$inst/Tools/$tool"
 done
 # ZZPlay ships with its icon; the installer puts both in SYS:Utilities.
@@ -93,6 +93,8 @@ make_guide sdk/README.md sdk
 # the project icon out of Docs/.
 install -Dm644 sdk/out/Docs/ZZPlay.guide        "$inst/Docs/ZZPlay.guide"
 install -Dm644 sdk/out/Docs/ZZPlay-project.info "$inst/Docs/ZZPlay-project.info"
+# zz9k-blockstore's manual, built by the SDK from sdk/docs/zz9k-blockstore.md.
+install -Dm644 sdk/out/Docs/zz9k-blockstore.guide "$inst/Docs/zz9k-blockstore.guide"
 # aar-run comes from the SDK package too: the launcher is built in the aar
 # repository. It ships with its icon and its manual (already an AmiGuide
 # database), and the installer puts the command in C:.
