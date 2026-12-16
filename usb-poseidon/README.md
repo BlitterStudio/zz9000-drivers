@@ -51,6 +51,10 @@ With older firmware, or when the interrupt server could not be installed, it
 reads the request status every millisecond, or every 2.5 ms while it repeats
 an idle bulk-IN poll.
 
+Between queued transfers, the worker still services the root hub, interrupt
+endpoints, and realtime ISO. It skips preparing commands for already armed
+interrupt endpoints unless a completion check or endpoint change needs them.
+
 With firmware that does not accept version 2 negotiation, the driver uses the
 legacy transport and does not advertise ISO. Simple ISO requires
 `ZZUSB_CAP_ISO_SIMPLE`. Realtime ISO also requires

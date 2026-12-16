@@ -378,12 +378,11 @@ static uint16_t LastLifecycleCommand;
 
 
 static void execute_io(struct Library *dev, struct IOUsbHWReq *ior);
-static int process_work_queue(struct ZZWorkSlot **retry_slot,
-                              struct IOUsbHWReq **retry_ior,
-                              uint32_t *retry_sequence);
-static uint32_t work_queue_min_delay_us(void);
+static void process_work_queue(struct ZZWorkSlot **retry_slot,
+                               struct IOUsbHWReq **retry_ior,
+                               uint32_t *retry_sequence);
+static uint32_t work_queue_next_delay_us(void);
 static void work_queue_advance_delay(uint32_t elapsed_us);
-static int work_queue_pending(void);
 static int rt_iso_pending_for_unit(const struct ZZUSBUnit *unit);
 static uint32_t rt_iso_service_limit_us(const struct ZZUSBUnit *unit);
 static int rt_iso_refill_terminal(uint16_t status);
@@ -802,18 +801,21 @@ static int int_pending_for_unit(struct ZZUSBUnit *unit)
     return 0;
 }
 
+static int int_slot_settled(const struct ZZIntPendingSlot *slot)
+{
+    return zzusb_interrupt_slot_settled(
+        slot->ior != NULL, slot->armed,
+        slot->abort_reply != NULL || slot->abort_requested ||
+        slot->rearm_required || slot->stop_pending ||
+        slot->arm_in_progress || slot->reuse_pending);
+}
+
 static int int_slots_settled_for_unit(struct ZZUSBUnit *unit)
 {
     for (int i = 0; i < ZZ_INT_PENDING_SLOTS; i++) {
         struct ZZIntPendingSlot *slot = &IntPendingSlots[i];
 
-        if (slot->unit != unit)
-            continue;
-        if (!zzusb_interrupt_slot_settled(
-                slot->ior != NULL, slot->armed,
-                slot->abort_reply != NULL || slot->abort_requested ||
-                slot->rearm_required || slot->stop_pending ||
-                slot->arm_in_progress || slot->reuse_pending))
+        if (slot->unit == unit && !int_slot_settled(slot))
             return 0;
     }
     return 1;
@@ -3799,17 +3801,29 @@ static void poll_int_pending(struct ZZUSBBase *base_dev,
         ReleaseSemaphore(&base_dev->zz_Lock);
     }
 
-    for (int slot_index = 0; slot_index < ZZ_INT_PENDING_SLOTS; slot_index++) {
-        struct ZZIntPendingSlot *slot = &IntPendingSlots[slot_index];
+    for (int slot_index = 0; slot_index < ZZ_INT_PENDING_SLOTS;) {
+        struct ZZIntPendingSlot *slot = NULL;
         struct IOUsbHWReq *reply_now = NULL;
         struct IOUsbHWReq *ior;
         struct ZZUSBCommand cmd;
         uint16_t status;
         uint16_t stop_status;
+
+        /* Scan inactive slots under one lock acquisition. An armed
+         * endpoint with no lifecycle work needs a visit only on a reap. */
         ObtainSemaphore(&base_dev->zz_Lock);
-        if (slot->unit != unit) {
+        while (slot_index < ZZ_INT_PENDING_SLOTS) {
+            struct ZZIntPendingSlot *candidate = &IntPendingSlots[slot_index++];
+
+            if (candidate->unit == unit &&
+                (reap_events || !int_slot_settled(candidate))) {
+                slot = candidate;
+                break;
+            }
+        }
+        if (!slot) {
             ReleaseSemaphore(&base_dev->zz_Lock);
-            continue;
+            break;
         }
         if (!slot->ior) {
             if (slot->armed && slot->reuse_ticks) {
@@ -4421,18 +4435,14 @@ static void hotplug_poll_task(void)
                     poll_delay_us = service_limit_us;
             }
         }
-        {
-            uint32_t work_delay_us = work_queue_min_delay_us();
-
-            if (work_delay_us) {
-                any_pending = 1;
-                if (work_delay_us < poll_delay_us)
-                    poll_delay_us = work_delay_us;
-            }
-        }
-
-        if (work_queue_pending())
+        uint32_t work_delay_us = work_queue_next_delay_us();
+        if (work_delay_us == 0)
             continue;
+        if (work_delay_us != UINT32_MAX) {
+            any_pending = 1;
+            if (work_delay_us < poll_delay_us)
+                poll_delay_us = work_delay_us;
+        }
 
         if (timer_open && (any_pending || worker_timer.pending)) {
             uint32_t elapsed_us;
@@ -6029,34 +6039,22 @@ static int enqueue_work(struct ZZUSBBase *base, struct ZZUSBUnit *unit,
     return 1;
 }
 
-static int work_queue_pending(void)
+/* Zero means ready to dispatch; UINT32_MAX means no queued request. */
+static uint32_t work_queue_next_delay_us(void)
 {
-    int pending = 0;
-
-    Forbid();
-    for (int i = 0; i < ZZ_WORK_SLOTS; i++) {
-        if (WorkSlots[i].ior &&
-            WorkSlots[i].retry_delay_us == 0 &&
-            WorkSlots[i].lifecycle.state == ZZUSB_REQ_QUEUED) {
-            pending = 1;
-            break;
-        }
-    }
-    Permit();
-    return pending;
-}
-static uint32_t work_queue_min_delay_us(void)
-{
-    uint32_t minimum = 0;
+    uint32_t minimum = UINT32_MAX;
 
     Forbid();
     for (int i = 0; i < ZZ_WORK_SLOTS; i++) {
         const struct ZZWorkSlot *slot = &WorkSlots[i];
 
-        if (slot->ior && slot->lifecycle.state == ZZUSB_REQ_QUEUED &&
-            slot->retry_delay_us &&
-            (!minimum || slot->retry_delay_us < minimum))
+        if (!slot->ior || slot->lifecycle.state != ZZUSB_REQ_QUEUED)
+            continue;
+        if (slot->retry_delay_us < minimum) {
             minimum = slot->retry_delay_us;
+            if (!minimum)
+                break;
+        }
     }
     Permit();
     return minimum;
@@ -6087,9 +6085,9 @@ static int bulk_in_waits_for_data(const struct IOUsbHWReq *ior)
 }
 
 
-static int process_work_queue(struct ZZWorkSlot **retry_slot,
-                              struct IOUsbHWReq **retry_ior,
-                              uint32_t *retry_sequence)
+static void process_work_queue(struct ZZWorkSlot **retry_slot,
+                               struct IOUsbHWReq **retry_ior,
+                               uint32_t *retry_sequence)
 {
     struct ZZWorkSlot *slot = NULL;
     struct IOUsbHWReq *ior;
@@ -6114,7 +6112,7 @@ static int process_work_queue(struct ZZWorkSlot **retry_slot,
     }
     if (!slot) {
         Permit();
-        return 0;
+        return;
     }
     zzusb_engine_dispatch(&slot->lifecycle);
     slot->sequence = WorkSequence++;
@@ -6167,7 +6165,7 @@ static int process_work_queue(struct ZZWorkSlot **retry_slot,
             *retry_sequence = slot->sequence;
         ActiveWorkSlot = NULL;
         Permit();
-        return 1;
+        return;
     }
     zzusb_engine_complete(&slot->lifecycle, slot->sequence,
                           slot->lifecycle.controller_epoch,
@@ -6186,7 +6184,6 @@ static int process_work_queue(struct ZZWorkSlot **retry_slot,
     slot->unit = NULL;
     zzusb_engine_init(&slot->lifecycle);
     Permit();
-    return work_queue_pending();
 }
 
 static int abort_work_ior(struct IOUsbHWReq *ior, int *reply)
