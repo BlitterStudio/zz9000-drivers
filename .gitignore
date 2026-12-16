@@ -63,6 +63,7 @@ installer/ZZ9000Installer/Tools/ZZPlay.info
 installer/ZZ9000Installer/Tools/zz9k-mp3
 installer/ZZ9000Installer/Tools/zz9k-cryptobench
 installer/ZZ9000Installer/Tools/zz9k-archive
+installer/ZZ9000Installer/Tools/zz9k-blockstore
 installer/ZZ9000Installer/Storage/
 zz9000-drivers-*/
 zz9000-drivers-*.info

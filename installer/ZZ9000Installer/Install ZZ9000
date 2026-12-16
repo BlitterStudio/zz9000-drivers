@@ -515,7 +515,7 @@
 
          (copyfiles
             (prompt "Install the ZZ9000 SDK commands into C:")
-            (help "zz9k-info shows card and firmware details. zz9k-services lists the firmware services; zz9k-services --check-release runs the release check. zz9k-view shows JPEG, PNG and WebP pictures, zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives, all with help from the card. They need zz9k.library and firmware with SDK services.")
+            (help "zz9k-info shows card and firmware details. zz9k-services lists the firmware services; zz9k-services --check-release runs the release check. zz9k-view shows JPEG, PNG and WebP pictures, zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives, all with help from the card. zz9k-blockstore manages the disk images ARM apps open as block stores. They need zz9k.library and firmware with SDK services.")
             (source "Tools")
             (pattern "zz9k-#?")
             (dest "C:")
@@ -549,6 +549,14 @@
          (copyfiles
             (prompt "sdk.guide (SDK runtime manual)")
             (source "Docs/sdk.guide")
+            (infos)
+            (dest #docs-dest))
+
+         ; zz9k-blockstore comes with the SDK runtime; its manual is built
+         ; by the firmware SDK.
+         (copyfiles
+            (prompt "zz9k-blockstore.guide (block store tool manual)")
+            (source "Docs/zz9k-blockstore.guide")
             (infos)
             (dest #docs-dest))
       )

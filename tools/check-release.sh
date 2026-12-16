@@ -82,6 +82,10 @@ if [ "$quick" -eq 0 ]; then
     check_file sdk/out/C/zz9k-mp3
     check_file sdk/out/C/zz9k-cryptobench
     check_file sdk/out/C/zz9k-archive
+    # zz9k-blockstore manages the AAR block stores on the card; its manual
+    # comes ready-made from the SDK package.
+    check_file sdk/out/C/zz9k-blockstore
+    check_file sdk/out/Docs/zz9k-blockstore.guide
 
     # The accelerated AmiSSL libraries (amissl/build.sh) are optional for
     # local packaging; release CI builds amissl_v362 and amissl_v41x for both

@@ -94,10 +94,12 @@ installer before making the stable firmware available to ZZTop.
    Inspect the drivers LHA. It must include the SDK runtime payloads and
    `amissl_v362.library` plus `amissl_v41x.library` in both
    `Libs/AmiSSL/68020-40/` and `Libs/AmiSSL/68060/`. The SDK runtime payloads
-   include `Libs/aar.library`, `Tools/aar-run`, `Tools/aar-run.info` and
-   `Docs/aar-run.guide`; `tools/check-release.sh` requires their sources
-   (`sdk/out/Libs/aar.library`, `sdk/out/C/aar-run`, `sdk/out/C/aar-run.info`
-   and `sdk/out/Docs/aar-run.guide`).
+   include `Libs/aar.library`, `Tools/aar-run`, `Tools/aar-run.info`,
+   `Docs/aar-run.guide`, `Tools/zz9k-blockstore` and
+   `Docs/zz9k-blockstore.guide`; `tools/check-release.sh` requires their
+   sources (`sdk/out/Libs/aar.library`, `sdk/out/C/aar-run`,
+   `sdk/out/C/aar-run.info`, `sdk/out/Docs/aar-run.guide`,
+   `sdk/out/C/zz9k-blockstore` and `sdk/out/Docs/zz9k-blockstore.guide`).
 
    Confirm that the RC has not displaced the current stable release in
    GitHub Latest. For stable, stage the qualified RC payloads in the two

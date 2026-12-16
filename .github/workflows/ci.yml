@@ -605,17 +605,19 @@ jobs:
           mkdir -p "$INST/Storage/DataTypes"
           cp -R artifacts/sdk-payloads/Storage/DataTypes/.             "$INST/Storage/DataTypes/"
           # End-user CLI tools (diagnostics + feature tools) from sdk/build.sh.
-          for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive; do
+          for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
             install -Dm755 "artifacts/sdk-payloads/C/$tool" "$INST/Tools/$tool"
           done
           # ZZPlay is a Workbench application: capitalised, icon included, and
           # installed to SYS:Utilities rather than C:.
           install -Dm755 artifacts/sdk-payloads/C/ZZPlay      "$INST/Tools/ZZPlay"
           install -Dm644 artifacts/sdk-payloads/C/ZZPlay.info "$INST/Tools/ZZPlay.info"
+          # zz9k-blockstore's manual comes ready-made from the SDK package.
+          install -Dm644 artifacts/sdk-payloads/Docs/zz9k-blockstore.guide "$INST/Docs/zz9k-blockstore.guide"
           make_guide sdk/README.md sdk
-          # ZZPlay is the one SDK payload with an end-user manual, and the
-          # manual tells people to copy the project icon out of Docs/ - so
-          # both have to be here, not just in the SDK's own package.
+          # ZZPlay ships an end-user manual, and the manual tells people to
+          # copy the project icon out of Docs/ - so both have to be here, not
+          # just in the SDK's own package.
           install -Dm644 artifacts/sdk-payloads/Docs/ZZPlay.guide      "$INST/Docs/ZZPlay.guide"
           install -Dm644 artifacts/sdk-payloads/Docs/ZZPlay-project.info "$INST/Docs/ZZPlay-project.info"
           # aar-run is the reference AAR launcher, built and packaged by the
