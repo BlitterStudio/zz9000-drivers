@@ -1024,6 +1024,18 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	int i;
 
 	b->CardBase = (struct CardBase *)_gfxbase;
+	/* The card drives the FPGA itself and opens no .chip library. 68k
+	 * Picasso96 answers P96BD_ChipName with the card's name while ChipBase
+	 * is NULL, but AmigaOS 4 graphics.library reads ChipBase's library name
+	 * without a NULL check (DSI when Ranger shows board information). Name
+	 * this library as the chip driver, which keeps the 68k answer, and hold
+	 * an open on it, as a card holds the .chip library it opens. */
+	if (!b->ChipBase) {
+		Forbid();
+		_gfxbase->libNode.lib_OpenCnt++;
+		Permit();
+		b->ChipBase = (struct ChipBase *)_gfxbase;
+	}
 	b->ExecBase = SysBase;
 	b->BoardName = "ZZ9000";
 	b->BoardType = BT_MNT_ZZ9000;
