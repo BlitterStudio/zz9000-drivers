@@ -15,7 +15,7 @@ The drivers release includes selected end-user components built from the [`sdk/`
 | `zz9k-mp3` | `C:` | Low-level MP3 decode and transport diagnostic. |
 | `zz9k-cryptobench` | `C:` | Crypto-offload benchmark. |
 | `zz9k-archive` | `C:` | Archive listing, test, and extraction tool, including LHA/LZH paths where firmware supports them. |
-| `zz9k-blockstore` | `C:` | Makes, lists, protects and removes the block stores in `AAR/BLOCK` on the card's SD card, the disk images that ARM apps open through the AAR block storage calls. Needs firmware with the API 0.7 app kernel. Its manual installs as `zz9k-blockstore.guide`. |
+| `zz9k-blockstore` | `C:` | Makes, lists, protects and removes the block stores in `AAR/BLOCK` on the card's SD card, the disk images that ARM apps open through the AAR block storage calls. Requires AAR API 0.7 or later. Its manual installs as `zz9k-blockstore.guide`. |
 | `aar-run` and `aar-run.info` | `C:` | Reference launcher for trusted ARM apps: it serves an app's files, console, display, audio and input. Its manual installs as `aar-run.guide`. |
 | `ZZPlay` and `ZZPlay.info` | `SYS:Utilities/ZZ9000/` by default | Workbench media player for MPEG-1/2 (Program and Transport Streams), WebM and animated WebP video and MP3, FLAC and Ogg Vorbis audio, with an ARexx port for scripts. The installer lets you select the parent drawer. |
 
@@ -27,7 +27,7 @@ To use a newer SDK revision, update `SDK_REF`, rebuild with `sdk/build.sh`, and 
 
 ## App runtime
 
-The ZZ9000 app runtime implements AAR API 0.7. The launcher `aar-run` calls the
+The ZZ9000 app runtime implements AAR API 0.8. The launcher `aar-run` calls the
 AAR client library `aar.library`. The firmware SDK builds `aar.library` from
 aar's `client/src/` and its own `sdk/amiga/src/aar_zz9000.c`, and packages it
 with `aar-run`. The library claims an app, loads and starts it and keeps its
@@ -50,16 +50,19 @@ both features unavailable. See the firmware's
 [app interface](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/app-runtime.md#app-interface)
 for display and requester behaviour.
 
-This `aar.library` claims a card that reports AAR API 0.6 or 0.7. An app that
-needs the API 0.7 calls (code regions for generated code, block stores,
-palette changes that wait for a flip) also needs a BOOT image with the 0.7
-app kernel, firmware [#461](https://github.com/BlitterStudio/zz9000-firmware/pull/461)
-or later. `zz9k-blockstore` needs that BOOT image as well; on older firmware
-it answers `this firmware has no block stores`.
+This `aar.library` works with cards reporting AAR API 0.6 through 0.8.
+The BOOT image determines which apps the card can run:
 
-Keep the library and the BOOT image in step. An `aar.library` from the API
-0.6 SDK does not claim a card with the 0.7 kernel, so a card updated first
-refuses to run AAR apps until the drivers are updated too.
+- API 0.7 or later is required for generated code, block stores and palette
+  changes that wait for a flip (firmware [#461](https://github.com/BlitterStudio/zz9000-firmware/pull/461)).
+  On older firmware, `zz9k-blockstore` reports `this firmware has no block stores`.
+- Apps that use packed relocations (`DT_RELR`) need both the API 0.8
+  library and a BOOT image with API 0.8 support (firmware
+  [#488](https://github.com/BlitterStudio/zz9000-firmware/pull/488)).
+
+The API 0.7 library can still run older apps on API 0.8 firmware. If you
+have the API 0.6 library, update the drivers before installing a newer BOOT
+image. That library cannot claim a card running the 0.7 or 0.8 kernel.
 
 The SDK package also holds `libaarserve.a` in `Developer/Lib/` and its header
 `libraries/aar_serve.h` in `Developer/Include/`, for programs that embed the
