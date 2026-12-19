@@ -50,6 +50,11 @@ both features unavailable. See the firmware's
 [app interface](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/app-runtime.md#app-interface)
 for display and requester behaviour.
 
+To reduce tearing in unscaled Workbench windows, install `aar-run` and
+the matching BOOT image together. The launcher times direct copies to
+the screen, and the firmware makes the new pixels available to the
+display before the copy returns.
+
 This `aar.library` works with cards reporting AAR API 0.6 through 0.8.
 The BOOT image determines which apps the card can run:
 
