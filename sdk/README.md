@@ -53,7 +53,9 @@ for display and requester behaviour.
 To reduce tearing in unscaled Workbench windows, install `aar-run` and
 the matching BOOT image together. The launcher times direct copies to
 the screen, and the firmware makes the new pixels available to the
-display before the copy returns.
+display before the copy returns. The matching BOOT image also speeds
+up large copies when the second ARM core is idle. Updating `aar-run`
+alone does not give you this speedup.
 
 This `aar.library` works with cards reporting AAR API 0.6 through 0.8.
 The BOOT image determines which apps the card can run:
