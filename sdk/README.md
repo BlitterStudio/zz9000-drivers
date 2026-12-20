@@ -50,12 +50,12 @@ both features unavailable. See the firmware's
 [app interface](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/app-runtime.md#app-interface)
 for display and requester behaviour.
 
-To reduce tearing in unscaled Workbench windows, install `aar-run` and
-the matching BOOT image together. The launcher times direct copies to
-the screen, and the firmware makes the new pixels available to the
-display before the copy returns. The matching BOOT image also speeds
-up large copies when the second ARM core is idle. Updating `aar-run`
-alone does not give you this speedup.
+To reduce tearing and missed refreshes in unscaled Workbench windows,
+install `aar-run` and the matching BOOT image together. The launcher
+uses recent copy times to decide whether it can still update the window
+in the current refresh. The firmware copies wide rows faster and can
+also prepare large copies more quickly when the second ARM core is idle.
+Updating `aar-run` alone does not speed up the copy itself.
 
 This `aar.library` works with cards reporting AAR API 0.6 through 0.8.
 The BOOT image determines which apps the card can run:
