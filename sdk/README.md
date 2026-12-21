@@ -58,10 +58,12 @@ it releases the locks and tries again. The firmware copies wide rows
 faster and can prepare large copies even while the second ARM core draws
 the next frame.
 
-For apps running at 30 fps on a 60 Hz screen, `aar-run` now tries to
-keep each frame on screen for two refreshes. This reduces judder when
-a window copy can start a refresh early. A late wake can still delay
-a frame.
+For apps running at 30 fps on a 60 Hz screen, `aar-run` tries to keep
+each frame on screen for two refreshes. In large windows, it can also
+avoid delaying a frame when the previous copy slowed down while writing
+pixels. The launcher estimates how soon the card can write the first
+pixel and checks separately that it can finish the last row in time.
+A late wake can still delay a frame.
 
 This `aar.library` works with cards reporting AAR API 0.6 through 0.9.
 The BOOT image determines which apps the card can run:
