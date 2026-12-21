@@ -27,7 +27,7 @@ To use a newer SDK revision, update `SDK_REF`, rebuild with `sdk/build.sh`, and 
 
 ## App runtime
 
-The ZZ9000 app runtime implements AAR API 0.8. The launcher `aar-run` calls the
+The ZZ9000 app runtime implements AAR API 0.9. The launcher `aar-run` calls the
 AAR client library `aar.library`. The firmware SDK builds `aar.library` from
 aar's `client/src/` and its own `sdk/amiga/src/aar_zz9000.c`, and packages it
 with `aar-run`. The library claims an app, loads and starts it and keeps its
@@ -51,25 +51,32 @@ both features unavailable. See the firmware's
 for display and requester behaviour.
 
 To reduce tearing and missed refreshes in unscaled Workbench windows,
-install `aar-run` and the matching BOOT image together. The launcher
-uses recent copy times to decide whether it can still update the window
-in the current refresh. The firmware copies wide rows faster and can
-also prepare large copies more quickly when the second ARM core is idle.
-Updating `aar-run` alone does not speed up the copy itself.
+install `aar-run`, `aar.library` and the matching BOOT image together.
+The launcher uses recent copy times to decide whether it can still update
+the window in the current refresh. If locking the window takes too long,
+it releases the locks and tries again. The firmware copies wide rows
+faster and can prepare large copies even while the second ARM core draws
+the next frame.
 
-This `aar.library` works with cards reporting AAR API 0.6 through 0.8.
+This `aar.library` works with cards reporting AAR API 0.6 through 0.9.
 The BOOT image determines which apps the card can run:
 
 - API 0.7 or later is required for generated code, block stores and palette
   changes that wait for a flip (firmware [#461](https://github.com/BlitterStudio/zz9000-firmware/pull/461)).
   On older firmware, `zz9k-blockstore` reports `this firmware has no block stores`.
-- Apps that use packed relocations (`DT_RELR`) need both the API 0.8
-  library and a BOOT image with API 0.8 support (firmware
+- Apps that use packed relocations (`DT_RELR`) need API 0.8 or later
+  in both the library and the BOOT image (firmware
   [#488](https://github.com/BlitterStudio/zz9000-firmware/pull/488)).
+- API 0.9 adds optional render-ahead support (firmware
+  [#499](https://github.com/BlitterStudio/zz9000-firmware/pull/499)).
+  In an unscaled Workbench window with two shared buffers, Image Viewer
+  can draw the next frame while the card copies the current one. If the
+  window lacks `AAR_DISPCAP_RENDER_AHEAD`, Image Viewer waits for the copy
+  to finish before drawing again.
 
-The API 0.7 library can still run older apps on API 0.8 firmware. If you
-have the API 0.6 library, update the drivers before installing a newer BOOT
-image. That library cannot claim a card running the 0.7 or 0.8 kernel.
+The API 0.7 and 0.8 libraries can still run older apps on API 0.9 firmware.
+If you have the API 0.6 library, update the drivers before installing a
+newer BOOT image. That library can only claim a card running API 0.6.
 
 The SDK package also holds `libaarserve.a` in `Developer/Lib/` and its header
 `libraries/aar_serve.h` in `Developer/Include/`, for programs that embed the
