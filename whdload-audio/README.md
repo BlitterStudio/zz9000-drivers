@@ -164,10 +164,11 @@ it, and after a refused file it stays enabled for the one interrupt that
 reports the end. `waud_resume` enables it only if a track is playing.
 `waud_stop`, `waud_suspend`, the end of a track once the card has played it,
 and `waud_exit` (before anything else) disable it. WHDLoad gives the operating
-system back after `waud_stop`, and the PORTS chain of the operating system
-does not know the vblank interrupt of the card. If the card interrupt stayed
-enabled, it would raise level 2 interrupts that nothing acknowledges; with
-WHDLoad 21.0 beta build 7269 quitting then ended on a black screen.
+system back after `waud_stop`. The plugin cannot rely on an operating system
+interrupt server to acknowledge its interrupts. Even with [Picasso96 hardware
+interrupts](../installer/README.md#picasso96-hardware-vblank) enabled, the card driver leaves
+the source to the plugin during native video. Leaving it enabled on exit
+caused a black screen with WHDLoad 21.0 beta build 7269.
 
 The firmware can still revoke the lease, when the level 2 interrupt is masked
 for 2 s or longer while a track plays, or on a fault. The driver then sees a
@@ -232,8 +233,9 @@ for the firmware error codes.
    the Slave. The tracks are described in the header of the script.
 3. Copy `out/audio.slave` (`./build.sh slave`) to the Amiga, or use the one of
    the WHDLoad developer package.
-4. Set `ENV:ZZ9K_INT2` (`setenv ZZ9K_INT2 1`, reboot) or `int2 = on` in
-   `ZZ9000.CFG`, and use matching firmware and `zz9k.library` 2.44 or newer.
+4. Set jumper J4 to INT2. Set `int2 = on` in `ZZ9000.CFG` or create
+   `ENVARC:ZZ9K_INT2`, then reboot. Use matching firmware and `zz9k.library`
+   2.44 or newer.
 5. Start `WHDLoad audio.slave Audio=cdda Trace` from a shell, with Preload if
    the tracks should play in sequence.
 6. With codec-ring firmware, convert copies of the sample tracks to FLAC,

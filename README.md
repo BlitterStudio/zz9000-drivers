@@ -16,7 +16,7 @@ the card's shared-memory layout before SDK services start.
 | Component | What it provides |
 |---|---|
 | [Installer](installer/README.md) | The Commodore Installer drawer, release layout, and end-user installation flow. |
-| [Picasso96 graphics](#picasso96-graphics) | `ZZ9000.card`, monitor settings, acceleration, DPMS, P96 video overlay, and custom modelines. |
+| [Picasso96 graphics](#picasso96-graphics) | `ZZ9000.card`, monitor settings, acceleration, hardware VBlank, DPMS, P96 video overlay, and custom modelines. |
 | [Networking](#networking-and-diagnostics) | `ZZ9000Net.device`, the optional Roadshow `ZZ9000Net` template, `ZZNetReady`, and `ZZNetStats`. |
 | [Board and command-line tools](docs/cli-tools.md) | `ZZDiag`, `ZZFwUpdate`, `ZZScanlines`, `ZZGamma`, and their command-line reference. |
 | [ZZCapture](ZZCapture/README.md) | Native-video timing observation and experimental A4000/C28 capture diagnostics. |
@@ -78,6 +78,16 @@ hardware-accelerated masked blits and planar conversion. Keep `BLITTER` on and
 has no effect, and `BORDERBLANK` affects appearance only. `SYSTEM2SCREENBLITS`
 can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
+
+On Zorro III the driver sends rectangle coordinates and sizes in pairs.
+This saves two bus writes per accelerated fill, invert or copy, and a third
+when the driver can send both bitmap pitches together. It needs no setting
+and leaves Zorro II unchanged.
+
+Picasso96 can wait for the ZZ9000's vertical blank interrupt instead of
+polling the card. Software timing remains the default. Before adding
+`ZZ9000-VBLANK=YES`, check jumper J4 and read the
+[hardware VBlank setup and recovery instructions](installer/README.md#picasso96-hardware-vblank).
 
 Firmware that advertises `ZZ_FW_CAP_CUSTOM_MODE` accepts progressive custom
 P96 timings:

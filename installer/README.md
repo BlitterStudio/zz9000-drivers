@@ -106,12 +106,51 @@ templates use a 148571429 Hz pixel clock for 1920x1080. See the
 [output and refresh profiles](../README.md#scandoubler-output-and-refresh) for
 firmware and card requirements.
 
+On Zorro III, accelerated rectangle fills, inversions and copies take fewer
+bus writes. This works automatically, even with hardware VBlank off.
+
 Native chipset video normally starts with `filtered_60`: 800x600 for PAL input
 and 720x480 for NTSC input, both at nominal 60 Hz. On ZZTop's **Display**
 page, select **Output** and **Refresh**, then save the setting. Enable
 **Settings → Advanced controls** to reach the **Capture** page. When ZZTop
 manages native output, remove any `ENVARC:ZZ9000-VCAP-800x600`,
 `ENVARC:ZZ9000-NS-VSYNC`, and `ENVARC:ZZ9000-NS-VSYNC-NTSC` overrides.
+
+### Picasso96 hardware VBlank
+
+The ZZ9000 can wake a waiting Picasso96 task when the HDMI display reaches
+vertical blank, the interval between frames. The CPU can run other tasks
+instead of polling the card. This can help a program time a buffer switch.
+It does not speed up the blitter or prevent tearing when Workbench draws
+directly into the visible bitmap.
+
+Software timing is the default. To enable hardware interrupts:
+
+1. Back up `Devs:Monitors/ZZ9000.info` outside `Devs:Monitors` before
+   editing the icon. Keep the backup on disk so it survives a reboot.
+2. Check that the interrupt setting matches jumper J4. A mismatch can
+   freeze the Amiga. The default is INT6. For INT2, set `int2 = on` in
+   `ZZ9000.CFG` or create `ENVARC:ZZ9K_INT2`. The driver selects INT2
+   whenever `ENV:ZZ9K_INT2` exists, even if it contains `0`. For INT6,
+   remove any saved INT2 override and turn off INT2 in the card file.
+3. In Workbench, select `Devs:Monitors/ZZ9000`, open Information, add
+   `ZZ9000-VBLANK=YES` to the ToolTypes and save. Reboot the Amiga. If
+   you changed `ZZ9000.CFG`, power the machine off and on so the card
+   reads the new setting.
+
+To return to software timing, remove the ToolType and reboot. If Workbench
+does not start, choose **Boot With No Startup-Sequence** in the Early
+Startup Control menu, restore the saved icon to
+`SYS:Devs/Monitors/ZZ9000.info` and reboot.
+
+`WaitTOF()` and `WaitBOVP()` can both return immediately during the current
+blank. A program that needs a new frame on each call must let that blank
+end before waiting for the next one. Otherwise two calls can return in
+the same frame.
+
+The driver releases the interrupt when switching to native video so
+WHDLoad.Audio can use it. Picasso96 can request one retrace before it
+switches back to RTG.
 
 ### Poseidon USB
 

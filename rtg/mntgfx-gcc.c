@@ -28,6 +28,7 @@
 #include <exec/initializers.h>
 #include <clib/debug_protos.h>
 #include <devices/inputevent.h>
+#include <hardware/intbits.h>
 #include <string.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -42,6 +43,7 @@
 #include "overlay_feature.h"
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
+#include "vblank_irq.h"
 #include <clib/Picasso96_protos.h>
 #include <inline/Picasso96.h>
 
@@ -127,6 +129,7 @@ char *gfxname = "ZZ9000";
 char dummies[128];
 
 #define CARDFLAG_ZORRO_3 1
+#define CARDFLAG_VBLANK_SERVER 2
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -142,6 +145,8 @@ char dummies[128];
 #define ZZ_CARD_DATA_FW_CAPABILITIES 12
 /* Refused SetGC requests must not reach scanout through later panning. */
 #define ZZ_CARD_DATA_GC_REJECTED 13
+#define ZZ_CARD_DATA_VBLANK_LINE 14
+#define ZZ_CARD_DATA_VBLANK_STATE 15
 /* first firmware whose surface allocator really frees (major<<8|minor) */
 #define OFFSCREEN_BITMAPS_MIN_FWREV 0x0204
 /* first firmware with OP_VIDEO_OVERLAY + the shadow-scanout compositor */
@@ -529,6 +534,19 @@ static inline void zzwrite32(volatile uint16_t* reg, uint32_t value) {
 	reg[0] = v[0];
 	reg[1] = v[1];
 }
+
+_Static_assert(offsetof(struct GFXData, x) % 4 == 0 &&
+	offsetof(struct GFXData, y) % 4 == 0 &&
+	offsetof(struct GFXData, user) % 4 == 0 &&
+	offsetof(struct GFXData, pitch) % 4 == 0,
+	"Z3 descriptor pairs must be longword-aligned");
+
+static inline void writeGfxDataRect(volatile struct GFXData *data,
+	WORD x, WORD y, WORD w, WORD h) {
+	blitter_write_descriptor_pair(data->x, x, w);
+	blitter_write_descriptor_pair(data->y, y, h);
+}
+
 static inline void gfxdata_byte_cache_reset(void) {
 	gfxdata_byte_cache.owner = NULL;
 	gfxdata_byte_cache.valid = 0;
@@ -937,6 +955,12 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 		UWORD cfg_present = 0;
 		UWORD cfg_value;
 
+		/* Match the network, audio and USB drivers on the shared line. */
+		BOOL int2 = env_flag_exists(DOSBase, "ENV:ZZ9K_INT2") ||
+			(zzcfg_query((ULONG)registers, ZZ_CFG_KEY_INT2, &cfg_present) && cfg_present);
+		b->CardData[ZZ_CARD_DATA_VBLANK_LINE] = int2 ? INTB_PORTS : INTB_EXTER;
+		b->CardData[ZZ_CARD_DATA_VBLANK_STATE] = ZZ_VBLANK_OFF;
+
 		/* Precedence: ENV variable, then ZZ9000.CFG (firmware 2.3+;
 		 * the query reports "absent" on older firmware), then the
 		 * built-in default. Without this the unconditional re-apply
@@ -1016,6 +1040,44 @@ cleanup:
 	if (ExpansionBase) CloseLibrary((struct Library *)ExpansionBase);
 
 	return result;
+}
+
+/* Exec supplies is_Data in A1. Always leave Z set so simultaneous
+ * Ethernet, audio, SDK, USB and other expansion interrupts get serviced. */
+extern ULONG zz_vblank_isr(void);
+__asm__("\t.even\n"
+	"_zz_vblank_isr:\n"
+	"\tjbsr\t_zz_vblank_server\n"
+	"\tmoveq\t#0,d0\n"
+	"\trts\n");
+
+static void __attribute__((used)) zz_vblank_server(__REGA1(struct BoardInfo *b))
+{
+	MNTZZ9KRegs *regs = (MNTZZ9KRegs *)b->RegisterBase;
+
+	if (zz_vblank_take(&b->CardData[ZZ_CARD_DATA_VBLANK_STATE], &regs->config))
+		Cause(&b->SoftInterrupt);
+}
+
+static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
+{
+	MNTZZ9KRegs *regs = (MNTZZ9KRegs *)b->RegisterBase;
+	ULONG line = b->CardData[ZZ_CARD_DATA_VBLANK_LINE];
+	BOOL old;
+
+	Disable();
+	if (enabled && !(b->CardFlags & CARDFLAG_VBLANK_SERVER)) {
+		AddIntServer(line, &b->HardInterrupt);
+		b->CardFlags |= CARDFLAG_VBLANK_SERVER;
+	}
+	old = zz_vblank_request(&b->CardData[ZZ_CARD_DATA_VBLANK_STATE],
+		&regs->config, enabled);
+	if (!enabled && (b->CardFlags & CARDFLAG_VBLANK_SERVER)) {
+		RemIntServer(line, &b->HardInterrupt);
+		b->CardFlags &= ~CARDFLAG_VBLANK_SERVER;
+	}
+	Enable();
+	return old;
 }
 
 #define gfxdata zz_gfxdata(b)
@@ -1168,6 +1230,15 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		}
 	}
 
+	/* The physical interrupt jumper can't be detected in software. */
+	const char *vblank = tooltype_value(tool_types, "ZZ9000-VBLANK");
+	if (vblank && value_is_true(vblank)) {
+		b->HardInterrupt.is_Data = b;
+		b->HardInterrupt.is_Code = (void *)zz_vblank_isr;
+		b->SetInterrupt = SetInterrupt;
+		b->Flags |= BIF_VBLANKINTERRUPT;
+	}
+
 	apply_card_settings(b, tool_types);
 	blitter_cache_reset(&blitter_register_cache);
 	gfxdata_byte_cache_reset();
@@ -1294,6 +1365,11 @@ UWORD SetSwitch(__REGA0(struct BoardInfo *b), __REGD0(UWORD enabled)) {
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
 
 	if (enabled == 0) {
+		/* Release our source for WHDLoad.Audio. A later P96 request
+		 * can arrive before SetSwitch(TRUE) and must arm immediately. */
+		if (b->CardFlags & CARDFLAG_VBLANK_SERVER)
+			SetInterrupt(b, FALSE);
+
 		// capture 24 bit amiga video to 0xe00000
 
 		{
@@ -1650,10 +1726,7 @@ static inline void fill_rect_accel(struct BoardInfo *b, struct RenderInfo *r,
 		writeGfxDataMask(gfxdata, mask);
 
 		gfxdata->rgb[0] = color;
-		gfxdata->x[0] = x;
-		gfxdata->x[1] = w;
-		gfxdata->y[0] = y;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, x, y, w, h);
 
 		zzwrite16(&registers->blitter_dma_op, OP_FILLRECT);
 	} else {
@@ -1716,10 +1789,7 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
 		writeGfxDataMask(gfxdata, mask);
 
-		gfxdata->x[0] = x;
-		gfxdata->x[1] = w;
-		gfxdata->y[0] = y;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, x, y, w, h);
 
 		zzwrite16(&registers->blitter_dma_op, OP_INVERTRECT);
 	} else {
@@ -1770,13 +1840,7 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		gfxdata->x[2] = x;
 		gfxdata->y[2] = y;
 
-		// dx/dy the top-left edge of the destination rectangle,
-		gfxdata->x[0] = dx;
-		gfxdata->y[0] = dy;
-
-		// and w/h the dimensions of the rectangle to copy.
-		gfxdata->x[1] = w;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, dx, dy, w, h);
 
 		// RGBFormat is the format of the source (and destination); this format shall not be taken from the RenderInfo.
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
@@ -1829,17 +1893,10 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 		gfxdata->x[2] = x;
 		gfxdata->y[2] = y;
 		gfxdata->offset[GFXDATA_SRC] = ((uint32_t)rs->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_SRC] = (rs->BytesPerRow >> 2);
-
-		// The destination region in video RAM is given by the destinaton RenderInfo in a2 and a position within it in dx and dy.
-		gfxdata->x[0] = dx;
-		gfxdata->y[0] = dy;
 		gfxdata->offset[GFXDATA_DST] = ((uint32_t)rt->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_DST] = (rt->BytesPerRow >> 2);
-
-		// The dimension of the rectangle to copy is in w and h.
-		gfxdata->x[1] = w;
-		gfxdata->y[1] = h;
+		_Static_assert(GFXDATA_DST == 0 && GFXDATA_SRC == 1, "Z3 pitch pair order");
+		blitter_write_descriptor_pair(gfxdata->pitch, rt->BytesPerRow >> 2, rs->BytesPerRow >> 2);
+		writeGfxDataRect(gfxdata, dx, dy, w, h);
 
 		// The mode is in register d6, it uses the Amiga Blitter MinTerms encoding of the graphics.library.
 		writeGfxDataMinterm(gfxdata, minterm);
@@ -2127,10 +2184,6 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 	UWORD line_pat_off = (UWORD)((15 - (l->PatternShift & 15)) & 15);
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
-		_Static_assert(offsetof(struct GFXData, x) % 4 == 0 &&
-			offsetof(struct GFXData, y) % 4 == 0 &&
-			offsetof(struct GFXData, user) % 4 == 0,
-			"Z3 descriptor pairs must be longword-aligned");
 		dmy_cache
 		gfxdata->offset[GFXDATA_DST] = (uint32_t)r->Memory - (uint32_t)b->MemoryBase;
 		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
