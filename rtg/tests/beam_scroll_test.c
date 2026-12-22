@@ -25,8 +25,24 @@ struct BoardInfo {
 };
 
 #define BEAM(us) (0x56420000U | (us))
+/* Threshold for the (480,410) 512x192 destination used below. */
+#define BOTTOM 7014U
 
-static unsigned reads;
+static unsigned reads, clock_reads;
+
+/* Simulated time: a card read takes 10 us and an E-clock read 5 us. */
+static uint64_t sim_ns;
+static uint32_t sim_countdown, last_sample;
+static uint32_t clock_hz, clock_base;
+static int clock_stalled;
+
+static void check_termination(unsigned count)
+{
+	if (count == 1000000) {
+		fprintf(stderr, "FAIL: beam polling did not terminate\n");
+		exit(EXIT_FAILURE);
+	}
+}
 
 static uint32_t read_beam(const struct BoardInfo *b)
 {
@@ -34,14 +50,32 @@ static uint32_t read_beam(const struct BoardInfo *b)
 	unsigned i = reads++;
 
 	/* Repeat the last word indefinitely, but never hang the test runner. */
-	if (i == 1000000) {
-		fprintf(stderr, "FAIL: beam polling did not terminate\n");
-		exit(EXIT_FAILURE);
+	check_termination(i);
+	if (sim_countdown) {
+		uint64_t us = sim_ns / 1000;
+		last_sample = us < sim_countdown ? sim_countdown - (uint32_t)us : 0;
+		sim_ns += 10000;
+		return BEAM(last_sample);
 	}
 	return words[i < 3 ? i : 2];
 }
 
+static uint32_t read_clock(uint32_t *ticks)
+{
+	uint64_t now = sim_ns;
+
+	check_termination(clock_reads++);
+	sim_ns += 5000;
+	if (!clock_hz)
+		return 0;
+	*ticks = clock_base;
+	if (!clock_stalled)
+		*ticks += (uint32_t)(now * clock_hz / 1000000000U);
+	return clock_hz;
+}
+
 #define ZZ_BEAM_READ(b) read_beam(b)
+#define ZZ_BEAM_CLOCK(ticks) read_clock(ticks)
 #include "../beam_scroll.h"
 
 static int failures;
@@ -101,8 +135,67 @@ static void test_countdown(struct BoardInfo b, const struct RenderInfo *r)
 	CHECK(scroll_down(&b, r) > 1);
 }
 
+static void sim_start(uint32_t countdown, uint32_t hz, uint32_t base, int stalled)
+{
+	sim_ns = 0;
+	sim_countdown = countdown;
+	last_sample = countdown;
+	clock_hz = hz;
+	clock_base = base;
+	clock_stalled = stalled;
+	clock_reads = 0;
+}
+
+static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
+{
+	static const uint32_t rates[] = { 1000000, 709379 };
+	/* The second base wraps the low word during the wait. */
+	static const uint32_t bases[] = { 0, 0xffffff00U };
+	unsigned i, j, count;
+
+	for (i = 0; i < 2; i++) {
+		for (j = 0; j < 2; j++) {
+			sim_start(9500, rates[i], bases[j], 0);
+			count = scroll_down(&b, r);
+			CHECK(count < 15);
+			CHECK(clock_reads > 0);
+			CHECK(last_sample <= BOTTOM);
+			CHECK(last_sample >= BOTTOM - 48);
+		}
+
+		/* A short wait is left to the card. */
+		sim_start(BOTTOM + 40, rates[i], 0, 0);
+		scroll_down(&b, r);
+		CHECK(clock_reads == 0);
+		CHECK(last_sample <= BOTTOM);
+
+		/* A stopped E-clock must not spend the rest of the scan. */
+		sim_start(9500, rates[i], 0xffffffffU, 1);
+		scroll_down(&b, r);
+		CHECK(clock_reads > 0);
+		CHECK(last_sample <= BOTTOM);
+		CHECK(last_sample > 0);
+	}
+
+	sim_start(9500, 0, 0, 0);
+	scroll_down(&b, r);
+	CHECK(clock_reads <= 2);
+	CHECK(last_sample <= BOTTOM);
+	CHECK(last_sample >= BOTTOM - 48);
+
+	/* No wait, no E-clock access. */
+	sim_start(BOTTOM - 500, 1000000, 0, 0);
+	CHECK(scroll_down(&b, r) == 1);
+	CHECK(clock_reads == 0);
+	sim_start(13000, 1000000, 0, 0);
+	CHECK(scroll_down(&b, r) == 1);
+	CHECK(clock_reads == 0);
+}
+
 static void test_bypass(struct BoardInfo b, struct RenderInfo r)
 {
+	sim_start(0, 1000000, 0, 0);
+
 	CHECK(scroll(&b, &r, 480, 409, 480, 410, 64, 40) == 0);
 	CHECK(scroll(&b, &r, 480, 410, 992, 410, 512, 192) == 0);
 	CHECK(scroll(&b, &r, 480, 218, 480, 410, 512, 192) == 0);
@@ -131,6 +224,7 @@ static void test_bypass(struct BoardInfo b, struct RenderInfo r)
 
 	b.ModeInfo->HorTotal = 2300;
 	CHECK(scroll_down(&b, &r) == 0);
+	CHECK(clock_reads == 0);
 }
 
 int main(void)
@@ -148,6 +242,7 @@ int main(void)
 	};
 
 	test_countdown(board, &render);
+	test_local_clock(board, &render);
 	test_bypass(board, render);
 
 	if (failures) {

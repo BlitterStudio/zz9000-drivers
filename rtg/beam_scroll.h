@@ -12,6 +12,28 @@
 #define ZZ_BEAM_READ(b) (*(volatile uint32_t *)((b)->RegisterBase + 0x130))
 #endif
 
+/* Leave the last few Zorro reads to the card. Round the local interval
+ * down, keeping the product in 32 bits for delays of at most 4000 us. */
+static inline void zz_beam_coarse_wait(uint32_t delay_us)
+{
+	uint32_t start, hz, ticks, elapsed = 0, now;
+	const uint32_t tail_us = 48;
+
+	if (delay_us <= tail_us)
+		return;
+	hz = ZZ_BEAM_CLOCK(&start);
+	if (!hz)
+		return;
+	ticks = (delay_us - tail_us) * (hz / 10000U) / 100U;
+	while (elapsed < ticks) {
+		/* Subtract before comparing so a low-word wrap is harmless.
+		 * A stalled or unreliable timer falls back to the card. */
+		if (ZZ_BEAM_CLOCK(&now) != hz || now - start <= elapsed)
+			return;
+		elapsed = now - start;
+	}
+}
+
 static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r,
 	int x, int y, int dx, int dy, int w, int h, unsigned bpp)
 {
@@ -62,9 +84,10 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 	    (phase > top + 64 && phase > (dy > y ? top : bottom) + copy))
 		return;
 
-	/* Never wait for a new frame. A missing, stalled or wrapped clock
-	 * exits immediately; each further poll costs at least one us of
-	 * the original window. No interrupt or task-switch suppression. */
+	zz_beam_coarse_wait(phase - bottom);
+
+	/* Always recheck the card before dispatch. Stop on a missing,
+	 * stalled or wrapped countdown rather than waiting another frame. */
 	while (phase > bottom) {
 		uint32_t next = ZZ_BEAM_READ(b);
 		if ((next >> 16) != 0x5642 || (next & 0xffff) >= phase)
