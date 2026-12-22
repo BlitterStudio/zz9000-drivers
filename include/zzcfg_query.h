@@ -102,6 +102,8 @@
 /* Present with 0 for a build from a clean source tree and with 1 for a
  * build from a tree with local changes. */
 #define ZZ_CFG_KEY_BUILD_DIRTY     45
+#define ZZ_CFG_KEY_SCROLL_COPY_PROFILE 46
+#define ZZ_CFG_SCROLL_COPY_BURST   1U
 /* Room for the longest build id text, "e584154ba767 (modified)". */
 #define ZZ_CFG_BUILD_ID_TEXT_SIZE  24
 
@@ -160,6 +162,27 @@ static inline UWORD zzcfg_query(ULONG board, UWORD key, UWORD *present)
 
     if (present) *present = p;
     return value;
+}
+
+/* Call under Forbid(), like the build id query. The two clean #511
+ * images (PR head and merge) predate the profile key. Never order hashes. */
+static inline int zzcfg_burst_scroll(ULONG board)
+{
+    UWORD present, hi, mid, lo;
+    UWORD profile = zzcfg_query(board, ZZ_CFG_KEY_SCROLL_COPY_PROFILE, &present);
+    if (present)
+        return present == 1 && profile == ZZ_CFG_SCROLL_COPY_BURST;
+
+    if (zzcfg_query(board, ZZ_CFG_KEY_BUILD_DIRTY, &present) || present != 1)
+        return 0;
+    hi = zzcfg_query(board, ZZ_CFG_KEY_BUILD_ID_HI, &present);
+    if (present != 1) return 0;
+    mid = zzcfg_query(board, ZZ_CFG_KEY_BUILD_ID_MID, &present);
+    if (present != 1) return 0;
+    lo = zzcfg_query(board, ZZ_CFG_KEY_BUILD_ID_LO, &present);
+    return present == 1 &&
+           ((hi == 0xfbe5 && mid == 0xde76 && lo == 0x300d) ||
+            (hi == 0xf8e5 && mid == 0x9b0a && lo == 0x3a81));
 }
 
 /* Write the firmware build id to `text` (ZZ_CFG_BUILD_ID_TEXT_SIZE bytes)

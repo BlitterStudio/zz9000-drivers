@@ -298,6 +298,31 @@ static void set_build_id(UWORD hi, UWORD mid, UWORD lo)
     query_present[42] = query_present[43] = query_present[44] = 1;
 }
 
+static void test_scroll_profile(void)
+{
+    query_reset();
+    check(!zzcfg_burst_scroll(0), "no profile or id uses legacy timing");
+    query_present[46] = query_values[46] = 1;
+    check(zzcfg_burst_scroll(0), "burst profile works without a build id");
+    set_build_id(0xfbe5, 0xde76, 0x300d);
+    query_present[45] = 1;
+    check(zzcfg_burst_scroll(0), "clean accelerated PR build");
+    set_build_id(0xf8e5, 0x9b0a, 0x3a81);
+    query_present[45] = 1;
+    check(zzcfg_burst_scroll(0), "clean accelerated merge build");
+    query_values[45] = 1;
+    check(!zzcfg_burst_scroll(0), "modified build without profile");
+    query_values[45] = 0;
+    query_present[43] = 0;
+    check(!zzcfg_burst_scroll(0), "incomplete build id");
+    query_present[43] = query_present[46] = 1;
+    query_values[46] = 2;
+    check(!zzcfg_burst_scroll(0), "explicit unknown profile overrides build id");
+    query_present[46] = 0;
+    query_values[44]++;
+    check(!zzcfg_burst_scroll(0), "build ids are not ordered versions");
+}
+
 static void test_build_id(void)
 {
     char text[ZZ_CFG_BUILD_ID_TEXT_SIZE + 4];
@@ -690,6 +715,7 @@ int main(void)
 
     test_native_key_presence();
     test_build_id();
+    test_scroll_profile();
     test_gamma();
     test_fast_ram_status();
     test_hdf_gadget_off();
