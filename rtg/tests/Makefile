@@ -6,7 +6,8 @@ TARGET := $(BUILD_DIR)/register_cache_test
 TARGETS := $(TARGET) $(BUILD_DIR)/p96_settings_test \
 	$(BUILD_DIR)/offscreen_bitmap_test $(BUILD_DIR)/overlay_feature_test \
 	$(BUILD_DIR)/memory_layout_test $(BUILD_DIR)/videocap_mode_test \
-	$(BUILD_DIR)/mode_timing_test $(BUILD_DIR)/custom_modeline_test
+	$(BUILD_DIR)/mode_timing_test $(BUILD_DIR)/custom_modeline_test \
+	$(BUILD_DIR)/vblank_irq_test
 
 .PHONY: test clean
 
@@ -19,6 +20,7 @@ test: $(TARGETS)
 	$(BUILD_DIR)/videocap_mode_test
 	$(BUILD_DIR)/mode_timing_test
 	$(BUILD_DIR)/custom_modeline_test
+	$(BUILD_DIR)/vblank_irq_test
 
 $(TARGET): register_cache_test.c ../blitter_cache.h
 	@mkdir -p $(BUILD_DIR)
@@ -54,6 +56,10 @@ $(BUILD_DIR)/custom_modeline_test: custom_modeline_test.c ../custom_modeline.h \
 		../mode_timing.h ../../include/zz_custom_mode.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Wall -Wextra $(CFLAGS) -I.. -I../../include -o $@ custom_modeline_test.c
+
+$(BUILD_DIR)/vblank_irq_test: vblank_irq_test.c ../vblank_irq.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -Wall -Wextra $(CFLAGS) -I.. -o $@ vblank_irq_test.c
 
 clean:
 	rm -rf $(BUILD_DIR)

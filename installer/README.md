@@ -106,6 +106,9 @@ templates use a 148571429 Hz pixel clock for 1920x1080. See the
 [output and refresh profiles](../README.md#scandoubler-output-and-refresh) for
 firmware and card requirements.
 
+The installer leaves hardware vertical blank interrupts off. Check jumper J4
+before enabling them in the [Picasso96 monitor settings](../README.md#picasso96-graphics).
+
 Native chipset video normally starts with `filtered_60`: 800x600 for PAL input
 and 720x480 for NTSC input, both at nominal 60 Hz. On ZZTop's **Display**
 page, select **Output** and **Refresh**, then save the setting. Enable

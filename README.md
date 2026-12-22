@@ -79,6 +79,19 @@ has no effect, and `BORDERBLANK` affects appearance only. `SYSTEM2SCREENBLITS`
 can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
 
+To let Picasso96 wait for the card's vertical blank interrupt, add
+`ZZ9000-VBLANK=YES` to the `Devs:Monitors/ZZ9000` icon and reboot. First
+check that jumper J4 matches the interrupt setting. The default is INT6.
+For INT2, set `int2 = on` in `ZZ9000.CFG` or create `ENVARC:ZZ9K_INT2`
+so the override survives a reboot. The driver selects INT2 whenever
+`ENV:ZZ9K_INT2` exists, even if it contains `0`. A mismatch can freeze
+the Amiga. Leave the ToolType out to keep the default software timing.
+
+The driver releases the interrupt when switching to native video so
+WHDLoad.Audio can use it during playback. Picasso96 can request a single
+retrace before switching back to RTG. This setting does not synchronize
+ordinary Workbench drawing to the refresh.
+
 Firmware that advertises `ZZ_FW_CAP_CUSTOM_MODE` accepts progressive custom
 P96 timings:
 

@@ -28,6 +28,7 @@
 #include <exec/initializers.h>
 #include <clib/debug_protos.h>
 #include <devices/inputevent.h>
+#include <hardware/intbits.h>
 #include <string.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -42,6 +43,7 @@
 #include "overlay_feature.h"
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
+#include "vblank_irq.h"
 #include <clib/Picasso96_protos.h>
 #include <inline/Picasso96.h>
 
@@ -127,6 +129,7 @@ char *gfxname = "ZZ9000";
 char dummies[128];
 
 #define CARDFLAG_ZORRO_3 1
+#define CARDFLAG_VBLANK_SERVER 2
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -142,6 +145,8 @@ char dummies[128];
 #define ZZ_CARD_DATA_FW_CAPABILITIES 12
 /* Refused SetGC requests must not reach scanout through later panning. */
 #define ZZ_CARD_DATA_GC_REJECTED 13
+#define ZZ_CARD_DATA_VBLANK_LINE 14
+#define ZZ_CARD_DATA_VBLANK_STATE 15
 /* first firmware whose surface allocator really frees (major<<8|minor) */
 #define OFFSCREEN_BITMAPS_MIN_FWREV 0x0204
 /* first firmware with OP_VIDEO_OVERLAY + the shadow-scanout compositor */
@@ -950,6 +955,12 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 		UWORD cfg_present = 0;
 		UWORD cfg_value;
 
+		/* Match the network, audio and USB drivers on the shared line. */
+		BOOL int2 = env_flag_exists(DOSBase, "ENV:ZZ9K_INT2") ||
+			(zzcfg_query((ULONG)registers, ZZ_CFG_KEY_INT2, &cfg_present) && cfg_present);
+		b->CardData[ZZ_CARD_DATA_VBLANK_LINE] = int2 ? INTB_PORTS : INTB_EXTER;
+		b->CardData[ZZ_CARD_DATA_VBLANK_STATE] = ZZ_VBLANK_OFF;
+
 		/* Precedence: ENV variable, then ZZ9000.CFG (firmware 2.3+;
 		 * the query reports "absent" on older firmware), then the
 		 * built-in default. Without this the unconditional re-apply
@@ -1029,6 +1040,44 @@ cleanup:
 	if (ExpansionBase) CloseLibrary((struct Library *)ExpansionBase);
 
 	return result;
+}
+
+/* Exec supplies is_Data in A1. Always leave Z set so simultaneous
+ * Ethernet, audio, SDK, USB and other expansion interrupts get serviced. */
+extern ULONG zz_vblank_isr(void);
+__asm__("\t.even\n"
+	"_zz_vblank_isr:\n"
+	"\tjbsr\t_zz_vblank_server\n"
+	"\tmoveq\t#0,d0\n"
+	"\trts\n");
+
+static void __attribute__((used)) zz_vblank_server(__REGA1(struct BoardInfo *b))
+{
+	MNTZZ9KRegs *regs = (MNTZZ9KRegs *)b->RegisterBase;
+
+	if (zz_vblank_take(&b->CardData[ZZ_CARD_DATA_VBLANK_STATE], &regs->config))
+		Cause(&b->SoftInterrupt);
+}
+
+static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
+{
+	MNTZZ9KRegs *regs = (MNTZZ9KRegs *)b->RegisterBase;
+	ULONG line = b->CardData[ZZ_CARD_DATA_VBLANK_LINE];
+	BOOL old;
+
+	Disable();
+	if (enabled && !(b->CardFlags & CARDFLAG_VBLANK_SERVER)) {
+		AddIntServer(line, &b->HardInterrupt);
+		b->CardFlags |= CARDFLAG_VBLANK_SERVER;
+	}
+	old = zz_vblank_request(&b->CardData[ZZ_CARD_DATA_VBLANK_STATE],
+		&regs->config, enabled);
+	if (!enabled && (b->CardFlags & CARDFLAG_VBLANK_SERVER)) {
+		RemIntServer(line, &b->HardInterrupt);
+		b->CardFlags &= ~CARDFLAG_VBLANK_SERVER;
+	}
+	Enable();
+	return old;
 }
 
 #define gfxdata zz_gfxdata(b)
@@ -1181,6 +1230,15 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		}
 	}
 
+	/* The physical interrupt jumper can't be detected in software. */
+	const char *vblank = tooltype_value(tool_types, "ZZ9000-VBLANK");
+	if (vblank && value_is_true(vblank)) {
+		b->HardInterrupt.is_Data = b;
+		b->HardInterrupt.is_Code = (void *)zz_vblank_isr;
+		b->SetInterrupt = SetInterrupt;
+		b->Flags |= BIF_VBLANKINTERRUPT;
+	}
+
 	apply_card_settings(b, tool_types);
 	blitter_cache_reset(&blitter_register_cache);
 	gfxdata_byte_cache_reset();
@@ -1307,6 +1365,11 @@ UWORD SetSwitch(__REGA0(struct BoardInfo *b), __REGD0(UWORD enabled)) {
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
 
 	if (enabled == 0) {
+		/* Release our source for WHDLoad.Audio. A later P96 request
+		 * can arrive before SetSwitch(TRUE) and must arm immediately. */
+		if (b->CardFlags & CARDFLAG_VBLANK_SERVER)
+			SetInterrupt(b, FALSE);
+
 		// capture 24 bit amiga video to 0xe00000
 
 		{
