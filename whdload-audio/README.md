@@ -166,7 +166,7 @@ reports the end. `waud_resume` enables it only if a track is playing.
 and `waud_exit` (before anything else) disable it. WHDLoad gives the operating
 system back after `waud_stop`. The plugin cannot rely on an operating system
 interrupt server to acknowledge its interrupts. Even with [Picasso96 hardware
-interrupts](../README.md#picasso96-graphics) enabled, the card driver leaves
+interrupts](../installer/README.md#picasso96-hardware-vblank) enabled, the card driver leaves
 the source to the plugin during native video. Leaving it enabled on exit
 caused a black screen with WHDLoad 21.0 beta build 7269.
 
