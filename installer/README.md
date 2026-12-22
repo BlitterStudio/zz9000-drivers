@@ -122,10 +122,13 @@ To reduce tearing on Zorro III, add `ZZ9000-BEAMSYNC=YES` to the ToolTypes
 of `Devs:Monitors/ZZ9000` and reboot. Remove it and reboot to turn it off.
 You don't need hardware VBlank interrupts or a jumper change.
 
-The driver polls the card until the display scans past the area about
-to scroll. Polling uses CPU time, so this option is off by default.
-Tearing can still occur if the wait would exceed 4 ms or the copy would
-take too long. In either case the driver copies immediately.
+The driver can wait for the display to scan past the area about to
+scroll. It uses the Amiga's E-clock for most of the wait, then checks
+the card again. If the clock is unavailable, it polls the card instead.
+Either way the wait uses CPU time, so this option is off by default.
+
+The driver copies immediately if the wait would exceed 4 ms or the copy
+would take too long. You may still see tearing in those cases.
 
 This requires firmware that reports the time to the next HDMI blank.
 Only overlapping copies of 64 KiB or more on the visible screen qualify.

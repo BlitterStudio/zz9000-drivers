@@ -20,6 +20,7 @@
 #include <proto/dos.h>
 #include <proto/intuition.h>
 #include <proto/input.h>
+#include <proto/timer.h>
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <exec/libraries.h>
@@ -44,6 +45,8 @@
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
 #include "vblank_irq.h"
+static uint32_t beam_clock(uint32_t *ticks);
+#define ZZ_BEAM_CLOCK(ticks) beam_clock(ticks)
 #include "beam_scroll.h"
 #include <clib/Picasso96_protos.h>
 #include <inline/Picasso96.h>
@@ -180,6 +183,26 @@ char dummies[128];
 #endif
 
 struct ExecBase *SysBase;
+
+/* Open once for the card library. ReadEClock submits no I/O requests
+ * and needs neither a reply port nor a signal from the drawing task. */
+static struct timerequest beam_timer = {
+	.tr_node.io_Message.mn_Length = sizeof(struct timerequest)
+};
+
+static uint32_t beam_clock(uint32_t *ticks)
+{
+	struct Device *TimerBase = beam_timer.tr_node.io_Device;
+	struct EClockVal now;
+	ULONG hz;
+
+	if (!TimerBase)
+		return 0;
+	hz = ReadEClock(&now);
+	*ticks = now.ev_lo;
+	return hz;
+}
+
 static struct ConfigDev *reserved_cd = NULL;
 static struct BlitterRegisterCache blitter_register_cache;
 enum GFXDataByteCacheSlot {
@@ -784,6 +807,8 @@ BPTR __saveds __attribute__((used)) ExpungeLib(__REGA6(struct GFXBase *exb))
 
 		seglist = exb->segList;
 
+		if (beam_timer.tr_node.io_Device)
+			CloseDevice((struct IORequest *)&beam_timer);
 		Remove((struct Node *)exb);
 
 		negsize	 = exb->libNode.lib_NegSize;
@@ -1234,8 +1259,12 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 
 	const char *beamsync = tooltype_value(tool_types, "ZZ9000-BEAMSYNC");
 	b->CardFlags &= ~CARDFLAG_BEAMSYNC;
-	if (beamsync && value_is_true(beamsync) && (b->CardFlags & CARDFLAG_ZORRO_3))
+	if (beamsync && value_is_true(beamsync) && (b->CardFlags & CARDFLAG_ZORRO_3)) {
 		b->CardFlags |= CARDFLAG_BEAMSYNC;
+		if (!beam_timer.tr_node.io_Device && OpenDevice((CONST_STRPTR)TIMERNAME,
+		    UNIT_ECLOCK, (struct IORequest *)&beam_timer, 0))
+			beam_timer.tr_node.io_Device = NULL;
+	}
 
 	/* The physical interrupt jumper can't be detected in software. */
 	const char *vblank = tooltype_value(tool_types, "ZZ9000-VBLANK");
