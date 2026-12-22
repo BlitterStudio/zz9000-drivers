@@ -74,6 +74,19 @@ static uint32_t read_clock(uint32_t *ticks)
 	return clock_hz;
 }
 
+static unsigned slept, sleep_calls, wake_lag;
+static int skip_sleep;
+
+static void simulate_sleep(unsigned us)
+{
+	sleep_calls++;
+	if (!skip_sleep) {
+		slept += us;
+		sim_ns += (us + wake_lag) * 1000U;
+	}
+}
+
+#define ZZ_BEAM_SLEEP(b, us) ((void)(b), simulate_sleep(us))
 #define ZZ_BEAM_READ(b) read_beam(b)
 #define ZZ_BEAM_CLOCK(ticks) read_clock(ticks)
 #include "../beam_scroll.h"
@@ -144,6 +157,7 @@ static void sim_start(uint32_t countdown, uint32_t hz, uint32_t base, int stalle
 	clock_base = base;
 	clock_stalled = stalled;
 	clock_reads = 0;
+	slept = sleep_calls = wake_lag = skip_sleep = 0;
 }
 
 static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
@@ -158,10 +172,25 @@ static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
 			sim_start(9500, rates[i], bases[j], 0);
 			count = scroll_down(&b, r);
 			CHECK(count < 15);
+			CHECK(sleep_calls == 1 && slept > 1800 && slept < 2486);
 			CHECK(clock_reads > 0);
 			CHECK(last_sample <= BOTTOM);
 			CHECK(last_sample >= BOTTOM - 48);
 		}
+
+		sim_start(9500, rates[i], 0, 0);
+		wake_lag = 600;
+		scroll_down(&b, r);
+		CHECK(sleep_calls == 1 && last_sample > BOTTOM - 400 && last_sample <= BOTTOM);
+
+		sim_start(9500, rates[i], 0, 0);
+		skip_sleep = 1;
+		scroll_down(&b, r);
+		CHECK(sleep_calls == 1 && last_sample <= BOTTOM && last_sample >= BOTTOM - 48);
+
+		sim_start(BOTTOM + 500, rates[i], 0, 0);
+		scroll_down(&b, r);
+		CHECK(!sleep_calls && clock_reads > 0 && last_sample <= BOTTOM);
 
 		/* A short wait is left to the card. */
 		sim_start(BOTTOM + 40, rates[i], 0, 0);
@@ -180,6 +209,7 @@ static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
 	sim_start(9500, 0, 0, 0);
 	scroll_down(&b, r);
 	CHECK(clock_reads <= 2);
+	CHECK(!sleep_calls);
 	CHECK(last_sample <= BOTTOM);
 	CHECK(last_sample >= BOTTOM - 48);
 
