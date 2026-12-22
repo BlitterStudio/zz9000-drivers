@@ -1259,9 +1259,13 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	}
 
 	const char *beamsync = tooltype_value(tool_types, "ZZ9000-BEAMSYNC");
-	b->CardFlags &= ~CARDFLAG_BEAMSYNC;
+	b->CardFlags &= ~(CARDFLAG_BEAMSYNC | CARDFLAG_BURST_SCROLL);
 	if (beamsync && value_is_true(beamsync) && (b->CardFlags & CARDFLAG_ZORRO_3)) {
 		b->CardFlags |= CARDFLAG_BEAMSYNC;
+		Forbid();
+		if (zzcfg_burst_scroll((ULONG)b->RegisterBase))
+			b->CardFlags |= CARDFLAG_BURST_SCROLL;
+		Permit();
 		if (!beam_timer.tr_node.io_Device && OpenDevice((CONST_STRPTR)TIMERNAME,
 		    UNIT_MICROHZ, (struct IORequest *)&beam_timer, 0))
 			beam_timer.tr_node.io_Device = NULL;

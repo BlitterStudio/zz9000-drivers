@@ -139,6 +139,12 @@ Only overlapping copies of 64 KiB or more on the visible screen qualify.
 Off-screen copies, panned or split screens and modes with nonstandard
 timings are unaffected.
 
+When the driver recognizes the faster overlapping copies introduced in
+[firmware #511](https://github.com/BlitterStudio/zz9000-firmware/pull/511),
+it can start some scrolls sooner and synchronize taller ones. It uses
+the original timing for older or unrecognized firmware and for copies
+narrower than 256 bytes per row.
+
 ### Picasso96 hardware VBlank
 
 The ZZ9000 can wake a waiting Picasso96 task when the HDMI display reaches

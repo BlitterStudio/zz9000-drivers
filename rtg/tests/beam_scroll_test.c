@@ -22,6 +22,7 @@ struct BoardInfo {
 	void *VisibleBitMap;
 	int16_t XOffset, YOffset, YSplit;
 	uint8_t *RegisterBase;
+	uint32_t CardFlags;
 };
 
 #define BEAM(us) (0x56420000U | (us))
@@ -226,6 +227,32 @@ static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
 	CHECK(clock_reads == 0);
 }
 
+static void test_burst_scroll(struct BoardInfo b, const struct RenderInfo *r)
+{
+	/* A downward copy at 300 waits only if it can finish before the
+	 * next scan reaches its top. Check the last eligible height. */
+	sim_start(7000, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 367) > 1);
+	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 368) == 0);
+	b.CardFlags = CARDFLAG_BURST_SCROLL;
+	sim_start(5500, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 473) > 1);
+	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 474) == 0);
+
+	/* The upward copy can now clear the bottom before scanout. */
+	sim_start(BOTTOM + 3300, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 200, 411, 200, 410, 1280, 192) == 1);
+	b.CardFlags = 0;
+	CHECK(scroll(&b, r, 200, 411, 200, 410, 1280, 192) > 1);
+
+	/* A tall 252-byte row copy cannot fit at the legacy rate.
+	 * At 256 bytes the burst path makes the same height eligible. */
+	b.CardFlags = CARDFLAG_BURST_SCROLL;
+	sim_start(2000, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 480, 9, 480, 10, 63, 1050) == 0);
+	CHECK(scroll(&b, r, 480, 9, 480, 10, 64, 1050) > 1);
+}
+
 static void test_bypass(struct BoardInfo b, struct RenderInfo r)
 {
 	sim_start(0, 1000000, 0, 0);
@@ -277,6 +304,7 @@ int main(void)
 
 	test_countdown(board, &render);
 	test_local_clock(board, &render);
+	test_burst_scroll(board, &render);
 	test_bypass(board, render);
 
 	if (failures) {

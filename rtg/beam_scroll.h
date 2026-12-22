@@ -4,6 +4,8 @@
 
 #include "mode_timing.h"
 
+#define CARDFLAG_BURST_SCROLL 8U
+
 /* REG_ZZ_AAR_SCANOUT_BLANK is a single aligned Z3 longword. Only the
  * tagged countdown is usable: older firmware returns zero, capture or
  * stale timing returns 0xffff, and blank itself has no phase information. */
@@ -69,14 +71,19 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 
 	/* Count down to blank, not up from the top of the frame. Use 8
 	 * fractional bits per line so tall modes need no 64-bit division.
-	 * Leave 64 us after the band and allow 256 bytes/us plus setup for
-	 * the copy. A wait is pointless if the next scan can catch it. */
+	 * Leave 64 us after the band. A wait is pointless if the next
+	 * scan can catch the copy. */
 	khz = (mode->pixel_clock_hz + 500U) / 1000U;
 	line = (mode->htotal * 256000U + khz / 2) / khz;
 	top = ((mode->height - dy) * line) >> 8;
 	bottom = ((mode->height - dy - h) * line) >> 8;
 	bottom = bottom > 64 ? bottom - 64 : 0;
-	copy = 128 + (bytes >> 8);
+	/* Full-width 1080p scrolls sustain over 384 bytes/us on the burst
+	 * path. On narrow rectangles row overhead can dominate instead. */
+	if ((b->CardFlags & CARDFLAG_BURST_SCROLL) && (uint32_t)w * bpp >= 256)
+		copy = 128 + (bytes + 383) / 384;
+	else
+		copy = 128 + (bytes >> 8);
 	if (copy + top >= ((mode->vtotal * line) >> 8) + bottom)
 		return;
 
