@@ -44,6 +44,7 @@
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
 #include "vblank_irq.h"
+#include "beam_scroll.h"
 #include <clib/Picasso96_protos.h>
 #include <inline/Picasso96.h>
 
@@ -130,6 +131,7 @@ char dummies[128];
 
 #define CARDFLAG_ZORRO_3 1
 #define CARDFLAG_VBLANK_SERVER 2
+#define CARDFLAG_BEAMSYNC 4
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -1230,6 +1232,11 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		}
 	}
 
+	const char *beamsync = tooltype_value(tool_types, "ZZ9000-BEAMSYNC");
+	b->CardFlags &= ~CARDFLAG_BEAMSYNC;
+	if (beamsync && value_is_true(beamsync) && (b->CardFlags & CARDFLAG_ZORRO_3))
+		b->CardFlags |= CARDFLAG_BEAMSYNC;
+
 	/* The physical interrupt jumper can't be detected in software. */
 	const char *vblank = tooltype_value(tool_types, "ZZ9000-VBLANK");
 	if (vblank && value_is_true(vblank)) {
@@ -1815,6 +1822,14 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 	}
 }
 
+static void wait_visible_scroll(struct BoardInfo *b, struct RenderInfo *r,
+	WORD x, WORD y, WORD dx, WORD dy, WORD w, WORD h, RGBFTYPE format)
+{
+	if (format == b->RGBFormat && b->CardData[ZZ_CARD_DATA_MONITOR_SWITCH] &&
+	    b->CardData[ZZ_CARD_DATA_DISPLAY_ENABLED] && !b->CardData[ZZ_CARD_DATA_GC_REJECTED])
+		zz_beam_scroll(b, r, x, y, dx, dy, w, h, zz_rgbformat_bytes_per_pixel(format));
+}
+
 // This function shall copy a rectangular image region in the video RAM.
 void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REGD0(WORD x), __REGD1(WORD y), __REGD2(WORD dx), __REGD3(WORD dy), __REGD4(WORD w), __REGD5(WORD h), __REGD6(UBYTE mask), __REGD7(RGBFTYPE format)) {
 	if (w<1 || h<1) return;
@@ -1829,6 +1844,9 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
+		if ((b->CardFlags & CARDFLAG_BEAMSYNC) &&
+		    (mask == 0xff || colormode != MNTVA_COLOR_8BIT))
+			wait_visible_scroll(b, r, x, y, dx, dy, w, h, format);
 		dmy_cache
 
 		// RenderInfo describes the video RAM containing the source and target rectangle,
@@ -1887,6 +1905,10 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 	// return;
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
+		/* P96 passes the four-bit source minterm, not BltBitMap's 0xc0. */
+		if ((b->CardFlags & CARDFLAG_BEAMSYNC) && minterm == 0x0c &&
+		    rs->Memory == rt->Memory && rs->BytesPerRow == rt->BytesPerRow)
+			wait_visible_scroll(b, rt, x, y, dx, dy, w, h, format);
 		dmy_cache
 
 		// The source region in video RAM is given by the source RenderInfo in a1 and a position within it in x and y.

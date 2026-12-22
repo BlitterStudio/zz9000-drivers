@@ -116,6 +116,24 @@ page, select **Output** and **Refresh**, then save the setting. Enable
 manages native output, remove any `ENVARC:ZZ9000-VCAP-800x600`,
 `ENVARC:ZZ9000-NS-VSYNC`, and `ENVARC:ZZ9000-NS-VSYNC-NTSC` overrides.
 
+### Picasso96 scrolling
+
+If a window tears as you scroll, try adding `ZZ9000-BEAMSYNC=YES` to the
+ToolTypes of `Devs:Monitors/ZZ9000` and rebooting. This option needs a
+Zorro III card with firmware that reports the time to the next HDMI
+vertical blank. It needs no interrupt jumper change. Remove the ToolType
+and reboot to restore immediate copies.
+
+For overlapping copies of at least 64 KiB on the visible bitmap, the driver
+can poll the card until the display has scanned past the destination.
+It skips the wait if that would take more than 4 ms or the copy looks
+too long to finish before the next scan. This uses CPU time and can slow
+repeated scrolling. It cannot guarantee a tear-free picture.
+
+The driver skips off-screen copies, panned and split screens, modes
+without matching preset timings and cards that report no scan position.
+It does not change the order in which the blitter copies pixels.
+
 ### Picasso96 hardware VBlank
 
 The ZZ9000 can wake a waiting Picasso96 task when the HDMI display reaches
