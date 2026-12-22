@@ -529,6 +529,19 @@ static inline void zzwrite32(volatile uint16_t* reg, uint32_t value) {
 	reg[0] = v[0];
 	reg[1] = v[1];
 }
+
+_Static_assert(offsetof(struct GFXData, x) % 4 == 0 &&
+	offsetof(struct GFXData, y) % 4 == 0 &&
+	offsetof(struct GFXData, user) % 4 == 0 &&
+	offsetof(struct GFXData, pitch) % 4 == 0,
+	"Z3 descriptor pairs must be longword-aligned");
+
+static inline void writeGfxDataRect(volatile struct GFXData *data,
+	WORD x, WORD y, WORD w, WORD h) {
+	blitter_write_descriptor_pair(data->x, x, w);
+	blitter_write_descriptor_pair(data->y, y, h);
+}
+
 static inline void gfxdata_byte_cache_reset(void) {
 	gfxdata_byte_cache.owner = NULL;
 	gfxdata_byte_cache.valid = 0;
@@ -1650,10 +1663,7 @@ static inline void fill_rect_accel(struct BoardInfo *b, struct RenderInfo *r,
 		writeGfxDataMask(gfxdata, mask);
 
 		gfxdata->rgb[0] = color;
-		gfxdata->x[0] = x;
-		gfxdata->x[1] = w;
-		gfxdata->y[0] = y;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, x, y, w, h);
 
 		zzwrite16(&registers->blitter_dma_op, OP_FILLRECT);
 	} else {
@@ -1716,10 +1726,7 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
 		writeGfxDataMask(gfxdata, mask);
 
-		gfxdata->x[0] = x;
-		gfxdata->x[1] = w;
-		gfxdata->y[0] = y;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, x, y, w, h);
 
 		zzwrite16(&registers->blitter_dma_op, OP_INVERTRECT);
 	} else {
@@ -1770,13 +1777,7 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		gfxdata->x[2] = x;
 		gfxdata->y[2] = y;
 
-		// dx/dy the top-left edge of the destination rectangle,
-		gfxdata->x[0] = dx;
-		gfxdata->y[0] = dy;
-
-		// and w/h the dimensions of the rectangle to copy.
-		gfxdata->x[1] = w;
-		gfxdata->y[1] = h;
+		writeGfxDataRect(gfxdata, dx, dy, w, h);
 
 		// RGBFormat is the format of the source (and destination); this format shall not be taken from the RenderInfo.
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
@@ -1829,17 +1830,10 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 		gfxdata->x[2] = x;
 		gfxdata->y[2] = y;
 		gfxdata->offset[GFXDATA_SRC] = ((uint32_t)rs->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_SRC] = (rs->BytesPerRow >> 2);
-
-		// The destination region in video RAM is given by the destinaton RenderInfo in a2 and a position within it in dx and dy.
-		gfxdata->x[0] = dx;
-		gfxdata->y[0] = dy;
 		gfxdata->offset[GFXDATA_DST] = ((uint32_t)rt->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_DST] = (rt->BytesPerRow >> 2);
-
-		// The dimension of the rectangle to copy is in w and h.
-		gfxdata->x[1] = w;
-		gfxdata->y[1] = h;
+		_Static_assert(GFXDATA_DST == 0 && GFXDATA_SRC == 1, "Z3 pitch pair order");
+		blitter_write_descriptor_pair(gfxdata->pitch, rt->BytesPerRow >> 2, rs->BytesPerRow >> 2);
+		writeGfxDataRect(gfxdata, dx, dy, w, h);
 
 		// The mode is in register d6, it uses the Amiga Blitter MinTerms encoding of the graphics.library.
 		writeGfxDataMinterm(gfxdata, minterm);
@@ -2127,10 +2121,6 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 	UWORD line_pat_off = (UWORD)((15 - (l->PatternShift & 15)) & 15);
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
-		_Static_assert(offsetof(struct GFXData, x) % 4 == 0 &&
-			offsetof(struct GFXData, y) % 4 == 0 &&
-			offsetof(struct GFXData, user) % 4 == 0,
-			"Z3 descriptor pairs must be longword-aligned");
 		dmy_cache
 		gfxdata->offset[GFXDATA_DST] = (uint32_t)r->Memory - (uint32_t)b->MemoryBase;
 		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
