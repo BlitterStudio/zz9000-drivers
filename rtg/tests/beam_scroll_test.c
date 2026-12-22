@@ -172,14 +172,14 @@ static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
 			sim_start(9500, rates[i], bases[j], 0);
 			count = scroll_down(&b, r);
 			CHECK(count < 15);
-			CHECK(sleep_calls == 1 && slept > 1800 && slept < 2486);
+			CHECK(sleep_calls == 1 && slept == 9500 - BOTTOM - 650);
 			CHECK(clock_reads > 0);
 			CHECK(last_sample <= BOTTOM);
 			CHECK(last_sample >= BOTTOM - 48);
 		}
 
 		sim_start(9500, rates[i], 0, 0);
-		wake_lag = 600;
+		wake_lag = 900;
 		scroll_down(&b, r);
 		CHECK(sleep_calls == 1 && last_sample > BOTTOM - 400 && last_sample <= BOTTOM);
 
@@ -188,7 +188,11 @@ static void test_local_clock(struct BoardInfo b, const struct RenderInfo *r)
 		scroll_down(&b, r);
 		CHECK(sleep_calls == 1 && last_sample <= BOTTOM && last_sample >= BOTTOM - 48);
 
-		sim_start(BOTTOM + 500, rates[i], 0, 0);
+		sim_start(BOTTOM + 1100, rates[i], 0, 0);
+		scroll_down(&b, r);
+		CHECK(sleep_calls == 1 && slept == 450 && last_sample <= BOTTOM);
+
+		sim_start(BOTTOM + 1099, rates[i], 0, 0);
 		scroll_down(&b, r);
 		CHECK(!sleep_calls && clock_reads > 0 && last_sample <= BOTTOM);
 

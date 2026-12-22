@@ -25,10 +25,12 @@ static inline void zz_beam_coarse_wait(const struct BoardInfo *b, uint32_t delay
 	if (!hz)
 		return;
 	ticks = (delay_us - tail_us) * (hz / 10000U) / 100U;
-	/* Allow time for timer delivery and task dispatch. Measure from
-	 * before DoIO so a late wake never starts another full delay. */
-	if (delay_us >= 800)
-		ZZ_BEAM_SLEEP(b, delay_us - 350);
+	/* Reserve 650 us for timer delivery and task dispatch. Don't
+	 * submit a request for less than 450 us. Count from before DoIO
+	 * so a late wake never starts another full delay. */
+	const uint32_t wake_margin_us = 650;
+	if (delay_us >= wake_margin_us + 450)
+		ZZ_BEAM_SLEEP(b, delay_us - wake_margin_us);
 	while (elapsed < ticks) {
 		/* Subtract before comparing so a low-word wrap is harmless.
 		 * A stalled or unreliable timer falls back to the card. */
