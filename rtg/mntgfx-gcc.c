@@ -45,6 +45,13 @@
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
 #include "vblank_irq.h"
+#include "beam_sleep.h"
+
+/* Open the timer once. Each drawing task supplies its own request. */
+static struct timerequest beam_timer = {
+	.tr_node.io_Message.mn_Length = sizeof(struct timerequest)
+};
+#define ZZ_BEAM_SLEEP(b, us) zz_beam_sleep(b, &beam_timer, us)
 static uint32_t beam_clock(uint32_t *ticks);
 #define ZZ_BEAM_CLOCK(ticks) beam_clock(ticks)
 #include "beam_scroll.h"
@@ -183,12 +190,6 @@ char dummies[128];
 #endif
 
 struct ExecBase *SysBase;
-
-/* Open once for the card library. ReadEClock submits no I/O requests
- * and needs neither a reply port nor a signal from the drawing task. */
-static struct timerequest beam_timer = {
-	.tr_node.io_Message.mn_Length = sizeof(struct timerequest)
-};
 
 static uint32_t beam_clock(uint32_t *ticks)
 {
@@ -1262,7 +1263,7 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	if (beamsync && value_is_true(beamsync) && (b->CardFlags & CARDFLAG_ZORRO_3)) {
 		b->CardFlags |= CARDFLAG_BEAMSYNC;
 		if (!beam_timer.tr_node.io_Device && OpenDevice((CONST_STRPTR)TIMERNAME,
-		    UNIT_ECLOCK, (struct IORequest *)&beam_timer, 0))
+		    UNIT_MICROHZ, (struct IORequest *)&beam_timer, 0))
 			beam_timer.tr_node.io_Device = NULL;
 	}
 

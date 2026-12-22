@@ -14,7 +14,7 @@
 
 /* Leave the last few Zorro reads to the card. Round the local interval
  * down, keeping the product in 32 bits for delays of at most 4000 us. */
-static inline void zz_beam_coarse_wait(uint32_t delay_us)
+static inline void zz_beam_coarse_wait(const struct BoardInfo *b, uint32_t delay_us)
 {
 	uint32_t start, hz, ticks, elapsed = 0, now;
 	const uint32_t tail_us = 48;
@@ -25,6 +25,12 @@ static inline void zz_beam_coarse_wait(uint32_t delay_us)
 	if (!hz)
 		return;
 	ticks = (delay_us - tail_us) * (hz / 10000U) / 100U;
+	/* Reserve 650 us for timer delivery and task dispatch. Don't
+	 * submit a request for less than 450 us. Count from before DoIO
+	 * so a late wake never starts another full delay. */
+	const uint32_t wake_margin_us = 650;
+	if (delay_us >= wake_margin_us + 450)
+		ZZ_BEAM_SLEEP(b, delay_us - wake_margin_us);
 	while (elapsed < ticks) {
 		/* Subtract before comparing so a low-word wrap is harmless.
 		 * A stalled or unreliable timer falls back to the card. */
@@ -84,7 +90,7 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 	    (phase > top + 64 && phase > (dy > y ? top : bottom) + copy))
 		return;
 
-	zz_beam_coarse_wait(phase - bottom);
+	zz_beam_coarse_wait(b, phase - bottom);
 
 	/* Always recheck the card before dispatch. Stop on a missing,
 	 * stalled or wrapped countdown rather than waiting another frame. */
