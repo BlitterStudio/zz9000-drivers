@@ -118,21 +118,19 @@ manages native output, remove any `ENVARC:ZZ9000-VCAP-800x600`,
 
 ### Picasso96 scrolling
 
-If a window tears as you scroll, try adding `ZZ9000-BEAMSYNC=YES` to the
-ToolTypes of `Devs:Monitors/ZZ9000` and rebooting. This option needs a
-Zorro III card with firmware that reports the time to the next HDMI
-vertical blank. It needs no interrupt jumper change. Remove the ToolType
-and reboot to restore immediate copies.
+To reduce tearing on Zorro III, add `ZZ9000-BEAMSYNC=YES` to the ToolTypes
+of `Devs:Monitors/ZZ9000` and reboot. Remove it and reboot to turn it off.
+You don't need hardware VBlank interrupts or a jumper change.
 
-For overlapping copies of at least 64 KiB on the visible bitmap, the driver
-can poll the card until the display has scanned past the destination.
-It skips the wait if that would take more than 4 ms or the copy looks
-too long to finish before the next scan. This uses CPU time and can slow
-repeated scrolling. It cannot guarantee a tear-free picture.
+The driver polls the card until the display scans past the area about
+to scroll. Polling uses CPU time, so this option is off by default.
+Tearing can still occur if the wait would exceed 4 ms or the copy would
+take too long. In either case the driver copies immediately.
 
-The driver skips off-screen copies, panned and split screens, modes
-without matching preset timings and cards that report no scan position.
-It does not change the order in which the blitter copies pixels.
+This requires firmware that reports the time to the next HDMI blank.
+Only overlapping copies of 64 KiB or more on the visible screen qualify.
+Off-screen copies, panned or split screens and modes with nonstandard
+timings are unaffected.
 
 ### Picasso96 hardware VBlank
 
