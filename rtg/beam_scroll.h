@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef ZZ9000_BEAM_SCROLL_H
+#define ZZ9000_BEAM_SCROLL_H
+
+#include "mode_timing.h"
+
+/* REG_ZZ_AAR_SCANOUT_BLANK is a single aligned Z3 longword. Only the
+ * tagged countdown is usable: older firmware returns zero, capture or
+ * stale timing returns 0xffff, and blank itself has no phase information. */
+#ifndef ZZ_BEAM_READ
+#include "boardinfo.h"
+#define ZZ_BEAM_READ(b) (*(volatile uint32_t *)((b)->RegisterBase + 0x130))
+#endif
+
+static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r,
+	int x, int y, int dx, int dy, int w, int h, unsigned bpp)
+{
+	const struct ModeInfo *mi = b->ModeInfo;
+	const struct BitMapExtra *visible = b->BitMapExtra;
+	const struct zz_rtg_mode_timing *mode;
+	uint32_t bytes, khz, line, top, bottom, copy, phase;
+
+	/* Only the unpanned front bitmap has a known correspondence between
+	 * bitmap rows and scan lines. P96 may wrap it in another BitMap. */
+	if (!mi || !visible || !b->VisibleBitMap || b->YSplit || b->XOffset || b->YOffset ||
+	    r->Memory != visible->RenderInfo.Memory ||
+	    r->BytesPerRow != visible->RenderInfo.BytesPerRow ||
+	    (x == dx && y == dy) || x < 0 || y < 0 || dx < 0 || dy < 0 ||
+	    x + w <= dx || dx + w <= x || y + h <= dy || dy + h <= y ||
+	    x + w > mi->Width || dx + w > mi->Width ||
+	    y + h > mi->Height || dy + h > mi->Height)
+		return;
+
+	bytes = (uint32_t)w * h * bpp;
+	if (bytes < 65536U)
+		return;
+	mode = zz_rtg_mode_timing_for_output_size(mi->Width, mi->Height);
+	if (!mode || mi->HorTotal != mode->htotal || mi->VerTotal != mode->vtotal ||
+	    mi->PixelClock != mode->pixel_clock_hz)
+		return;
+
+	/* Count down to blank, not up from the top of the frame. Use 8
+	 * fractional bits per line so tall modes need no 64-bit division.
+	 * Leave 64 us after the band and allow 256 bytes/us plus setup for
+	 * the copy. A wait is pointless if the next scan can catch it. */
+	khz = (mode->pixel_clock_hz + 500U) / 1000U;
+	line = (mode->htotal * 256000U + khz / 2) / khz;
+	top = ((mode->height - dy) * line) >> 8;
+	bottom = ((mode->height - dy - h) * line) >> 8;
+	bottom = bottom > 64 ? bottom - 64 : 0;
+	copy = 128 + (bytes >> 8);
+	if (copy + top >= ((mode->vtotal * line) >> 8) + bottom)
+		return;
+
+	/* Bottom-up copies finish at the top. Top-down copies can start
+	 * ahead of the beam if they also finish ahead of it at the bottom. */
+	phase = ZZ_BEAM_READ(b);
+	if ((phase >> 16) != 0x5642)
+		return;
+	phase &= 0xffff;
+	if (phase <= bottom || phase - bottom > 4000 ||
+	    (phase > top + 64 && phase > (dy > y ? top : bottom) + copy))
+		return;
+
+	/* Never wait for a new frame. A missing, stalled or wrapped clock
+	 * exits immediately; each further poll costs at least one us of
+	 * the original window. No interrupt or task-switch suppression. */
+	while (phase > bottom) {
+		uint32_t next = ZZ_BEAM_READ(b);
+		if ((next >> 16) != 0x5642 || (next & 0xffff) >= phase)
+			break;
+		phase = next & 0xffff;
+	}
+}
+
+#endif

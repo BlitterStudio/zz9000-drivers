@@ -84,6 +84,9 @@ This saves two bus writes per accelerated fill, invert or copy, and a third
 when the driver can send both bitmap pitches together. It needs no setting
 and leaves Zorro II unchanged.
 
+If windows tear when you scroll on Zorro III, try
+[`ZZ9000-BEAMSYNC=YES`](installer/README.md#picasso96-scrolling).
+
 Picasso96 can wait for the ZZ9000's vertical blank interrupt instead of
 polling the card. Software timing remains the default. Before adding
 `ZZ9000-VBLANK=YES`, check jumper J4 and read the
