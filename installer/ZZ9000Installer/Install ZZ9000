@@ -324,22 +324,19 @@
              (infos)
              (dest "Devs:Networks")))
 
-      ; The NetInterface template only applies to Roadshow; other stacks
-      ; configure the device in their own way. Roadshow creates
-      ; Devs:NetInterfaces, so its presence sets the default answer.
-      (set #roadshowfound (exists "Devs:NetInterfaces"))
-      (set #rstemplate-note
-         (if (exists "Devs:NetInterfaces/ZZ9000Net")
-             "\n\nDevs:NetInterfaces/ZZ9000Net already exists and will be replaced."
+      (set #have-interface (exists "Devs:NetInterfaces/ZZ9000Net"))
+      (set #interface-note
+         (if #have-interface
+             "\n\nYes replaces Devs:NetInterfaces/ZZ9000Net. Choose No to keep your settings."
              ""))
 
       (if (askbool
-             (prompt "Install a Roadshow network setup file for the ZZ9000?" #rstemplate-note)
-             (help "Installs Devs:NetInterfaces/ZZ9000Net for Roadshow. It gets its network settings automatically (DHCP). Edit the file if your network needs fixed settings.\n\nAnswer No if you use another TCP/IP stack, and set that stack up to use ZZ9000Net.device, unit 0.")
-             (default #roadshowfound))
+             (prompt "Install the ZZ9000 DHCP setup file for Roadshow or AmiNetXDuo?" #interface-note)
+             (help "The file requests 128 IPv4 reads to handle bursts of incoming traffic. To keep your current setup, choose No and set iprequests=128 in your existing file.\n\nFor other TCP/IP stacks choose No and configure ZZ9000Net.device, unit 0, in the stack.")
+             (default (and (exists "Devs:NetInterfaces") (not #have-interface))))
           (copyfiles
-             (prompt "Install the Roadshow setup file into Devs:NetInterfaces")
-             (help "A Roadshow interface file that gets its settings by DHCP. Edit it to change them.")
+             (prompt "Install the DHCP setup file into Devs:NetInterfaces")
+             (help "The file uses DHCP and requests 128 IPv4 reads. Edit it if you need a fixed address or fewer receive buffers.")
              (source "Devs/NetInterfaces/ZZ9000Net")
              (infos)
              (dest "Devs:NetInterfaces")))

@@ -42,7 +42,7 @@ go in the program drawer.
 | Picasso96 driver | `Libs/Picasso96/ZZ9000.card` | Optional; offered only when `rtg.library` 40 or newer is present. Offers to install or replace `Libs:Picasso96/ZZ9000.card`. |
 | Monitor and P96 settings | Existing `Devs:Monitors/Altais`; `Devs/Picasso96Settings` or `Devs/Picasso96Settings-Z3` | Installed with the Picasso96 driver. Creates `Devs:Monitors/ZZ9000` from `Altais` when needed, removes the old `Altais` file after confirmation, sets `BOARDTYPE=ZZ9000`, `FAKENATIVEMODES=No`, and `DISPLAYCHAIN=Yes`, then installs the selected profile as `Devs:Picasso96Settings`. With neither monitor file present, it installs the card and settings and asks you to add the `Altais` monitor through the Picasso96 installer, then run this script again. |
 | Poseidon USB | `Devs/USBHardware/zzusbhw.device` | Optional. Installs to `Devs:USBHardware/`; if that drawer is absent, offers to create it. |
-| Network | `Devs/Networks/ZZ9000Net.device`; `Devs/NetInterfaces/ZZ9000Net` | Saves the entered MAC address in `ENVARC:ZZ9K_MAC` and installs the SANA-II driver in `Devs:Networks/`. Then offers the DHCP Roadshow template for `Devs:NetInterfaces/`, defaulting to Yes when that drawer exists. Skip it with another TCP/IP stack. |
+| Network | `Devs/Networks/ZZ9000Net.device`; `Devs/NetInterfaces/ZZ9000Net` | Saves the entered MAC address in `ENVARC:ZZ9K_MAC` and installs the SANA-II driver in `Devs:Networks/`. Offers a [DHCP template for Roadshow and AmiNetXDuo](#network-and-audio). |
 | AHI and MHI audio | `Devs/AHI/zz9000ax.audio`; `Devs/AudioModes/ZZ9000AX`; `Libs/MHI/mhizz9000.library` | Installs the AHI subdriver in `Devs:AHI/`, its AudioMode in `Devs:AudioModes/`, and the MHI library in `LIBS:MHI/`. The AudioMode lists three hardware mixing modes, which need the matched firmware and the `LIBS:zz9k.library` from the SDK runtime row; see [AHI hardware mixing](../ahi/README.md#hardware-mixing-modes). |
 | SDK runtime | `Libs/zz9k.library`; `Libs/mpega.library`; `Classes/DataTypes/zz9k-picture.datatype`; `Classes/DataTypes/zz9k-sound.datatype`; `Storage/DataTypes/`; `Tools/zz9k-#?`; `Tools/ZZPlay#?`; `Docs/zz9k-blockstore.guide` | Offered only when `zz9k.library` is in the release drawer. Installs `zz9k.library` and optional `mpega.library` in `LIBS:`, the picture and sound datatype classes in `SYS:Classes/DataTypes/`, the JPEG, PNG, WebP, MP3, FLAC, and Ogg Vorbis descriptors switched off in `SYS:Storage/DataTypes/`, the `zz9k-*` commands in `C:`, `zz9k-blockstore.guide` in the manuals drawer, and `ZZPlay` in the program drawer. Before it replaces a software `mpega.library` (one without "ZZ9000 SDK" in its version string), it copies that file to `LIBS:mpega-software.library`, unless that file already exists. The ZZ9000 `mpega.library` decodes through the saved library when the card cannot. |
 | Accelerated AmiSSL | `Libs/AmiSSL/68020-40/amissl_v362.library`; `Libs/AmiSSL/68060/amissl_v362.library`; `Libs/AmiSSL/68020-40/amissl_v41x.library`; `Libs/AmiSSL/68060/amissl_v41x.library` | Offered only when the release drawer has a build and `LIBS:AmiSSL/amissl_v362.library` (AmiSSL 5.27) or `LIBS:AmiSSL/amissl_v41x.library` (AmiSSL 6) already exists. Replaces only the installed libraries: backs up each one once, then installs the chosen CPU build in `LIBS:AmiSSL/`. |
@@ -193,6 +193,23 @@ the device after installation, open Trident's Hardware page, add
 The installer saves the MAC address you enter in `ENVARC:ZZ9K_MAC`. To change
 it later, edit that file. Firmware 2.3 and later can also read `mac` from
 `ZZ9000.CFG`; the ENV value takes precedence.
+
+For Roadshow or AmiNetXDuo, the installer offers a DHCP setup file at
+`Devs:NetInterfaces/ZZ9000Net`. The default is Yes only if the drawer
+exists and the file does not. Choosing Yes replaces the file, including
+any fixed address. With other stacks, choose No and configure
+`ZZ9000Net.device`, unit 0, in the stack.
+
+The template requests 128 IPv4 reads so the driver has buffers ready when
+packets arrive in bursts. To update an existing setup, choose No, back up
+the file and change `#iprequests=32` to `iprequests=128`. If the setting
+is already active, edit it instead of adding a second line. Leave
+`writerequests` unchanged. On AmiNetXDuo, run `CheckNetConfig VERBOSE`
+before rebooting.
+
+A larger queue reserves more packet buffers. If buffers are scarce, lower
+the value or put `#` in front of `iprequests` to restore the stack's
+default. Reboot after changing the file.
 
 Use ZZTop's Audio page for normal audio settings. The drivers no longer read
 `ZZ9K_MIX_LEVELS` or `ZZ9000AX-NOLPF`. `ENV:ZZ9K_INT2` is still available for
