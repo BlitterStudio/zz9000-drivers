@@ -123,11 +123,15 @@ of `Devs:Monitors/ZZ9000` and reboot. Remove it and reboot to turn it off.
 You don't need hardware VBlank interrupts or a jumper change.
 
 The driver can wait for the display to scan past the area about to
-scroll. For waits of 1.1 ms or more it lets other tasks run when
+scroll. Upward and sideways scrolls copy from top to bottom and can
+start behind the scan, before it leaves the area. Downward scrolls
+wait for the whole area.
+
+For waits of 1.1 ms or more the driver lets other tasks run when
 possible and asks to wake up 0.65 ms early. It checks the Amiga's
-E-clock for the rest of the wait,
-then reads the card again. If the timer is unavailable, it polls
-the card instead. This option is off by default.
+E-clock for the rest of the wait, then reads the card again. If the
+timer is unavailable, it polls the card instead. This option is off
+by default.
 
 The driver copies immediately if it expects to wait more than 4 ms or
 the copy would take too long. You may still see tearing in those cases.

@@ -48,7 +48,7 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 	const struct ModeInfo *mi = b->ModeInfo;
 	const struct BitMapExtra *visible = b->BitMapExtra;
 	const struct zz_rtg_mode_timing *mode;
-	uint32_t bytes, khz, line, top, bottom, copy, phase;
+	uint32_t bytes, khz, line, top, bottom, copy, target, phase;
 
 	/* Only the unpanned front bitmap has a known correspondence between
 	 * bitmap rows and scan lines. P96 may wrap it in another BitMap. */
@@ -84,7 +84,23 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 		copy = 128 + (bytes + 383) / 384;
 	else
 		copy = 128 + (bytes >> 8);
-	if (copy + top >= ((mode->vtotal * line) >> 8) + bottom)
+	/* Only an overlapping copy to a lower row runs bottom-up and needs the
+	 * whole band scanned first. A top-down copy may follow the beam if it
+	 * can't catch up before the last row. No measured copy beats 1536
+	 * bytes/us for the first 512 KiB, the size of the card's L2 cache, or
+	 * 640 after that. Both copy a row in less than a scan line in every
+	 * mode, so the copy is closest to the beam on the last row. */
+	target = bottom;
+	if (dy <= y) {
+		uint32_t limit = top > 64 ? top - 64 : 0;
+		uint32_t before = bytes - (uint32_t)w * bpp;
+
+		target += before <= 524288U ? before / 1536 :
+			341 + (before - 524288U) / 640;
+		if (target > limit)
+			target = limit > bottom ? limit : bottom;
+	}
+	if (copy + (dy > y ? top : bottom + 64) >= ((mode->vtotal * line) >> 8) + target)
 		return;
 
 	/* Bottom-up copies finish at the top. Top-down copies can start
@@ -93,15 +109,15 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 	if ((phase >> 16) != 0x5642)
 		return;
 	phase &= 0xffff;
-	if (phase <= bottom || phase - bottom > 4000 ||
+	if (phase <= target || phase - target > 4000 ||
 	    (phase > top + 64 && phase > (dy > y ? top : bottom) + copy))
 		return;
 
-	zz_beam_coarse_wait(b, phase - bottom);
+	zz_beam_coarse_wait(b, phase - target);
 
 	/* Always recheck the card before dispatch. Stop on a missing,
 	 * stalled or wrapped countdown rather than waiting another frame. */
-	while (phase > bottom) {
+	while (phase > target) {
 		uint32_t next = ZZ_BEAM_READ(b);
 		if ((next >> 16) != 0x5642 || (next & 0xffff) >= phase)
 			break;

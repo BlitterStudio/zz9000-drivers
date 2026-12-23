@@ -253,6 +253,92 @@ static void test_burst_scroll(struct BoardInfo b, const struct RenderInfo *r)
 	CHECK(scroll(&b, r, 480, 9, 480, 10, 64, 1050) > 1);
 }
 
+/* Time to copy this many bytes at the fastest or slowest expected speed. */
+static double copy_us(double bytes, int fast)
+{
+	if (!fast)
+		return 128 + bytes / 384;
+	return bytes <= 524288 ? bytes / 1536 : 524288 / 1536.0 + (bytes - 524288) / 640;
+}
+
+/* Compare the copy of every row with the scan of the same row in this
+ * frame and the next. */
+static int crosses(const struct ModeInfo *m, uint32_t phase, int up, int dy,
+	int w, int h, int fast)
+{
+	const double line = m->HorTotal * 1e6 / m->PixelClock, period = m->VerTotal * line;
+	int row;
+
+	for (row = 0; row < h; row++) {
+		int done = up ? row : h - 1 - row;
+		double start = phase - copy_us(done * w * 4.0, fast);
+		double end = phase - copy_us((done + 1) * w * 4.0, fast);
+		double scan = (m->Height - dy - row) * line;
+
+		if (start > scan - line || end < scan - period)
+			return 1;
+	}
+	return 0;
+}
+
+static void test_follow_beam(struct BoardInfo b, const struct RenderInfo *r)
+{
+	static const struct ModeInfo modes[] = {
+		{ 1920, 1080, 2200, 1125, 148571429U },
+		{ 2560, 1440, 3328, 1465, 146428571U },
+		{ 1600, 1200, 2160, 1242, 161904762U },
+		{ 1280, 1024, 1688, 1066, 108000000U },
+		{ 640, 480, 800, 525, 25000000U }
+	};
+	unsigned i, j, waits, crossed;
+	int dir;
+	uint32_t start;
+
+	b.CardFlags = CARDFLAG_BURST_SCROLL;
+	/* These up and sideways copies start 254 us before the scan leaves
+	 * the band. A downward copy still waits for all of it. */
+	sim_start(BOTTOM + 254, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 480, 411, 480, 410, 512, 192) == 1);
+	sim_start(BOTTOM + 254, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 479, 410, 480, 410, 512, 192) == 1);
+	sim_start(BOTTOM + 255, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 480, 411, 480, 410, 512, 192) > 1);
+	sim_start(BOTTOM + 254, 1000000, 0, 0);
+	CHECK(scroll_down(&b, r) > 1);
+	CHECK(last_sample <= BOTTOM);
+
+	/* Too tall for a downward copy, but an upward one can follow. It
+	 * can't catch the beam from the middle of the band, so it copies. */
+	sim_start(10000, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 720) == 0);
+	CHECK(scroll(&b, r, 0, 301, 0, 300, 1920, 720) > 1);
+	sim_start(8500, 1000000, 0, 0);
+	CHECK(scroll(&b, r, 0, 301, 0, 300, 1920, 720) == 1);
+
+	/* However fast or slow the copy, one that waited never meets the beam. */
+	for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+		struct ModeInfo m = modes[i];
+
+		b.ModeInfo = &m;
+		waits = crossed = 0;
+		for (j = 1; j <= 24; j++)
+			for (dir = 0; dir < 2; dir++)
+				for (start = 200; start < 32000; start += 200) {
+					int w = m.Width / (1 + j % 3), h = m.Height * j / 26;
+					int dy = dir ? 8 : 9;
+
+					sim_start(start, 1000000, 0, 0);
+					if (scroll(&b, r, 0, 17 - dy, 0, dy, w, h) < 2)
+						continue;
+					waits++;
+					crossed += crosses(&m, last_sample, dir, dy, w, h, 0);
+					crossed += crosses(&m, last_sample, dir, dy, w, h, 1);
+				}
+		CHECK(waits > 100);
+		CHECK(crossed == 0);
+	}
+}
+
 static void test_bypass(struct BoardInfo b, struct RenderInfo r)
 {
 	sim_start(0, 1000000, 0, 0);
@@ -305,6 +391,7 @@ int main(void)
 	test_countdown(board, &render);
 	test_local_clock(board, &render);
 	test_burst_scroll(board, &render);
+	test_follow_beam(board, &render);
 	test_bypass(board, render);
 
 	if (failures) {
