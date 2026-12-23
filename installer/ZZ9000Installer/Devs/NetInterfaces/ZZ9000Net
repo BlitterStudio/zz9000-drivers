@@ -1,4 +1,4 @@
-# $VER: ZZ9000Net 1.0 (30.07.2019)
+# $VER: ZZ9000Net 1.1 (23.12.2026)
 
 # The device name is mandatory
 device=ZZ9000Net.device
@@ -34,12 +34,12 @@ configure=dhcp
 # tracking down configuration errors.
 debug=yes
 
-# You can choose how much memory will be used when handling
-# incoming and outgoing network traffic for this device.
-# The default is to reserve 32 buffers of 1500 byte each, both
-# inbound and outbound traffic. Larger values may provide
-# better performance.
-#iprequests=32
+# Keep IPv4 reads queued during bursts of incoming traffic.
+# On systems short of buffers, lower this value or comment it
+# out to let the TCP/IP stack choose the receive queue depth.
+iprequests=128
+
+# Leave the transmit queue at the stack's default.
 #writerequests=32
 
 # For diagnostic and monitoring purposes it can be helpful to

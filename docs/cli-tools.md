@@ -123,11 +123,10 @@ MAC address, including a `mac` value from `ZZ9000.CFG`; `ENV:ZZ9K_MAC`
 overrides that address. `ENV:ZZ9K_INT2`, or `int2 = on` in `ZZ9000.CFG`,
 selects INT2 instead of the default INT6.
 
-When `Devs:NetInterfaces` exists, the installer offers a DHCP Roadshow
-NetInterface template, `Devs:NetInterfaces/ZZ9000Net`, and installs it by
-default. Edit that template if the network requires different settings. With
-another TCP/IP stack, skip the template and configure `ZZ9000Net.device`,
-unit 0, in that stack.
+The installer offers a DHCP template for Roadshow and AmiNetXDuo. It keeps
+an existing `Devs:NetInterfaces/ZZ9000Net` by default. See “Network and
+audio” in `ZZ9000Installer.guide` for receive queue settings. For other
+stacks, configure `ZZ9000Net.device`, unit 0, in the stack.
 
 ### ZZNetStats
 
@@ -156,6 +155,12 @@ Normal output includes `PacketsReceived`, `PacketsSent`, `BadData`,
 time. It also prints `FirmwareRXReady`, `FirmwareRXReserved`,
 `FirmwareRXBackpress`, `FirmwareRXDropped`, and `FirmwareRXPauseSent` when
 the board is present, plus special statistics supplied by the driver.
+
+If pings time out during uploads to the Amiga, compare `UnknownTypesReceived`
+and `FirmwareRXDropped` before and after the transfer. The former can rise
+when the stack runs out of queued reads, even if the firmware drops nothing.
+It also counts frames of unsupported types and failed copies, so it cannot
+identify a lost ping on its own.
 
 Use `MONITOR` before reproducing a network stall and redirect the output to a
 local file:

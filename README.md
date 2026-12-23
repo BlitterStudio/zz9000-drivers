@@ -17,7 +17,7 @@ the card's shared-memory layout before SDK services start.
 |---|---|
 | [Installer](installer/README.md) | The Commodore Installer drawer, release layout, and end-user installation flow. |
 | [Picasso96 graphics](#picasso96-graphics) | `ZZ9000.card`, monitor settings, acceleration, hardware VBlank, DPMS, P96 video overlay, and custom modelines. |
-| [Networking](#networking-and-diagnostics) | `ZZ9000Net.device`, the optional Roadshow `ZZ9000Net` template, `ZZNetReady`, and `ZZNetStats`. |
+| [Networking](#networking-and-diagnostics) | `ZZ9000Net.device`, the optional `ZZ9000Net` template for Roadshow and AmiNetXDuo, `ZZNetReady`, and `ZZNetStats`. |
 | [Board and command-line tools](docs/cli-tools.md) | `ZZDiag`, `ZZFwUpdate`, `ZZScanlines`, `ZZGamma`, and their command-line reference. |
 | [ZZCapture](ZZCapture/README.md) | Native-video timing observation and experimental A4000/C28 capture diagnostics. |
 | [aar-run](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md) | Shell and Workbench launcher for trusted ARM apps. It is built in the aar repository and ships with the SDK runtime. Each app instance gets its own claim. |
@@ -38,7 +38,7 @@ the card's shared-memory layout before SDK services start.
 4. Reboot after installing or replacing drivers.
 
 The installer places the drivers, tools, icons, optional Picasso96 settings,
-and optional Roadshow template. It also installs the SDK runtime. When AmiSSL
+and optional DHCP template. It also installs the SDK runtime. When AmiSSL
 5.27 or 6 is installed, it offers the AmiSSL builds for the detected CPU. The
 AmiSSL 6 core in the package is built on 6.2 and replaces any installed AmiSSL
 6 core. The AmigaGuide manuals go next to ZZTop and ZZPlay, or into the
@@ -151,11 +151,15 @@ precedence over the card file. Remove `ZZ9K_INT2`, `ZZ9K_MAC`,
 ## Networking and diagnostics
 
 `ZZ9000Net.device` is a SANA-II Ethernet driver and works with any SANA-II
-TCP/IP stack, including Roadshow, Miami DX, and AmiTCP. It programs the
+TCP/IP stack, including Roadshow, AmiNetXDuo, Miami DX, and AmiTCP. It programs the
 firmware multicast hash filter for joined groups. Several programs can have it
 open at once, for example a TCP/IP stack and ShapeShifter's network driver.
 Up to eight of them each get their own copy of a received frame of a type they
 read. `S2_READORPHAN` requests get the frames that no program reads.
+
+For Roadshow and AmiNetXDuo, see [network setup](installer/README.md#network-and-audio)
+to install the DHCP template or tune the receive queue without replacing
+your existing interface file.
 
 `ZZNetReady` reports whether the card is present and Ethernet has negotiated.
 `ZZNetStats` reports SANA-II counters and the firmware receive-backlog and drop
