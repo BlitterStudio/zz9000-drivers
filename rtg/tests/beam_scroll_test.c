@@ -258,7 +258,7 @@ static double copy_us(double bytes, int fast)
 {
 	if (!fast)
 		return 128 + bytes / 384;
-	return bytes <= 524288 ? bytes / 1536 : 524288 / 1536.0 + (bytes - 524288) / 640;
+	return bytes <= 524288 ? bytes / 1536 : 524288 / 1536.0 + (bytes - 524288) / 704;
 }
 
 /* Compare the copy of every row with the scan of the same row in this
@@ -312,7 +312,7 @@ static void test_follow_beam(struct BoardInfo b, const struct RenderInfo *r)
 	sim_start(10000, 1000000, 0, 0);
 	CHECK(scroll(&b, r, 0, 299, 0, 300, 1920, 720) == 0);
 	CHECK(scroll(&b, r, 0, 301, 0, 300, 1920, 720) > 1);
-	sim_start(8500, 1000000, 0, 0);
+	sim_start(7500, 1000000, 0, 0);
 	CHECK(scroll(&b, r, 0, 301, 0, 300, 1920, 720) == 1);
 
 	/* However fast or slow the copy, one that waited never meets the beam. */

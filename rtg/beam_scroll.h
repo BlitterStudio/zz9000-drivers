@@ -88,7 +88,7 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 	 * whole band scanned first. A top-down copy may follow the beam if it
 	 * can't catch up before the last row. No measured copy beats 1536
 	 * bytes/us for the first 512 KiB, the size of the card's L2 cache, or
-	 * 640 after that. Both copy a row in less than a scan line in every
+	 * 704 after that. Both copy a row in less than a scan line in every
 	 * mode, so the copy is closest to the beam on the last row. */
 	target = bottom;
 	if (dy <= y) {
@@ -96,7 +96,7 @@ static void zz_beam_scroll(const struct BoardInfo *b, const struct RenderInfo *r
 		uint32_t before = bytes - (uint32_t)w * bpp;
 
 		target += before <= 524288U ? before / 1536 :
-			341 + (before - 524288U) / 640;
+			341 + (before - 524288U) / 704;
 		if (target > limit)
 			target = limit > bottom ? limit : bottom;
 	}
