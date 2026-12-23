@@ -42,9 +42,6 @@ enum fe_place {
 };
 void fe_show(enum fe_place place);
 
-/* 10 Hz counter since start. */
-ULONG fe_ticks(void);
-
 /* The front end's window and screen (NULL before it opens), for the
  * native-screen tools that must hand the display back afterwards. */
 struct Window *fe_window(void);

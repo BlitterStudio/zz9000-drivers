@@ -137,7 +137,6 @@ void fe_flush(void);
 void fe_models_changed(void);
 void fe_pending_changed(void);
 void fe_show(enum fe_place place);
-ULONG fe_ticks(void);
 struct Window *fe_window(void);
 struct Screen *fe_screen(void);
 void fe_wait_begin(struct fe_wait *wait, BOOL *cancel);

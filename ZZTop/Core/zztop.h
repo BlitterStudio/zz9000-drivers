@@ -45,7 +45,7 @@ BOOL app_save(void);
  * when ZZTop opened (or last saved) and reload the card file. */
 BOOL app_revert(void);
 
-/* TRUE when ZZTop may exit. Asks Save / Keep until reboot / Discard /
+/* TRUE when ZZTop may exit. Asks Save / Keep unsaved / Discard /
  * Cancel when changes are pending. */
 BOOL app_quit_allowed(void);
 

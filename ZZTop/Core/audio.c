@@ -58,7 +58,6 @@ static BOOL calibration_pending;
 static BOOL log_on;
 static UWORD calibration_paula;
 static UWORD calibration_ax;
-static struct audio_meter meters[2];
 static char unavailable[80];
 static char last_error[96];
 static BPTR log_file;
@@ -410,7 +409,6 @@ void audio_init(void)
 	edit_generation = 0;
 	save_generation = 0;
 	calibration_pending = FALSE;
-	memset(meters, 0, sizeof(meters));
 	audio_clear_edits();
 	last_error[0] = 0;
 	(void)audio_open_control_plane();
@@ -582,14 +580,6 @@ BOOL audio_metering_available(void)
 	return available && (board.zz9k_caps & ZZ9K_CAP_AUDIO_METERING) != 0;
 }
 
-/* Copies the most recent framed meter state for the requested direction. */
-BOOL audio_get_meter(BOOL input, struct audio_meter *out)
-{
-	if (!out || !audio_metering_available())
-		return FALSE;
-	*out = meters[input ? 1 : 0];
-	return out->valid;
-}
 
 /* Treats only timeouts as applied-or-coalesced; all other results are hard errors. */
 static BOOL audio_write_accepted(int status, const char *ok, const char *pending,
@@ -1065,26 +1055,28 @@ BOOL audio_revert(char *msg, UWORD size)
 }
 
 /* Reads one complete meter frame and refuses torn or future multi-frame replies. */
-static void audio_read_meter(BOOL input)
+BOOL audio_get_meter(BOOL input, struct audio_meter *meter)
 {
 	ZZ9KAudioMeterReadPayload payload;
 	ZZ9KAudioMeterResultPayload result;
 	ZZ9KMailboxEntry reply;
-	struct audio_meter *meter = &meters[input ? 1 : 0];
 	ULONG direction = input ? ZZ9K_AUDIO_METER_DIRECTION_CAPTURE :
 		ZZ9K_AUDIO_METER_DIRECTION_OUTPUT;
+
+	if (!meter || !audio_metering_available())
+		return FALSE;
 
 	memset(&payload, 0, sizeof(payload));
 	zz9k_put_be32(payload.direction, direction);
 	zz9k_put_be32(payload.flags, ZZ9K_AUDIO_METER_RESULT_HOLD_RESET);
 	if (audio_mb_call(ZZ9K_OP_AUDIO_METER_READ, &payload,
 		sizeof(payload), &reply) != ZZ9K_STATUS_OK)
-		return;
+		return FALSE;
 	memcpy(&result, reply.payload.inline_data, sizeof(result));
 	if (zz9k_get_be32(result.direction) != direction ||
 		zz9k_get_be32(result.frame_count) != 1U ||
 		zz9k_get_be32(result.frame) != 0U)
-		return;
+		return FALSE;
 	meter->peak_left = zz9k_get_be32(result.peak_hold_ch1);
 	meter->peak_right = zz9k_get_be32(result.peak_hold_ch2);
 	meter->clip = zz9k_get_be32(result.clip_count);
@@ -1093,9 +1085,10 @@ static void audio_read_meter(BOOL input)
 	meter->limiter = zz9k_get_be32(result.gain_reduction_events);
 	meter->identity = zz9k_get_be32(result.identity);
 	meter->valid = TRUE;
+	return TRUE;
 }
 
-/* Advances calibration ACK and meter state machines independently of page visibility. */
+/* Calibration must finish even after the user leaves the Audio page. */
 void audio_tick(void)
 {
 	if (!available)
@@ -1107,9 +1100,5 @@ void audio_tick(void)
 		audio_text(last_error, sizeof(last_error),
 			"Calibration committed - Save to persist");
 		app_models_changed();
-	}
-	if (audio_metering_available() && (fe_ticks() % 3U) == 0) {
-		audio_read_meter(FALSE);
-		audio_read_meter(TRUE);
 	}
 }

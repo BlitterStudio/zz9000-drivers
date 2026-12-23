@@ -22,6 +22,12 @@ struct board {
 	UWORD fw_caps;          /* ZZ_REG_FW_CAPABILITIES */
 	ULONG zz9k_caps;        /* zz9k.library ZZ9KQueryCaps bits, 0 without */
 	BOOL zz9k_library;      /* zz9k.library opened and answered */
+	/* The card can gate the RasterIX clock (config key 47 present);
+	 * fixed per boot and read once at startup. */
+	BOOL has_rasterix_clock;
+	/* The card can scale the ARM CPU clock (config key 48 present);
+	 * fixed per boot and read once at startup. */
+	BOOL has_cpu_clock;
 	/* Build id text from zzcfg_build_id_text, read once at startup; empty
 	 * when the firmware reports none. */
 	char fw_build[ZZ_CFG_BUILD_ID_TEXT_SIZE];
@@ -90,6 +96,22 @@ void board_set_scanline_parity(UWORD parity);
  * it only when board_gamma() is nonzero. */
 UWORD board_gamma(void);
 void board_set_gamma(UWORD hundredths);
+
+/* RasterIX renderer clock. board_rasterix_clock returns the live
+ * ZZ_CFG_RASTERIX_CLOCK_* bits, and 0 without board.has_rasterix_clock;
+ * board_set_rasterix_clock then does nothing. */
+UWORD board_rasterix_clock(void);
+void board_set_rasterix_clock(BOOL always_on);
+
+/* Set in board_cpu_clock's result when the firmware no longer reports the
+ * clock. The policy bits then hold the last one read. */
+#define BOARD_CPU_CLOCK_LOST 0x8000U
+
+/* ARM CPU clock. board_cpu_clock returns the live ZZ_CFG_CPU_CLOCK_*
+ * state, and 0 without board.has_cpu_clock. The setter checks the policy
+ * readback, not the instantaneous frequency. */
+UWORD board_cpu_clock(void);
+BOOL board_set_cpu_clock(UWORD policy);
 
 /* Re-read the identity registers `reads` times and count mismatches
  * plus impossible values: a read-only Zorro bus integrity probe. */

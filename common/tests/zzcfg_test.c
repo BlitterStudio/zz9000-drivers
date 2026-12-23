@@ -121,7 +121,8 @@ static const char *firmware_keys[] = {
     "videocap_crop_v", "videocap_phase", "videocap_c28_phase",
     "videocap_width", "videocap_height",
     "scanline_mode", "scanline_parity", "gamma", "int2", "mac",
-    "offscreen_bitmaps", "video_overlay", "hdf", NULL
+    "offscreen_bitmaps", "video_overlay", "rasterix_clock", "cpu_clock",
+    "hdf", NULL
 };
 
 static void test_capture_phase_preservation(void)
@@ -206,6 +207,9 @@ static void defaults(struct zzcfg_values *v)
     v->videocap_crop_v = ZZCFG_VIDEOCAP_CROP_V_COMPAT;
     v->offscreen_bitmaps = 1;
     v->video_overlay = 1;
+    v->rasterix_clock_present = 1;
+    v->cpu_clock = ZZ_CPU_CLOCK_PERFORMANCE;
+    v->cpu_clock_present = 1;
 }
 
 static int has_exact_line(const char *text, const char *line)
@@ -421,6 +425,104 @@ static void test_gamma(void)
         check(!staged.gamma_present,
               "invalid gamma value leaves the key absent");
     }
+}
+
+static void test_rasterix_clock(void)
+{
+    static const char *bad[] = { "off", "auto2", "1", "always" };
+    struct zzcfg_values staged;
+    char text[ZZCFG_MAX_SIZE], input[64];
+    UWORD len;
+    unsigned i;
+
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text("RasterIX_Clock = ON\n",
+        (UWORD)strlen("RasterIX_Clock = ON\n"), &staged);
+    check(staged.rasterix_clock_present && staged.rasterix_clock == 1,
+          "rasterix_clock = on is read case-insensitively");
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && has_exact_line(text, "rasterix_clock = on"),
+          "always on survives a rewrite");
+
+    staged.rasterix_clock = 0;
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && has_exact_line(text, "rasterix_clock = auto"),
+          "an explicit auto is written");
+
+    memset(&staged, 0, sizeof(staged));
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && strstr(text, "rasterix_clock") == NULL,
+          "an absent rasterix_clock stays absent");
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        snprintf(input, sizeof(input), "rasterix_clock = %s\n", bad[i]);
+        zzcfg_parse_text(input, (UWORD)strlen(input), &staged);
+        check(!staged.rasterix_clock_present,
+              "an unknown rasterix_clock value leaves the key absent");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text("rasterix_clock = on\nrasterix_clock = sometimes\n",
+        (UWORD)strlen("rasterix_clock = on\nrasterix_clock = sometimes\n"),
+        &staged);
+    check(staged.rasterix_clock_present && staged.rasterix_clock == 1,
+          "a later bad line does not undo a valid one");
+}
+
+static void test_cpu_clock(void)
+{
+    static const struct {
+        const char *input;
+        UWORD policy;
+        const char *line;
+    } good[] = {
+        { "cpu_clock = auto\n", ZZ_CPU_CLOCK_AUTO, "cpu_clock = auto" },
+        { "CPU_Clock = Performance\n", ZZ_CPU_CLOCK_PERFORMANCE,
+          "cpu_clock = performance" },
+        { "cpu_clock = powersave\n", ZZ_CPU_CLOCK_POWERSAVE,
+          "cpu_clock = powersave" }
+    };
+    static const char *bad[] = { "on", "1", "power_save", "performance2" };
+    const char *later_bad = "cpu_clock = powersave\ncpu_clock = turbo\n";
+    struct zzcfg_values staged, reloaded;
+    char text[ZZCFG_MAX_SIZE], input[64];
+    UWORD len;
+    unsigned i;
+
+    for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        zzcfg_parse_text(good[i].input, (UWORD)strlen(good[i].input), &staged);
+        check(staged.cpu_clock_present && staged.cpu_clock == good[i].policy,
+              "cpu_clock policy is read");
+        len = zzcfg_generate(&staged, text, sizeof(text));
+        check(len > 0 && has_exact_line(text, good[i].line),
+              "cpu_clock is written in canonical form");
+        memset(&reloaded, 0, sizeof(reloaded));
+        zzcfg_parse_text(text, len, &reloaded);
+        check(reloaded.cpu_clock_present &&
+              reloaded.cpu_clock == good[i].policy,
+              "cpu_clock survives a round trip");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && strstr(text, "cpu_clock") == NULL,
+          "an absent cpu_clock stays absent");
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        snprintf(input, sizeof(input), "cpu_clock = %s\n", bad[i]);
+        zzcfg_parse_text(input, (UWORD)strlen(input), &staged);
+        check(!staged.cpu_clock_present,
+              "an unknown cpu_clock value leaves the key absent");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text(later_bad, (UWORD)strlen(later_bad), &staged);
+    check(staged.cpu_clock_present &&
+          staged.cpu_clock == ZZ_CPU_CLOCK_POWERSAVE,
+          "a later bad cpu_clock line does not undo a valid one");
 }
 
 /* Issue #131: the Settings HDF field shows what firmware boots, and
@@ -717,6 +819,8 @@ int main(void)
     test_build_id();
     test_scroll_profile();
     test_gamma();
+    test_rasterix_clock();
+    test_cpu_clock();
     test_fast_ram_status();
     test_hdf_gadget_off();
     test_capture_phase_preservation();

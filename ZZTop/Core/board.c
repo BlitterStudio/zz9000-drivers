@@ -8,6 +8,7 @@
 #include <exec/types.h>
 #include <libraries/configvars.h>
 #include <proto/exec.h>
+#include <proto/dos.h>
 #include <proto/expansion.h>
 
 #include <stdio.h>
@@ -23,10 +24,22 @@ static WORD temp_smooth = -32768;   /* sentinel: no sample yet */
 static WORD temp_min = 32767;
 static WORD temp_max = -32768;
 
+/* The config query's selected key is shared with other tasks. */
+static UWORD query_live(UWORD key, UWORD *present)
+{
+	UWORD value;
+
+	Forbid();
+	value = zzcfg_query((ULONG)board.regs, key, present);
+	Permit();
+	return value;
+}
+
 BOOL board_find(void)
 {
 	struct Library *ExpansionBase;
 	struct ConfigDev *cd;
+	UWORD rasterix_present = 0, cpu_clock_present = 0;
 
 	ExpansionBase = OpenLibrary((CONST_STRPTR)"expansion.library", 0);
 	if (!ExpansionBase) return FALSE;
@@ -46,7 +59,15 @@ BOOL board_find(void)
 	/* The config query's selected key is shared with other tasks. */
 	Forbid();
 	zzcfg_build_id_text((ULONG)board.regs, board.fw_build);
+	if (board_has_cfg()) {
+		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_RASTERIX_CLOCK,
+			&rasterix_present);
+		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_CPU_CLOCK,
+			&cpu_clock_present);
+	}
 	Permit();
+	board.has_rasterix_clock = rasterix_present == 1;
+	board.has_cpu_clock = cpu_clock_present == 1;
 	return TRUE;
 }
 
@@ -187,6 +208,43 @@ UWORD board_gamma(void)
 void board_set_gamma(UWORD hundredths)
 {
 	board_write16(ZZ_REG_GAMMA, hundredths);
+}
+
+UWORD board_rasterix_clock(void)
+{
+	return board.has_rasterix_clock ?
+		query_live(ZZ_CFG_KEY_RASTERIX_CLOCK, NULL) : 0;
+}
+
+void board_set_rasterix_clock(BOOL always_on)
+{
+	if (board.has_rasterix_clock)
+		board_write16(ZZ_REG_RASTERIX_CLOCK, always_on ? 1 : 0);
+}
+
+UWORD board_cpu_clock(void)
+{
+	static UWORD last_policy;
+	UWORD value, present = 0;
+
+	if (!board.has_cpu_clock)
+		return 0;
+	value = query_live(ZZ_CFG_KEY_CPU_CLOCK, &present);
+	if (present != 1)
+		return (UWORD)(BOARD_CPU_CLOCK_LOST | last_policy);
+	last_policy = value & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
+	return value;
+}
+
+BOOL board_set_cpu_clock(UWORD policy)
+{
+	if (!board.has_cpu_clock || (board_cpu_clock() & BOARD_CPU_CLOCK_LOST))
+		return FALSE;
+	board_write16(ZZ_REG_CPU_CLOCK, policy);
+	/* Allow the firmware to finish a pending PLL relock before readback. */
+	Delay(1);
+	return (board_cpu_clock() &
+		(BOARD_CPU_CLOCK_LOST | ZZ_CFG_CPU_CLOCK_POLICY_MASK)) == policy;
 }
 
 ULONG board_register_probe(UWORD reads)

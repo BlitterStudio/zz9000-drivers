@@ -57,6 +57,29 @@ int main(void)
 	check(model.scenes[2].lpf == 16000,
 		"scenes keep their CFG-seeded values");
 
+	/* Opening read failed: the first frame is the baseline, so events
+	 * from before the page opened are not counted, later ones are. */
+	{
+		struct audio_meter opening;
+		struct audio_meter frame;
+
+		memset(&opening, 0, sizeof(opening));
+		memset(&frame, 0, sizeof(frame));
+		audio_meter_baseline(&opening, &frame);
+		check(!opening.valid, "no baseline without a frame");
+		frame.valid = 1;
+		frame.clip = 40;
+		frame.peak_left = 0x8000;
+		audio_meter_baseline(&opening, &frame);
+		check(audio_meter_delta(frame.clip, opening.clip) == 0,
+			"old events not counted");
+		check(frame.peak_left == 0x8000, "current level kept");
+		frame.clip = 43;
+		audio_meter_baseline(&opening, &frame);
+		check(audio_meter_delta(frame.clip, opening.clip) == 3,
+			"later events counted");
+	}
+
 	if (failures)
 		return 1;
 	puts("zztop_audio_model_test: all checks passed");

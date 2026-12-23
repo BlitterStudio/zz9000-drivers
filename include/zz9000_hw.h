@@ -153,6 +153,16 @@
  * the firmware or the bitstream has no gamma LUT. */
 #define ZZ_REG_GAMMA             0x64
 
+/* RasterIX renderer clock policy: 0 = Auto (the clock stops while the
+ * renderer is idle), 1 = Always on. Write it only when config key 47
+ * (ZZ_CFG_KEY_RASTERIX_CLOCK) is present; the state reads back there. */
+#define ZZ_REG_RASTERIX_CLOCK    0x138
+
+/* ARM CPU clock policy, a ZZ_CPU_CLOCK_* value (zzcfg_query.h). Write it
+ * only when config key 48 (ZZ_CFG_KEY_CPU_CLOCK) is present; the state
+ * reads back there. */
+#define ZZ_REG_CPU_CLOCK         0x13C
+
 /* ZZ9000.CFG interface (firmware >= 2.3, issue #33). Key ids, file
  * statuses and the client API live in common/zzcfg_amiga.h. */
 #define ZZ_REG_CONFIG_KEY        0xE8
