@@ -1389,12 +1389,6 @@ void fe_show(enum fe_place place)
 	gt_show_page(place == FE_PLACE_CAPTURE ? GT_PAGE_CAPTURE : GT_PAGE_SYSTEM);
 }
 
-/* Return the frontend timer tick count. */
-ULONG fe_ticks(void)
-{
-	return gt_ticks();
-}
-
 /* Return the frontend window for core drawing helpers. */
 struct Window *fe_window(void)
 {

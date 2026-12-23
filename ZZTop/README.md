@@ -50,7 +50,7 @@ Changes have one of three effects.
 
 | Effect | Settings |
 |---|---|
-| Live | Scanlines, output gamma, live picture alignment and sampling, capture geometry where supported, and audio controls |
+| Live | Scanlines, output gamma, the CPU and RasterIX clocks where supported, live picture alignment and sampling, capture geometry where supported, and audio controls |
 | After a reboot | Fast RAM |
 | After a power cycle | Native-output profile, sampling mode, interrupt, MAC address, SD-card boot image, and RTG options |
 
@@ -60,13 +60,20 @@ repairs any non-audio settings that the firmware audio save replaced, rereads
 file. The status line says reboot when only Fast RAM changed, and power-cycle
 when any other boot-time setting changed.
 
-**Revert** restores the saved live capture, scanline, gamma, and audio state,
-then reloads the settings file. If a restore fails, ZZTop reports the failure
-and does not treat the previous state as known.
+**Revert** restores the saved live capture, scanline, gamma, CPU clock,
+RasterIX clock, and audio state, then reloads the settings file. If a restore
+fails, ZZTop reports the failure and does not treat the previous state as
+known.
 
-When quitting with live or audio changes, select **Save**, **Keep until
-reboot**, **Discard**, or **Cancel**. With card-file-only changes, the choices
-are **Save**, **Discard**, and **Cancel**.
+When quitting with live or audio changes, select **Save**, **Keep unsaved**,
+**Discard**, or **Cancel**. With card-file-only changes, the choices are
+**Save**, **Discard**, and **Cancel**.
+
+**Keep unsaved** leaves the live changes in place without writing them. An
+Amiga warm reset does not restart the card, so unsaved CPU and RasterIX clock
+choices stay in effect until the card restarts, for example at a power cycle.
+Output gamma is different: an Amiga reset restores the curve the card loaded
+when it started.
 
 `ZZ9000.CFG` handling requires firmware 2.3 or later. ZZTop keeps fields it did
 not change when it rewrites the file. Firmware keeps the previous card file as
@@ -75,7 +82,11 @@ would exceed the firmware file limit is rejected.
 
 ## Status
 
-Status is read-only and refreshes the health values twice per second. It shows:
+Status is read-only. It reads the health values twice per second and updates
+the display at the same rate. While the CPU clock policy is **Auto**, it
+updates the display when you open the page and then every 6 seconds. On an RTG
+screen each update is drawing work for the card, and Auto needs 5 seconds
+without work to reach 400 MHz. It shows:
 
 - card model and Zorro II or Zorro III bus;
 - firmware version, its build id when the firmware reports one, and advertised
@@ -83,7 +94,13 @@ Status is read-only and refreshes the health values twice per second. It shows:
 - FPGA temperature, its minimum and maximum since ZZTop started, `VCCINT`, and
   `VCCAUX`;
 - ZZ9000AX/audio availability and native-video signal information;
-- SD-card boot state and `ZZ9000.CFG` read status and size; and
+- SD-card boot state and `ZZ9000.CFG` read status and size;
+- under **Clocks**, where supported, the ARM CPU frequency (400, 500, or
+  667 MHz) and whether the RasterIX clock is awake or asleep. The values are
+  read just before an update, so in **Auto** the first reading after you open
+  the page is usually 667 MHz and later ones show the idle frequency. **CPU
+  control lost** means the firmware can no longer change or report the CPU
+  clock until the card restarts; and
 - a notice for pending changes.
 
 ## Display
@@ -168,7 +185,8 @@ available only for a transient audio-control-plane response failure.
 - **Mix limit** shows the weighted combined level against the limit.
 - **Meters** show output left/right and input left/right peaks in `-60..0`
   dBFS, plus output clipping, underruns, limiter activity, input clipping, and
-  overruns since the page opened.
+  overruns since the page opened. ZZTop reads the meters every 300 ms
+  while Audio is visible and stops when you leave the page.
 
 Save asks the firmware to persist the audio state. Meter values need the
 separate audio-metering capability.
@@ -192,9 +210,9 @@ calibration.
 
 ## System
 
-System settings other than Fast RAM apply after a power cycle. Fast RAM
-applies after a reboot. The page is disabled when firmware configuration
-support is unavailable.
+The CPU clock and RasterIX clock choices apply at once. Fast RAM applies after
+a reboot, and the other System settings apply after a power cycle. The page is
+disabled when firmware configuration support is unavailable.
 
 | Group | Controls and settings |
 |---|---|
@@ -203,6 +221,8 @@ support is unavailable.
 | SD card boot | **Boot from an SD card image** and an image filename in the microSD root. An empty setting leaves the firmware default, `zz9000.hdf`; disabled boot writes `hdf = off`. |
 | Graphics | **Off-screen bitmaps in card memory (for incompatible software)** and **Video overlay window (needed by in-window ZZPlay)**. Both default to on. |
 | Memory | **Zorro III Fast RAM**, with a status that shows On, Off, a pending reboot, or a fail-closed boot result. |
+| CPU clock | **Auto** (the default) runs the card's ARM CPU at 667 MHz while busy, at 500 MHz after 500 ms without work, and at 400 MHz after 5 seconds without work. Drawing on the card's screen, SDK requests, bursts of network traffic and audio in use count as work. On cards whose clock setup cannot provide 400 MHz, Auto stops at 500 MHz. If the PLL fails to lock, the CPU stays at 500 MHz and clock control is unavailable until the card restarts. **Performance** keeps it at 667 MHz. **Power saving** keeps it at 500 MHz. Choose a policy and click **Save** to keep it across cold boots. Without a `cpu_clock` line, the firmware uses Auto. On cards without clock control, ZZTop hides the choice and preserves any existing line. |
+| RasterIX clock | **Auto** (the default) stops the 3D renderer's clock while it is idle; **Always on** keeps it running. The control appears only on a Zorro III card whose firmware and bitstream support clock gating, and is labelled **RasterIX** when it shares a row with **CPU clock**. Save writes `rasterix_clock = auto` or `on`; on other cards ZZTop keeps an existing line unchanged. |
 
 `ENV:ZZ9K_INT2` and a valid `ENV:ZZ9K_MAC` override their card-file values.
 For either, select **Use it** to adopt the value or **Remove** to delete both
@@ -362,6 +382,8 @@ Automatic are omitted or commented out when saved.
 | `scanline_parity` | `0` or `1` |
 | `gamma` | `0.20..5.00`; set live on the Display page or with `ZZGamma` |
 | `int2`, `offscreen_bitmaps`, `video_overlay`, `fast_ram` | `on` or `off` |
+| `rasterix_clock` | `auto` (default) or `on` (always on) |
+| `cpu_clock` | `auto` (default), `performance` or `powersave` |
 | `mac` | Six hexadecimal octets separated by `:` or `-` |
 | `hdf` | Image filename in the microSD root, or `off` |
 

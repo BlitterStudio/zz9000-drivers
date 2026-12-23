@@ -31,34 +31,46 @@
  * wall clock so slow mailbox replies count too. */
 #define AUDIO_SAVE_TIMEOUT_TICKS (TICKS_PER_SECOND * 15)
 
-/* Scanline registers and the applied gamma as they were when ZZTop
- * opened or last saved: Revert and Discard put them back to exactly
- * this. A gamma anchor of 0 means the card has no gamma LUT. */
+/* Scanline registers, the applied gamma and the clock policies as they
+ * were when ZZTop opened or last saved: Revert and Discard put them back
+ * to exactly this. A gamma anchor of 0 means the card has no gamma LUT. */
 static UWORD scan_mode_anchor, scan_parity_anchor, gamma_anchor;
+static UWORD rasterix_anchor, cpu_clock_anchor;
 
 /* An audio save in flight or a repair still owed (see file comment). */
 static struct settings_guard guard;
 static BOOL audio_save_running;
+
+/* Only the policy is a setting, not the current frequency. */
+static UWORD cpu_clock_policy(void)
+{
+	return board_cpu_clock() & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
+}
 
 void app_init(void)
 {
 	scan_mode_anchor = board_scanline_mode();
 	scan_parity_anchor = board_scanline_parity();
 	gamma_anchor = board_gamma();
+	rasterix_anchor = board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON;
+	cpu_clock_anchor = cpu_clock_policy();
 }
 
-static BOOL display_live_pending(void)
+static BOOL register_live_pending(void)
 {
 	return board_scanline_mode() != scan_mode_anchor ||
 		board_scanline_parity() != scan_parity_anchor ||
-		(gamma_anchor && board_gamma() != gamma_anchor);
+		(gamma_anchor && board_gamma() != gamma_anchor) ||
+		(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) !=
+			rasterix_anchor ||
+		cpu_clock_policy() != cpu_clock_anchor;
 }
 
 void app_pending(struct app_pending *out)
 {
 	out->card = settings_dirty_count();
 	out->reboot = settings_reboot_count();
-	out->live = display_live_pending() || video_live_pending();
+	out->live = register_live_pending() || video_live_pending();
 	/* An unfinished audio save transaction keeps Save available. */
 	out->audio = audio_pending() || audio_save_running || guard.valid;
 }
@@ -239,6 +251,12 @@ BOOL app_revert(void)
 	board_set_scanline_parity(scan_parity_anchor);
 	if (gamma_anchor && board_gamma() != gamma_anchor)
 		board_set_gamma(gamma_anchor);
+	board_set_rasterix_clock(rasterix_anchor != 0);
+	if (cpu_clock_policy() != cpu_clock_anchor &&
+	    !board_set_cpu_clock(cpu_clock_anchor)) {
+		fe_status("Could not restore the CPU clock policy.");
+		ok = FALSE;
+	}
 	if (ok && audio_pending() && !audio_revert(msg, sizeof(msg))) {
 		fe_status("%s", msg);
 		ok = FALSE;
@@ -273,12 +291,14 @@ BOOL app_quit_allowed(void)
 
 	if (p.live || p.audio) {
 		/* Live changes are already on the card's hardware: they can be
-		 * kept until the next reboot without saving. */
-		choice = fe_ask("Save|Keep until reboot|Discard|Cancel",
+		 * left there without saving. An Amiga warm reset does not
+		 * undo the clock policies. */
+		choice = fe_ask("Save|Keep unsaved|Discard|Cancel",
 			"You have unsaved changes.\n\n"
-			"Save writes them to the card. Keep until reboot leaves "
-			"the live changes running without saving them%s. Discard "
-			"puts everything back as it was.",
+			"Save writes them to the card. Keep unsaved leaves "
+			"the live changes running without saving them%s. Clock "
+			"choices then last until the card restarts, even through "
+			"an Amiga reset. Discard puts everything back as it was.",
 			p.card ? " (other edits are lost)" : "");
 		switch (choice) {
 		case 1: return app_save();

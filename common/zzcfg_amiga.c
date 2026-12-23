@@ -595,6 +595,25 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
                 v->gamma = (UWORD)hundredths;
                 v->gamma_present = 1;
             }
+        } else if (zzcfg_str_eq_ci(key, "rasterix_clock")) {
+            if (zzcfg_str_eq_ci(value, "auto")) {
+                v->rasterix_clock = 0;
+                v->rasterix_clock_present = 1;
+            } else if (zzcfg_str_eq_ci(value, "on")) {
+                v->rasterix_clock = 1;
+                v->rasterix_clock_present = 1;
+            }
+        } else if (zzcfg_str_eq_ci(key, "cpu_clock")) {
+            if (zzcfg_str_eq_ci(value, "auto")) {
+                v->cpu_clock = ZZ_CPU_CLOCK_AUTO;
+                v->cpu_clock_present = 1;
+            } else if (zzcfg_str_eq_ci(value, "performance")) {
+                v->cpu_clock = ZZ_CPU_CLOCK_PERFORMANCE;
+                v->cpu_clock_present = 1;
+            } else if (zzcfg_str_eq_ci(value, "powersave")) {
+                v->cpu_clock = ZZ_CPU_CLOCK_POWERSAVE;
+                v->cpu_clock_present = 1;
+            }
         } else if (zzcfg_str_eq_ci(key, "int2")) {
             if (zzcfg_str_eq_ci(value, "on") || zzcfg_str_eq_ci(value, "1"))
                 v->int2 = 1;
@@ -1020,6 +1039,10 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
 {
     static const char *sample_names[] = { "average", "even", "odd" };
     static const char *vsync_names[] = { "off", "pal", "ntsc" };
+    /* Indexed by ZZ_CPU_CLOCK_*. */
+    static const char *cpu_clock_names[] = {
+        "auto", "performance", "powersave"
+    };
     UWORD sample = (v->videocap_sample <= 2) ? v->videocap_sample : 0;
     UWORD profile = zzcfg_profile_sanitize(v->videocap_profile,
         v->firmware_capabilities);
@@ -1027,6 +1050,8 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
     const char *profile_prefix = v->videocap_profile_present ? "" : "#";
     char video_config[128];
     char fast_ram_config[24];
+    char rasterix_config[24];
+    char cpu_clock_config[32];
     int n;
 
     zzcfg_profile_to_legacy(profile, &legacy_pal, &legacy_full, &legacy_vsync);
@@ -1051,6 +1076,20 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         fast_ram_config[0] = '\0';
     }
 
+    if (v->rasterix_clock_present) {
+        snprintf(rasterix_config, sizeof(rasterix_config),
+            "rasterix_clock = %s\n", v->rasterix_clock ? "on" : "auto");
+    } else {
+        rasterix_config[0] = '\0';
+    }
+
+    if (v->cpu_clock_present) {
+        snprintf(cpu_clock_config, sizeof(cpu_clock_config),
+            "cpu_clock = %s\n", cpu_clock_names[v->cpu_clock]);
+    } else {
+        cpu_clock_config[0] = '\0';
+    }
+
     /* Share the firmware's 8 KiB budget with all eight audio scenes.
      * Keep help in the manual rather than expanding a valid audio-save
      * file past the boot parser's limit with per-setting comments. */
@@ -1071,6 +1110,8 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         "%s"
         "offscreen_bitmaps = %s\n"
         "video_overlay = %s\n"
+        "%s"
+        "%s"
         "%smac = %s\n"
         "%shdf = %s\n",
         video_config,
@@ -1096,6 +1137,8 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         fast_ram_config,
         v->offscreen_bitmaps ? "on" : "off",
         v->video_overlay ? "on" : "off",
+        rasterix_config,
+        cpu_clock_config,
         v->mac[0] ? "" : "#", v->mac[0] ? v->mac : "68:82:F2:00:00:01",
         v->hdf[0] ? "" : "#", v->hdf[0] ? v->hdf : ZZCFG_HDF_DEFAULT);
 

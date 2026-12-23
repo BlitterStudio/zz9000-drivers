@@ -10,6 +10,28 @@
 
 #include "audio.h"
 
+/*
+ * Meter counters accumulate on the card, so the page shows them relative to
+ * an opening frame. If the read at page opening failed, the first frame
+ * that arrives becomes the baseline; a set baseline is never replaced.
+ */
+static inline void audio_meter_baseline(struct audio_meter *opening,
+	const struct audio_meter *frame)
+{
+	if (!opening->valid && frame->valid)
+		*opening = *frame;
+}
+
+/* Events since the baseline; a counter below it was reset on the card. */
+static inline ULONG audio_meter_delta(ULONG current, ULONG opening)
+{
+	if (current >= opening)
+		return current - opening;
+	if (current != 0)
+		return 1;
+	return 0;
+}
+
 struct audio_model {
 	struct audio_scene scenes[AUDIO_SCENE_COUNT];
 	UWORD active;

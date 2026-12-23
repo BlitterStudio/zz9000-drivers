@@ -126,12 +126,26 @@ struct board board;
 static UWORD live_scan_mode = 2, live_scan_parity = 1;
 /* Applied gamma from config key 35; 0 = no LUT on this card. */
 static UWORD live_gamma = 180;
+/* RasterIX clock: whether the card can gate it, and its key 47 state. */
+static BOOL rasterix_supported;
+static UWORD live_rasterix;
+/* CPU clock: whether the card can scale it, and its key 48 state. */
+static BOOL cpu_clock_supported;
+static UWORD live_cpu_clock;
 
 BOOL board_has_cfg(void) { return TRUE; }
 BOOL board_has_cap(UWORD bit) { return (board.fw_caps & bit) != 0; }
 UWORD board_scanline_mode(void) { return live_scan_mode; }
 UWORD board_scanline_parity(void) { return live_scan_parity; }
 UWORD board_gamma(void) { return live_gamma; }
+UWORD board_rasterix_clock(void)
+{
+	return board.has_rasterix_clock ? live_rasterix : 0;
+}
+UWORD board_cpu_clock(void)
+{
+	return board.has_cpu_clock ? live_cpu_clock : 0;
+}
 
 /* ---- dos doubles: no ENV: variables ---- */
 
@@ -160,6 +174,8 @@ static void load(const char *text)
 	memset(&board, 0, sizeof(board));
 	board.fw_version = 0x0208;
 	board.fw_caps = ZZ_FW_CAP_VIDEOCAP_PROFILE;
+	board.has_rasterix_clock = rasterix_supported;
+	board.has_cpu_clock = cpu_clock_supported;
 	card_set(text);
 	card_sync_saves();
 	saves_seen = 0;
@@ -450,6 +466,91 @@ static void test_gamma_live_field(void)
 	live_gamma = 180;
 }
 
+/* The RasterIX clock is live like gamma: the live policy sits behind an
+ * absent key, a choice is written explicitly and needs no reboot. */
+static void test_rasterix_clock_live_field(void)
+{
+	rasterix_supported = TRUE;
+	live_rasterix = ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON |
+		ZZ_CFG_RASTERIX_CLOCK_ASLEEP;
+	reset("int2 = off\n");
+	check(!cfg.edit.rasterix_clock_present && cfg.edit.rasterix_clock == 1,
+		"absent key shows the live policy, not the sleep bit");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "unrelated save succeeds");
+	check(strstr(card, "rasterix_clock") == NULL,
+		"live policy is not persisted unless chosen");
+
+	reset("rasterix_clock = on\n");
+	settings_set(CFG_RASTERIX_CLOCK, 0);
+	check(settings_dirty_count() == 1, "switching to Auto is dirty");
+	check(settings_reboot_count() == 0, "RasterIX clock needs no reboot");
+	settings_set(CFG_RASTERIX_CLOCK, 1);
+	check(settings_dirty_count() == 0,
+		"switching back to the saved choice clears the edit");
+	settings_set(CFG_RASTERIX_CLOCK, 0);
+	check(settings_save() == FWUP_OK, "Auto save succeeds");
+	check(has_line(card, "rasterix_clock = auto"), "Auto written");
+}
+
+/* The CPU clock is live like the RasterIX clock: only the policy bits of
+ * the live state show behind an absent key, and a choice needs no reboot.
+ * The live state here is the one at 400 MHz, with a reserved bit set. */
+static void test_cpu_clock_live_field(void)
+{
+	cpu_clock_supported = TRUE;
+	live_cpu_clock = ZZ_CPU_CLOCK_AUTO | ZZ_CFG_CPU_CLOCK_LOW |
+		ZZ_CFG_CPU_CLOCK_DEEP | 0x0100;
+	reset("int2 = off\n");
+	check(!cfg.edit.cpu_clock_present &&
+		cfg.edit.cpu_clock == ZZ_CPU_CLOCK_AUTO,
+		"absent key shows the live policy without the frequency bits");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "unrelated save succeeds");
+	check(strstr(card, "cpu_clock") == NULL,
+		"live CPU policy is not persisted unless chosen");
+
+	reset("cpu_clock = performance\n");
+	settings_set(CFG_CPU_CLOCK, ZZ_CPU_CLOCK_POWERSAVE);
+	check(settings_dirty_count() == 1, "switching policy is dirty");
+	check(settings_reboot_count() == 0, "CPU clock needs no reboot");
+	settings_set(CFG_CPU_CLOCK, ZZ_CPU_CLOCK_PERFORMANCE);
+	check(settings_dirty_count() == 0,
+		"switching back to the saved policy clears the edit");
+	settings_set(CFG_CPU_CLOCK, ZZ_CPU_CLOCK_POWERSAVE);
+	check(settings_save() == FWUP_OK, "Power saving save succeeds");
+	check(has_line(card, "cpu_clock = powersave"), "Power saving written");
+	check(cfg.saved.cpu_clock_present &&
+		cfg.saved.cpu_clock == ZZ_CPU_CLOCK_POWERSAVE,
+		"reloaded model shows the saved policy");
+}
+
+/* A card without clock control hides the controls but must keep the lines
+ * through ordinary saves and the audio-save repair. */
+static void test_clocks_unsupported_preserved(void)
+{
+	struct settings_guard guard;
+
+	rasterix_supported = FALSE;
+	cpu_clock_supported = FALSE;
+	reset("int2 = off\nrasterix_clock = on\ncpu_clock = auto\n");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "save succeeds");
+	check(has_line(card, "rasterix_clock = on"),
+		"unsupported card keeps the RasterIX choice");
+	check(has_line(card, "cpu_clock = auto"),
+		"unsupported card keeps the CPU clock choice");
+
+	check(settings_guard_begin(&guard), "snapshot taken");
+	card_set("int2 = on\naudio_baseline = 9248\n");
+	check(settings_guard_end(&guard) == FWUP_OK, "guard repair saved");
+	card_sync_saves();
+	check(has_line(card, "rasterix_clock = on"),
+		"audio Save rewrite does not drop the RasterIX choice");
+	check(has_line(card, "cpu_clock = auto"),
+		"audio Save rewrite does not drop the CPU clock choice");
+}
+
 int main(void)
 {
 	test_dirty_tracks_value_not_touch();
@@ -461,6 +562,9 @@ int main(void)
 	test_guard_survives_failed_post_save_read();
 	test_fast_ram_status_shows_pending_after_save();
 	test_gamma_live_field();
+	test_rasterix_clock_live_field();
+	test_cpu_clock_live_field();
+	test_clocks_unsupported_preserved();
 	if (failures) {
 		printf("zztop_settings_test: %d failure(s)\n", failures);
 		return 1;

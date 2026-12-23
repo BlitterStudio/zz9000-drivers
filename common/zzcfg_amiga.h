@@ -111,6 +111,14 @@ struct zzcfg_values {
      * disable accelerated paths for anyone who opens Settings. */
     UWORD offscreen_bitmaps; /* 0-1, default 1 */
     UWORD video_overlay;     /* 0-1, default 1 */
+    /* RasterIX renderer clock: 0 = auto, 1 = on (always on). Absent means
+     * auto and stays omitted; a card without clock gating keeps the line. */
+    UWORD rasterix_clock;
+    UWORD rasterix_clock_present;
+    /* ARM CPU clock: a ZZ_CPU_CLOCK_* policy. Absent means auto and
+     * stays omitted; a card without clock scaling keeps the line. */
+    UWORD cpu_clock;
+    UWORD cpu_clock_present;
     /* Fast RAM is fail-closed in firmware, so it uses present-keys-only
      * serialization: absent remains absent instead of becoming a default.
      * Invalid input is sticky until a user explicitly stages a valid value. */

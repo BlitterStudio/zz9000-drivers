@@ -104,6 +104,28 @@
 #define ZZ_CFG_KEY_BUILD_DIRTY     45
 #define ZZ_CFG_KEY_SCROLL_COPY_PROFILE 46
 #define ZZ_CFG_SCROLL_COPY_BURST   1U
+/* Live RasterIX renderer clock state, runtime only. Present when the
+ * loaded bitstream can gate that clock (Zorro III). The value is the low
+ * half of the clock CSR: bit 0 Always on, bit 1 asleep, bits 15..2 a
+ * wrapping count of wake-ups since the last hard reset. */
+#define ZZ_CFG_KEY_RASTERIX_CLOCK  47
+#define ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON 0x0001U
+#define ZZ_CFG_RASTERIX_CLOCK_ASLEEP    0x0002U
+/* Live ARM CPU clock state, runtime only. Present on firmware and hardware
+ * that can scale that clock. Bits 1..0 are the policy (ZZ_CPU_CLOCK_*).
+ * Bit 2 is set while the CPU runs below 667 MHz (at 500 or 400 MHz) and
+ * bit 3 only at 400 MHz, so both are clear at 667 MHz. The other bits are
+ * reserved. The key becomes absent if the firmware loses clock control
+ * while running. */
+#define ZZ_CFG_KEY_CPU_CLOCK       48
+#define ZZ_CFG_CPU_CLOCK_POLICY_MASK    0x0003U
+#define ZZ_CFG_CPU_CLOCK_LOW            0x0004U
+#define ZZ_CFG_CPU_CLOCK_DEEP           0x0008U
+/* CPU clock policies, as reported above and written to
+ * ZZ_REG_CPU_CLOCK. */
+#define ZZ_CPU_CLOCK_AUTO          0   /* default: 667 MHz busy, 500 or 400 MHz idle */
+#define ZZ_CPU_CLOCK_PERFORMANCE   1   /* 667 MHz */
+#define ZZ_CPU_CLOCK_POWERSAVE     2   /* 500 MHz */
 /* Room for the longest build id text, "e584154ba767 (modified)". */
 #define ZZ_CFG_BUILD_ID_TEXT_SIZE  24
 

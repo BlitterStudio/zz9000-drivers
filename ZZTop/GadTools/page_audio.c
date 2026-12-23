@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "audio_model.h"
 #include "gt.h"
 
 #define P GT_PAGE_AUDIO
@@ -72,16 +73,6 @@ static LONG audio_dbfs(ULONG fixed)
 	if (db < -60)
 		db = -60;
 	return db;
-}
-
-/* Returns a saturating counter delta after a card-side counter reset. */
-static ULONG audio_meter_delta(ULONG current, ULONG opening)
-{
-	if (current >= opening)
-		return current - opening;
-	if (current != 0)
-		return 1;
-	return 0;
 }
 
 /* Changes one gadget attribute without redrawing a page that is hidden. */
@@ -358,6 +349,8 @@ static void audio_page_tick(void)
 		return;
 	(void)audio_get_meter(FALSE, &output_meter);
 	(void)audio_get_meter(TRUE, &input_meter);
+	audio_meter_baseline(&meter_open_out, &output_meter);
+	audio_meter_baseline(&meter_open_in, &input_meter);
 	limiter_events = audio_meter_delta(output_meter.limiter, meter_open_out.limiter);
 	if (limiter_events == 0) {
 		snprintf(out_counts, sizeof(out_counts), "Out: %lu clips, %lu underruns, limiter off",

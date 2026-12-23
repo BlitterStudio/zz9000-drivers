@@ -28,7 +28,8 @@ enum {
 	G_VIDEO,
 	G_SDBOOT,
 	G_CFGFILE,
-	G_PENDING
+	G_PENDING,
+	G_CLOCKS
 };
 
 #define STATUS_BUF_SIZE 128
@@ -43,6 +44,7 @@ static char buf_video[STATUS_BUF_SIZE];
 static char buf_sdboot[STATUS_BUF_SIZE];
 static char buf_cfgfile[STATUS_BUF_SIZE];
 static char buf_pending[STATUS_BUF_SIZE];
+static char buf_clocks[40];
 
 static struct Gadget *g_card;
 static struct Gadget *g_firmware;
@@ -54,6 +56,7 @@ static struct Gadget *g_video;
 static struct Gadget *g_sdboot;
 static struct Gadget *g_cfgfile;
 static struct Gadget *g_pending;
+static struct Gadget *g_clocks;     /* NULL without clock control */
 
 static const char *const status_labels[] = {
 	"Model",
@@ -65,6 +68,7 @@ static const char *const status_labels[] = {
 	"Video capture",
 	"SD card boot",
 	"ZZ9000.CFG",
+	"Clocks",
 	NULL
 };
 
@@ -99,11 +103,45 @@ static void features_text(char *buf, size_t size)
 	}
 }
 
+/* Whether the card reports the state of any clock it can change. */
+static BOOL has_clocks(void)
+{
+	return board.has_cpu_clock || board.has_rasterix_clock;
+}
+
+/* Read the live CPU frequency and RasterIX clock state. */
+static void refresh_clocks(void)
+{
+	size_t n = 0;
+
+	if (board.has_cpu_clock) {
+		UWORD state = board_cpu_clock();
+
+		if (state & BOARD_CPU_CLOCK_LOST)
+			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
+				"CPU control lost");
+		else
+			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
+				"CPU %u MHz",
+				(state & ZZ_CFG_CPU_CLOCK_DEEP) ? 400U :
+				(state & ZZ_CFG_CPU_CLOCK_LOW) ? 500U : 667U);
+	}
+	if (board.has_rasterix_clock)
+		snprintf(buf_clocks + n, sizeof(buf_clocks) - n, "%sRasterIX %s",
+			n ? ", " : "",
+			(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ASLEEP) ?
+			"asleep" : "awake");
+	gt_page_set_text(g_clocks, buf_clocks);
+}
+
 /* Sample temperature, voltages, and attached hardware status. */
 static void refresh_health(void)
 {
 	struct board_health h;
 
+	/* Sample before any RTG redraw can wake the CPU. */
+	if (has_clocks())
+		refresh_clocks();
 	board_sample_health(&h);
 	snprintf(buf_temp, sizeof(buf_temp),
 		"%d.%d C  (%d.%d to %d.%d range)",
@@ -188,12 +226,29 @@ static void sync(void)
 	refresh_health();
 }
 
+/* Whether the firmware is currently choosing the CPU frequency. */
+static BOOL cpu_clock_auto(void)
+{
+	return board.has_cpu_clock &&
+		(board_cpu_clock() &
+			(BOARD_CPU_CLOCK_LOST | ZZ_CFG_CPU_CLOCK_POLICY_MASK)) ==
+		ZZ_CPU_CLOCK_AUTO;
+}
+
 /* Heartbeat timer poll for live health registers. */
 static void tick(void)
 {
-	if (gt_ticks() % 5 == 0) {
+	struct board_health h;
+
+	if (gt_ticks() % 5 != 0)
+		return;
+	/* On an RTG screen a redraw is work for the card, and Auto needs 5 s
+	 * without work to reach 400 MHz. Redraw every 6 s, but keep sampling
+	 * so the temperature range and smoothing stay the same. */
+	if (gt_ticks() % 60 != 0 && cpu_clock_auto())
+		board_sample_health(&h);
+	else
 		refresh_health();
-	}
 }
 
 /* Create the Status page gadget list. */
@@ -214,14 +269,22 @@ static BOOL create(struct gt_page *page)
 	g_video = gt_form_field(&f, G_VIDEO, 6, "Video capture", buf_video);
 	g_sdboot = gt_form_field(&f, G_SDBOOT, 7, "SD card boot", buf_sdboot);
 	g_cfgfile = gt_form_field(&f, G_CFGFILE, 8, "ZZ9000.CFG", buf_cfgfile);
-	g_pending = gt_add_note(page, G_PENDING, f.left, 9, f.width, buf_pending);
+	/* With the clocks row the note moves to row 10, which the window
+	 * already has for the Scenes page. */
+	if (has_clocks()) {
+		g_clocks = gt_form_field(&f, G_CLOCKS, 9, "Clocks", buf_clocks);
+		if (!g_clocks)
+			return FALSE;
+	}
+	g_pending = gt_add_note(page, G_PENDING, f.left,
+		has_clocks() ? 10 : 9, f.width, buf_pending);
 
 	if (!g_card || !g_firmware || !g_features || !g_temp || !g_voltages ||
 		!g_audio || !g_video || !g_sdboot || !g_cfgfile || !g_pending) {
 		return FALSE;
 	}
 
-	page->rows = 10;
+	page->rows = 11;
 	return TRUE;
 }
 
@@ -238,6 +301,7 @@ static void cleanup(void)
 	g_sdboot = NULL;
 	g_cfgfile = NULL;
 	g_pending = NULL;
+	g_clocks = NULL;
 }
 
 struct gt_page gt_page_status = {
@@ -247,9 +311,9 @@ struct gt_page gt_page_status = {
 	0,
 	NULL,
 	NULL,
-	10,
+	11,
 	create,
-	NULL,
+	refresh_health,
 	NULL,
 	NULL,
 	tick,
