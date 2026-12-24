@@ -1127,6 +1127,27 @@ static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
 
 #define gfxdata zz_gfxdata(b)
 
+/* The hook's slot held WriteYUVRect before Picasso96 3.7 (rtg.library
+ * 44.163), so it is only ours when that version is running and the firmware
+ * has the blit. */
+static BOOL zz_transparent_blit_available(struct BoardInfo *b) {
+	volatile uint16_t *key = (volatile uint16_t *)((uint32_t)b->RegisterBase + REG_ZZ_CONFIG_KEY);
+	struct Library *rtg;
+	BOOL p96_37;
+
+	if (!(b->CardFlags & CARDFLAG_ZORRO_3))
+		return FALSE;
+	Forbid();
+	rtg = (struct Library *)FindName(&SysBase->LibList, (CONST_STRPTR)"rtg.library");
+	p96_37 = rtg && (rtg->lib_Version > 44 ||
+		(rtg->lib_Version == 44 && rtg->lib_Revision >= 163));
+	Permit();
+	if (!p96_37)
+		return FALSE;
+	*key = ZZ_CONFIG_KEY_TRANSPARENT_BLIT;
+	return key[0] == ZZ_TRANSPARENT_BLIT_ABI && key[1] == 1;
+}
+
 int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **tool_types)) {
 	int i;
 
@@ -1211,9 +1232,8 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	//b->AllocCardMemAbs = (void *)NULL;
 	b->SetSplitPosition = (void *)SetSplitPosition;
 	//b->ReInitMemory = (void *)NULL;
-	/* Stage A contract probe: logs + delegates to WriteYUVRectDefault
-	 * (pure pass-through in release builds). See ZZ_WriteYUVRect. */
-	b->WriteYUVRect = (void *)ZZ_WriteYUVRect;
+	if (zz_transparent_blit_available(b))
+		b->BlitRectTransparent = (void *)BlitRectTransparent;
 	b->GetVSyncState = (void *)GetVSyncState;
 	//b->GetVBeamPos = (void *)NULL;
 	/* Older firmware ignores CARD_FEATURE_DPMS, so only advertise the P96
@@ -1997,6 +2017,32 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 	}
 }
 
+/* Picasso96 3.7: copy a rectangle like BlitRectNoMaskComplete, except for the
+ * source pixels of one colour. */
+void BlitRectTransparent(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *rs), __REGA2(struct RenderInfo *rt), __REGD0(WORD x), __REGD1(WORD y), __REGD2(WORD dx), __REGD3(WORD dy), __REGD4(UWORD w), __REGD5(UWORD h), __REGD6(ULONG color), __REGD7(RGBFTYPE format)) {
+	if (!b || !rs || !rt || !w || !h) return;
+
+	uint16_t colormode = mnt_colormode(format);
+	if (colormode == MNTVA_COLOR_NO_USE) {
+		if (b->BlitRectTransparentDefault)
+			b->BlitRectTransparentDefault(b, rs, rt, x, y, dx, dy, w, h, color, format);
+		return;
+	}
+	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
+
+	dmy_cache
+	gfxdata->x[2] = x;
+	gfxdata->y[2] = y;
+	gfxdata->offset[GFXDATA_SRC] = ((uint32_t)rs->Memory - (uint32_t)b->MemoryBase);
+	gfxdata->offset[GFXDATA_DST] = ((uint32_t)rt->Memory - (uint32_t)b->MemoryBase);
+	blitter_write_descriptor_pair(gfxdata->pitch, rt->BytesPerRow >> 2, rs->BytesPerRow >> 2);
+	writeGfxDataRect(gfxdata, dx, dy, w, h);
+	gfxdata->rgb[0] = color;
+	writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
+
+	zzwrite16(&registers->blitter_dma_op, OP_COPYRECT_TRANSPARENT);
+}
+
 void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REGA2(struct Template *t), __REGD0(WORD x), __REGD1(WORD y), __REGD2(WORD w), __REGD3(WORD h), __REGD4(UBYTE mask), __REGD7(RGBFTYPE format)) {
 	if (!b || !r) return;
 	if (w<1 || h<1) return;
@@ -2516,70 +2562,6 @@ ULONG ZZ_GetBitMapAttr(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 
 	return zz_offscreen_attr(&attrs, attr);
 }
-
-/* WriteYUVRect contract probe (Stage A). P96 calls this hook from its
- * software picture-in-picture path (p96PIP with a YUV source), but the
- * TagItem contract - how the source stride and format arrive - is
- * undocumented and P96's source is closed. This probe logs every
- * argument, the full tag list and the head of the source data, then
- * delegates to P96's own converter, so a Sashimi capture from a real
- * PIP session defines the contract the accelerated implementation will
- * code against. Build with -DDEBUG (and -ldebug) to enable the
- * logging; a release build is a pure pass-through. */
-int ZZ_WriteYUVRect(__REGA0(struct BoardInfo *b), __REGA1(APTR src), __REGD0(SHORT srcx), __REGD1(SHORT srcy), __REGA2(struct RenderInfo *r), __REGD2(SHORT dstx), __REGD3(SHORT dsty), __REGD4(SHORT w), __REGD5(SHORT h), __REGA3(struct TagItem *tags)) {
-	int result;
-#ifdef DEBUG
-	static ULONG yuv_calls = 0;
-	ULONG n = yuv_calls++;
-	int do_log = (n < 8) || ((n & 0xFF) == 0);
-
-	if (do_log) {
-		KPrintF("ZZ9000: WriteYUVRect #%ld src=%lx sx=%ld sy=%ld dst=%lx bpr=%ld fmt=%ld dx=%ld dy=%ld w=%ld h=%ld tags=%lx\n",
-			n, (ULONG)src, (LONG)srcx, (LONG)srcy,
-			(ULONG)(r ? (ULONG)r->Memory : 0),
-			(LONG)(r ? r->BytesPerRow : 0),
-			(LONG)(r ? (LONG)r->RGBFormat : -1),
-			(LONG)dstx, (LONG)dsty, (LONG)w, (LONG)h, (ULONG)tags);
-
-		struct TagItem *tag = tags;
-		int guard = 32;
-		while (tag && tag->ti_Tag != TAG_DONE && guard--) {
-			switch (tag->ti_Tag) {
-				case TAG_IGNORE: break;
-				case TAG_SKIP: tag += tag->ti_Data; break;
-				case TAG_MORE: tag = (struct TagItem *)tag->ti_Data; continue;
-				default:
-					KPrintF("ZZ9000:   tag=%08lx data=%08lx\n",
-						tag->ti_Tag, tag->ti_Data);
-					break;
-			}
-			tag++;
-		}
-
-		if (src) {
-			const UBYTE *p = (const UBYTE *)src;
-			KPrintF("ZZ9000:   src[0..7]=%02lx %02lx %02lx %02lx %02lx %02lx %02lx %02lx\n",
-				(ULONG)p[0], (ULONG)p[1], (ULONG)p[2], (ULONG)p[3],
-				(ULONG)p[4], (ULONG)p[5], (ULONG)p[6], (ULONG)p[7]);
-			KPrintF("ZZ9000:   src[8..15]=%02lx %02lx %02lx %02lx %02lx %02lx %02lx %02lx\n",
-				(ULONG)p[8], (ULONG)p[9], (ULONG)p[10], (ULONG)p[11],
-				(ULONG)p[12], (ULONG)p[13], (ULONG)p[14], (ULONG)p[15]);
-		}
-	}
-#endif
-
-	if (!b->WriteYUVRectDefault)
-		return 0;
-	result = b->WriteYUVRectDefault(b, src, srcx, srcy, r, dstx, dsty, w, h, tags);
-
-#ifdef DEBUG
-	if (do_log)
-		KPrintF("ZZ9000:   WriteYUVRectDefault returned %ld\n", (LONG)result);
-#endif
-
-	return result;
-}
-
 
 /* --- P96 video window (PIP) Features API -----------------------------
  * Contract modeled on WinUAE's uaegfx overlay (the only public

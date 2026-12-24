@@ -256,8 +256,10 @@ enum zz_reg_offsets {
   REG_ZZ_UNUSED_REGE2   = 0xE2,
   REG_ZZ_UNUSED_REGE4   = 0xE4,
   REG_ZZ_FW_CAPABILITIES = 0xE6,
-  REG_ZZ_UNUSED_REGE8   = 0xE8,
-  REG_ZZ_UNUSED_REGEA   = 0xEA,
+  /* Write a key; read its value here and, in the next word, whether the
+   * firmware knows it. */
+  REG_ZZ_CONFIG_KEY     = 0xE8,
+  REG_ZZ_CONFIG_PRESENT = 0xEA,
   REG_ZZ_UNUSED_REGEC   = 0xEC,
   REG_ZZ_UNUSED_REGEE   = 0xEE,
 
@@ -285,6 +287,11 @@ enum zz9k_card_features {
   CARD_FEATURE_NUM,
 };
 
+/* Key and value that announce OP_COPYRECT_TRANSPARENT (firmware
+ * docs/transparent-blit.md). */
+#define ZZ_CONFIG_KEY_TRANSPARENT_BLIT 49
+#define ZZ_TRANSPARENT_BLIT_ABI 1
+
 enum gfx_dma_op {
   OP_NONE,
   OP_DRAWLINE,
@@ -306,6 +313,8 @@ enum gfx_dma_op {
   OP_SET_PALETTE,
   OP_WRITE_YUV,
   OP_VIDEO_OVERLAY,
+  OP_P2D_MASK, /* not used by this driver */
+  OP_COPYRECT_TRANSPARENT,
   OP_NUM,
 };
 

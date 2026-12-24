@@ -479,8 +479,9 @@ struct BoardInfo{
         void ASM                                        (*Reserved3)(__REGA0(struct BoardInfo *));
         void ASM                                        (*Reserved3Default)(__REGA0(struct BoardInfo *));
 
-        int ASM                                         (*WriteYUVRect)(__REGA0(struct BoardInfo *), __REGA1(APTR), __REGD0(SHORT), __REGD1(SHORT), __REGA2(struct RenderInfo *), __REGD2(SHORT), __REGD3(SHORT), __REGD4(SHORT), __REGD5(SHORT), __REGA3(struct TagItem *));
-        int ASM                                         (*WriteYUVRectDefault)(__REGA0(struct BoardInfo *), __REGA1(APTR), __REGD0(SHORT), __REGD1(SHORT), __REGA2(struct RenderInfo *), __REGD2(SHORT), __REGD3(SHORT), __REGD4(SHORT), __REGD5(SHORT), __REGA3(struct TagItem *));
+        /* Picasso96 3.7 (rtg.library 44.163); WriteYUVRect before that. */
+        void ASM                                         (*BlitRectTransparent)(__REGA0(struct BoardInfo *), __REGA1(struct RenderInfo *), __REGA2(struct RenderInfo *), __REGD0(WORD), __REGD1(WORD), __REGD2(WORD), __REGD3(WORD), __REGD4(UWORD), __REGD5(UWORD), __REGD6(ULONG), __REGD7(RGBFTYPE));
+        void ASM                                         (*BlitRectTransparentDefault)(__REGA0(struct BoardInfo *), __REGA1(struct RenderInfo *), __REGA2(struct RenderInfo *), __REGD0(WORD), __REGD1(WORD), __REGD2(WORD), __REGD3(WORD), __REGD4(UWORD), __REGD5(UWORD), __REGD6(ULONG), __REGD7(RGBFTYPE));
 
         BOOL ASM                                         (*GetVSyncState)(__REGA0(struct BoardInfo *), __REGD0(BOOL));
         ULONG ASM                                        (*GetVBeamPos)(__REGA0(struct BoardInfo *));
