@@ -123,6 +123,15 @@ static void test_z3_boundary(void)
 	CHECK(ZZ_Z3_P96_MEMORY_ARM_END == 0x033F0000UL);
 	CHECK(Z3_GFXDATA_ADDR + 0x10000UL <= Z3_COLOURS_ADDR);
 	CHECK(Z3_COLOURS_ADDR + 256 * 4 <= Z3_TEMPLATE_ADDR);
+	/* Firmware memorymap.h: the allocator starts at ARM 0x03500000. */
+	CHECK(ZZ_Z3_P96_MEMORY_ARM_START + Z3_TEMPLATE_ADDR + Z3_TEMPLATE_SIZE ==
+		0x03500000UL);
+	CHECK(zz_z3_planar_rows(240, 8, 400) == 400);
+	CHECK(zz_z3_planar_rows(240, 8, 545) == 545);
+	CHECK(zz_z3_planar_rows(240, 8, 546) == 545);
+	CHECK(zz_z3_planar_rows(240, 8, 1080) == 545);
+	CHECK(zz_z3_planar_rows(4, 0, 100) == 100);
+	CHECK(zz_z3_planar_rows(4100, 255, 32767) == 1);
 }
 
 static void test_z2_staging_bounds(void)

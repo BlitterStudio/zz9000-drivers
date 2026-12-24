@@ -2021,13 +2021,15 @@ void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), _
 	uint32_t line_bytes = ((t->XOffset & 7) + (uint32_t)w + 7) >> 3;
 	uint32_t line_pitch = zz_staging_pitch(line_bytes);
 	uint32_t zz_template_addr = Z3_TEMPLATE_ADDR;
+	uint32_t zz_template_size = Z3_TEMPLATE_SIZE;
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3)) {
 		zz_template_addr = zz_z2_template_offset(b);
-		if (!zz_z2_template_fits(line_pitch * (uint32_t)h)) {
-			if (b->BlitTemplateDefault)
-				b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
-			return;
-		}
+		zz_template_size = ZZ_Z2_TEMPLATE_SIZE;
+	}
+	if (line_pitch * (uint32_t)h > zz_template_size) {
+		if (b->BlitTemplateDefault)
+			b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
+		return;
 	}
 
 	zz_stage_rows((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
@@ -2979,6 +2981,19 @@ static void __attribute__((noinline)) planar2direct_default(struct BoardInfo *b,
 	b->BlitPlanar2DirectDefault(b, bm, r, clut, x, y, dx, dy, w, h, minterm, mask);
 }
 
+/* The first rows of a planar blit that is too large to upload in one go. */
+static void __attribute__((noinline)) planar2chunky_rows(struct BoardInfo *b, struct BitMap *bm,
+	struct RenderInfo *r, SHORT x, SHORT y, SHORT dx, SHORT dy, SHORT w, SHORT h,
+	UBYTE minterm, UBYTE mask) {
+	BlitPlanar2Chunky(b, bm, r, x, y, dx, dy, w, h, minterm, mask);
+}
+
+static void __attribute__((noinline)) planar2direct_rows(struct BoardInfo *b, struct BitMap *bm,
+	struct RenderInfo *r, struct ColorIndexMapping *clut, SHORT x, SHORT y, SHORT dx, SHORT dy,
+	SHORT w, SHORT h, UBYTE minterm, UBYTE mask) {
+	BlitPlanar2Direct(b, bm, r, clut, x, y, dx, dy, w, h, minterm, mask);
+}
+
 void BlitPlanar2Chunky(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm), __REGA2(struct RenderInfo *r), __REGD0(SHORT x), __REGD1(SHORT y), __REGD2(SHORT dx), __REGD3(SHORT dy), __REGD4(SHORT w), __REGD5(SHORT h), __REGD6(UBYTE minterm), __REGD7(UBYTE mask)) {
 	if (!b || !r || !bm)
 		return;
@@ -2997,6 +3012,13 @@ void BlitPlanar2Chunky(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 	/* Keep a spare byte: the firmware's source byte wrap check otherwise
 	 * fires at the end of most scanlines. */
 	uint16_t line_size = zz_staging_pitch(line_bytes + 1);
+
+	if (b->CardFlags & CARDFLAG_ZORRO_3) {
+		SHORT rows = zz_z3_planar_rows(line_size, bm->Depth, h);
+
+		for (; h > rows; y += rows, dy += rows, h -= rows)
+			planar2chunky_rows(b, bm, r, x, y, dx, dy, w, rows, minterm, mask);
+	}
 	uint32_t output_plane_size = line_size * h;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
@@ -3070,6 +3092,13 @@ void BlitPlanar2Direct(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 
 	uint16_t line_bytes = planar_line_bytes(x, w);
 	uint16_t line_size = zz_staging_pitch(line_bytes);
+
+	if (b->CardFlags & CARDFLAG_ZORRO_3) {
+		SHORT rows = zz_z3_planar_rows(line_size, bm->Depth, h);
+
+		for (; h > rows; y += rows, dy += rows, h -= rows)
+			planar2direct_rows(b, bm, r, clut, x, y, dx, dy, w, rows, minterm, mask);
+	}
 	uint32_t output_plane_size = line_size * h;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
