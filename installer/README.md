@@ -107,7 +107,9 @@ templates use a 148571429 Hz pixel clock for 1920x1080. See the
 firmware and card requirements.
 
 On Zorro III, accelerated rectangle fills, inversions and copies take fewer
-bus writes. This works automatically, even with hardware VBlank off.
+bus writes. On both buses, text and icon drawing sends only the part of the
+source bitmap it needs. This works automatically, even with hardware VBlank
+off.
 
 Native chipset video normally starts with `filtered_60`: 800x600 for PAL input
 and 720x480 for NTSC input, both at nominal 60 Hz. On ZZTop's **Display**

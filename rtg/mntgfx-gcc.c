@@ -39,6 +39,7 @@
 #include "zzcfg_query.h"
 #include "blitter_cache.h"
 #include "memory_layout.h"
+#include "staging.h"
 #include "custom_modeline.h"
 #include "offscreen_bitmap.h"
 #include "overlay_feature.h"
@@ -206,6 +207,7 @@ static uint32_t beam_clock(uint32_t *ticks)
 
 static struct ConfigDev *reserved_cd = NULL;
 static struct BlitterRegisterCache blitter_register_cache;
+static struct StagedColours staged_colours;
 enum GFXDataByteCacheSlot {
 	GFXDATA_BYTE_U8_0,
 	GFXDATA_BYTE_U8_1,
@@ -545,10 +547,25 @@ static inline uint16_t planar_line_bytes(SHORT x, SHORT w) {
 	return ((((UWORD)x) & 0x07) + (UWORD)w + 7) >> 3;
 }
 
-static inline uint16_t planar_line_bytes_padded(SHORT w) {
-	// P2C keeps the historical two-byte padding; the firmware's
-	// source byte wrap check otherwise fires at the end of most scanlines.
-	return (((UWORD)w) >> 3) + 2;
+/* Upload the planes a planar blit needs, output_plane_size bytes apart.
+ * Returns layer_mask without the planes that don't exist. */
+static uint16_t stage_planes(const struct BitMap *bm, uint8_t *dest, SHORT x, SHORT y,
+	UWORD line_bytes, UWORD pitch, SHORT h, uint32_t output_plane_size, uint16_t layer_mask)
+{
+	uint8_t cur_plane = 0x01;
+
+	for (int16_t i = 0; i < bm->Depth; i++) {
+		if ((uint32_t)bm->Planes[i] == 0xFFFFFFFF)
+			memset(dest, 0xFF, output_plane_size);
+		else if (bm->Planes[i] != NULL)
+			zz_stage_rows(dest, (uint8_t *)bm->Planes[i] + (y * bm->BytesPerRow) + (x >> 3),
+				line_bytes, bm->BytesPerRow, pitch, h);
+		else
+			layer_mask &= (cur_plane ^ 0xFF);
+		cur_plane <<= 1;
+		dest += output_plane_size;
+	}
+	return layer_mask;
 }
 
 static inline void zzwrite16(volatile uint16_t* reg, uint16_t value) {
@@ -1283,6 +1300,7 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	apply_card_settings(b, tool_types);
 	blitter_cache_reset(&blitter_register_cache);
 	gfxdata_byte_cache_reset();
+	staged_colours.card = NULL;
 
 	return 1;
 }
@@ -1290,15 +1308,10 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 // None of these five really have to do anything.
 void SetDAC (__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format)) { }
 void WaitBlitter (__REGA0(struct BoardInfo *b)) {
-	if (!b || !b->RegisterBase)
-		return;
-
-	MNTZZ9KRegs *regs = (MNTZZ9KRegs *)b->RegisterBase;
-	// Firmware register writes dispatch the blitter synchronously; this gives
-	// P96's wait hook a register-read fence without inventing a fake busy bit.
-	volatile UWORD fence = regs->blitter_dma_op;
-	fence = regs->blitter_acc_op;
-	(void)fence;
+	// The card ends the bus cycle of a command write only once the command is
+	// done, so there is nothing to poll. NOP makes the 68040 and 68060 finish
+	// buffered writes before P96 touches card memory.
+	__asm__ volatile ("nop" : : : "memory");
 }
 void SetClock (__REGA0(struct BoardInfo *b)) { }
 void SetMemoryMode (__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format)) { }
@@ -2003,39 +2016,35 @@ void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), _
 		writeBlitterDstOffset(registers, offset);
 	}
 
+	/* The template is often a small part of a much wider bitmap, such as one
+	 * glyph of a font. Upload only the bytes that hold its pixels. */
+	uint32_t line_bytes = ((t->XOffset & 7) + (uint32_t)w + 7) >> 3;
+	uint32_t line_pitch = zz_staging_pitch(line_bytes);
 	uint32_t zz_template_addr = Z3_TEMPLATE_ADDR;
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3)) {
-		uint32_t staged_size;
-
 		zz_template_addr = zz_z2_template_offset(b);
-		if (!t->BytesPerRow ||
-		    (uint32_t)h > UINT32_MAX / (uint32_t)t->BytesPerRow) {
-			if (b->BlitTemplateDefault)
-				b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
-			return;
-		}
-		staged_size = (uint32_t)t->BytesPerRow * (uint32_t)h;
-		if (!zz_z2_template_fits(staged_size)) {
+		if (!zz_z2_template_fits(line_pitch * (uint32_t)h)) {
 			if (b->BlitTemplateDefault)
 				b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
 			return;
 		}
 	}
 
-	memcpy((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr), t->Memory, t->BytesPerRow * h);
+	zz_stage_rows((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
+		(const uint8_t *)t->Memory + (t->XOffset >> 3), line_bytes, t->BytesPerRow, line_pitch, h);
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
 		dmy_cache
 		gfxdata->x[0] = x;
 		gfxdata->x[1] = w;
-		gfxdata->x[2] = t->XOffset;
+		gfxdata->x[2] = t->XOffset & 7;
 		gfxdata->y[0] = y;
 		gfxdata->y[1] = h;
 
 		gfxdata->offset[GFXDATA_DST] = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
 		gfxdata->offset[GFXDATA_SRC] = zz_template_addr;
 		gfxdata->pitch[GFXDATA_DST] = r->BytesPerRow;
-		gfxdata->pitch[GFXDATA_SRC] = t->BytesPerRow;
+		gfxdata->pitch[GFXDATA_SRC] = line_pitch;
 
 		gfxdata->rgb[0] = t->FgPen;
 		gfxdata->rgb[1] = t->BgPen;
@@ -2051,14 +2060,14 @@ void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), _
 		writeBlitterRGB(registers, t->FgPen);
 		writeBlitterRGB2(registers, t->BgPen);
 
-		writeBlitterSrcPitch(registers, t->BytesPerRow);
+		writeBlitterSrcPitch(registers, line_pitch);
 		writeBlitterDstPitch(registers, r->BytesPerRow);
 		writeBlitterColorMode(registers, colormode | (t->DrawMode << 8));
 		writeBlitterX1(registers, x);
 		writeBlitterY1(registers, y);
 		writeBlitterX2(registers, w);
 		writeBlitterY2(registers, h);
-		writeBlitterX3(registers, t->XOffset);
+		writeBlitterX3(registers, t->XOffset & 7);
 
 		zzwrite16(&registers->blitter_op_filltemplate, mask);
 	}
@@ -2982,10 +2991,12 @@ void BlitPlanar2Chunky(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 	uint32_t offset = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
 	uint32_t zz_template_addr = Z3_TEMPLATE_ADDR;
-	uint16_t zz_mask = mask;
-	uint8_t cur_plane = 0x01;
+	uint16_t zz_mask;
 
-	uint16_t line_size = planar_line_bytes_padded(w);
+	uint16_t line_bytes = planar_line_bytes(x, w);
+	/* Keep a spare byte: the firmware's source byte wrap check otherwise
+	 * fires at the end of most scanlines. */
+	uint16_t line_size = zz_staging_pitch(line_bytes + 1);
 	uint32_t output_plane_size = line_size * h;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
@@ -3014,26 +3025,8 @@ void BlitPlanar2Chunky(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 		writeBlitterSrcPitch(registers, line_size);
 	}
 
-	for (int16_t i = 0; i < bm->Depth; i++) {
-		uint16_t x_offset = (x >> 3);
-		if ((uint32_t)bm->Planes[i] == 0xFFFFFFFF) {
-			memset((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr), 0xFF, output_plane_size);
-		}
-		else if (bm->Planes[i] != NULL) {
-			uint8_t* bmp_mem = (uint8_t*)bm->Planes[i] + (y * bm->BytesPerRow) + x_offset;
-			uint8_t* zz_dest = (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr);
-			for (int16_t y_line = 0; y_line < h; y_line++) {
-				memcpy(zz_dest, bmp_mem, line_size);
-				zz_dest += line_size;
-				bmp_mem += bm->BytesPerRow;
-			}
-		}
-		else {
-			zz_mask &= (cur_plane ^ 0xFF);
-		}
-		cur_plane <<= 1;
-		zz_template_addr += output_plane_size;
-	}
+	zz_mask = stage_planes(bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
+		x, y, line_bytes, line_size, h, output_plane_size, mask);
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
 		gfxdata->x[0] = (x & 0x07);
@@ -3070,15 +3063,17 @@ void BlitPlanar2Direct(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 	uint32_t offset = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
-	uint32_t zz_template_addr = Z3_TEMPLATE_ADDR;
-	uint16_t zz_mask = mask;
-	uint8_t cur_plane = 0x01;
+	/* The firmware expects the planes right after the colour table. */
+	uint32_t zz_template_addr = Z3_COLOURS_ADDR;
+	uint32_t colour_count = zz_staged_colour_count(bm->Depth);
+	uint16_t zz_mask;
 
-	uint16_t line_size = planar_line_bytes(x, w);
+	uint16_t line_bytes = planar_line_bytes(x, w);
+	uint16_t line_size = zz_staging_pitch(line_bytes);
 	uint32_t output_plane_size = line_size * h;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3) &&
-		!zz_z2_staging_fits((256 << 2), output_plane_size, bm->Depth)) {
+		!zz_z2_staging_fits(ZZ_COLOURS_SIZE, output_plane_size, bm->Depth)) {
 		planar2direct_default(b, bm, r, clut, x, y, dx, dy, w, h, minterm, mask);
 		return;
 	}
@@ -3107,29 +3102,14 @@ void BlitPlanar2Direct(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 		writeBlitterRGB(registers, clut->ColorMask);
 	}
 
-	memcpy((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr), clut->Colors, (256 << 2));
-	zz_template_addr += (256 << 2);
-
-	for (int16_t i = 0; i < bm->Depth; i++) {
-		uint16_t x_offset = (x >> 3);
-		if ((uint32_t)bm->Planes[i] == 0xFFFFFFFF) {
-			memset((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr), 0xFF, output_plane_size);
-		}
-		else if (bm->Planes[i] != NULL) {
-			uint8_t* bmp_mem = (uint8_t*)bm->Planes[i] + (y * bm->BytesPerRow) + x_offset;
-			uint8_t* zz_dest = (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr);
-			for (int16_t y_line = 0; y_line < h; y_line++) {
-				memcpy(zz_dest, bmp_mem, line_size);
-				zz_dest += line_size;
-				bmp_mem += bm->BytesPerRow;
-			}
-		}
-		else {
-			zz_mask &= (cur_plane ^ 0xFF);
-		}
-		cur_plane <<= 1;
-		zz_template_addr += output_plane_size;
-	}
+	/* Only Zorro III reserves the table; on Zorro II other uploads reuse it. */
+	if (!(b->CardFlags & CARDFLAG_ZORRO_3))
+		staged_colours.card = NULL;
+	zz_stage_colours(&staged_colours,
+		(volatile uint32_t *)(((uint32_t)b->MemoryBase)+zz_template_addr),
+		(const uint32_t *)clut->Colors, colour_count);
+	zz_mask = stage_planes(bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr+ZZ_COLOURS_SIZE),
+		x, y, line_bytes, line_size, h, output_plane_size, mask);
 
 	if(b->CardFlags & CARDFLAG_ZORRO_3) {
 		gfxdata->x[0] = (x & 0x07);
