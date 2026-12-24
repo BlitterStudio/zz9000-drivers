@@ -121,7 +121,8 @@ static void test_z3_boundary(void)
 	 * firmware's host-visible heap starts. Any overlap lets P96 place a
 	 * screen over firmware-owned memory. */
 	CHECK(ZZ_Z3_P96_MEMORY_ARM_END == 0x033F0000UL);
-	CHECK(Z3_GFXDATA_ADDR + 0x10000UL <= Z3_TEMPLATE_ADDR);
+	CHECK(Z3_GFXDATA_ADDR + 0x10000UL <= Z3_COLOURS_ADDR);
+	CHECK(Z3_COLOURS_ADDR + 256 * 4 <= Z3_TEMPLATE_ADDR);
 }
 
 static void test_z2_staging_bounds(void)
