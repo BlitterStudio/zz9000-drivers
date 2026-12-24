@@ -10,7 +10,7 @@ The drivers release includes selected end-user components built from the [`sdk/`
 | `zz9k-picture.datatype` | `SYS:Classes/DataTypes/` | Picture DataType that decodes JPEG, PNG, and WebP on the card. |
 | `zz9k-sound.datatype` | `SYS:Classes/DataTypes/` | Sound DataType that decodes MP3, FLAC, and Ogg Vorbis on the card and plays them through the system `sound.datatype`. |
 | `ZZ9000-JPEG`, `ZZ9000-PNG`, `ZZ9000-WebP`, `ZZ9000-MP3`, `ZZ9000-FLAC`, and `ZZ9000-OggVorbis` descriptors | `SYS:Storage/DataTypes/` | Inactive DataType descriptors for explicit installation. |
-| `zz9k-info`, `zz9k-services` | `C:` | Board and service diagnostics. `zz9k-services --check-release` runs the SDK release check. |
+| `zz9k-info`, `zz9k-services` | `C:` | Board and service diagnostics. `zz9k-info --boards` lists every ZZ9000 in the machine with its bus, AutoConfig address and aperture size. `zz9k-services --check-release` runs the SDK release check. |
 | `zz9k-view` | `C:` | JPEG, PNG, and WebP viewer. |
 | `zz9k-mp3` | `C:` | Low-level MP3 decode and transport diagnostic. |
 | `zz9k-cryptobench` | `C:` | Crypto-offload benchmark. |
