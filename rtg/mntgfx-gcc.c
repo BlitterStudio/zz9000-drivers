@@ -1133,19 +1133,21 @@ static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
 static BOOL zz_transparent_blit_available(struct BoardInfo *b) {
 	volatile uint16_t *key = (volatile uint16_t *)((uint32_t)b->RegisterBase + REG_ZZ_CONFIG_KEY);
 	struct Library *rtg;
-	BOOL p96_37;
+	BOOL available;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3))
 		return FALSE;
 	Forbid();
 	rtg = (struct Library *)FindName(&SysBase->LibList, (CONST_STRPTR)"rtg.library");
-	p96_37 = rtg && (rtg->lib_Version > 44 ||
+	available = rtg && (rtg->lib_Version > 44 ||
 		(rtg->lib_Version == 44 && rtg->lib_Revision >= 163));
+	if (available) {
+		/* Tools query other keys through the same register. */
+		*key = ZZ_CONFIG_KEY_TRANSPARENT_BLIT;
+		available = key[0] == ZZ_TRANSPARENT_BLIT_ABI && key[1] == 1;
+	}
 	Permit();
-	if (!p96_37)
-		return FALSE;
-	*key = ZZ_CONFIG_KEY_TRANSPARENT_BLIT;
-	return key[0] == ZZ_TRANSPARENT_BLIT_ABI && key[1] == 1;
+	return available;
 }
 
 int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **tool_types)) {
@@ -2577,7 +2579,7 @@ ULONG ZZ_GetBitMapAttr(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 
 static struct ZZOverlayState zz_overlay;
 static struct BitMap *zz_overlay_bitmap = NULL;
-static struct Library *P96Base = NULL;
+struct Library *P96Base = NULL; /* declared by the inline header */
 /* RastPort handed to the app for P96PIP_SourceRPort (the prefill=0
  * capture proved P96 does NOT construct the source objects itself):
  * wraps the managed source bitmap; InitRastPort defaults built by
