@@ -81,7 +81,9 @@ struct Library *UtilityBase = NULL;
 #define REQUIRED_FW_VERSION_MAJOR 2
 #define REQUIRED_FW_VERSION_MINOR 9
 #define DEVICE_PRIORITY 0
-#define DEVICE_ID_STRING "$VER: ZZ9000.card+blitter " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION) " " DEVICE_DATE
+/* Test build for firmware issue #452: the text after the date lets
+ * "Version FULL" tell this card from the released 2.15. */
+#define DEVICE_ID_STRING "$VER: ZZ9000.card+blitter " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION) " " DEVICE_DATE " issue 452 test"
 #define DEVICE_NAME "ZZ9000.card"
 #define DEVICE_DATE "(07.12.2026)"
 
@@ -175,21 +177,6 @@ char dummies[128];
 struct ExecBase *SysBase;
 static struct ConfigDev *reserved_cd = NULL;
 static struct BlitterRegisterCache blitter_register_cache;
-enum GFXDataByteCacheSlot {
-	GFXDATA_BYTE_U8_0,
-	GFXDATA_BYTE_U8_1,
-	GFXDATA_BYTE_MASK,
-	GFXDATA_BYTE_MINTERM,
-	GFXDATA_BYTE_CACHE_COUNT
-};
-
-struct GFXDataByteCache {
-	volatile struct GFXData *owner;
-	uint8 value[GFXDATA_BYTE_CACHE_COUNT];
-	uint8 valid;
-};
-
-static struct GFXDataByteCache gfxdata_byte_cache;
 static BOOL zz_overlay_hooks_enabled = FALSE;
 static __typeof__(((struct BoardInfo *)0)->AllocCardMem) zz_z2_pip_alloc;
 static __typeof__(((struct BoardInfo *)0)->FreeCardMem) zz_z2_pip_free;
@@ -529,43 +516,23 @@ static inline void zzwrite32(volatile uint16_t* reg, uint32_t value) {
 	reg[0] = v[0];
 	reg[1] = v[1];
 }
-static inline void gfxdata_byte_cache_reset(void) {
-	gfxdata_byte_cache.owner = NULL;
-	gfxdata_byte_cache.valid = 0;
-}
-
-static inline void writeGfxDataByte(volatile struct GFXData *gfxdata,
-	volatile uint8 *field, uint8 slot, uint8 value) {
-	uint8 bit = (uint8)(1U << slot);
-
-	if (gfxdata_byte_cache.owner != gfxdata) {
-		gfxdata_byte_cache.owner = gfxdata;
-		gfxdata_byte_cache.valid = 0;
-	}
-
-	if (!(gfxdata_byte_cache.valid & bit) ||
-		gfxdata_byte_cache.value[slot] != value) {
-		*field = value;
-		gfxdata_byte_cache.value[slot] = value;
-		gfxdata_byte_cache.valid |= bit;
-	}
-}
-
-/* u8_user[2] is firmware-owned by codec operations and u8_user[3] doubles
- * as DrawLine padding and the ALLOC clear flag. Keep those writes direct. */
+/* Test build for firmware issue #452: these descriptor bytes are written on
+ * every call, as the 1.13 driver did. The released 2.15 skips a write when
+ * the value matches the last one it sent, so a byte that is lost or changed
+ * in card memory stays wrong until the driver sends a different value. */
 static inline void writeGfxDataU8(volatile struct GFXData *gfxdata,
 	uint8 index, uint8 value) {
-	writeGfxDataByte(gfxdata, &gfxdata->u8_user[index], index, value);
+	gfxdata->u8_user[index] = value;
 }
 
 static inline void writeGfxDataMask(volatile struct GFXData *gfxdata,
 	uint8 value) {
-	writeGfxDataByte(gfxdata, &gfxdata->mask, GFXDATA_BYTE_MASK, value);
+	gfxdata->mask = value;
 }
 
 static inline void writeGfxDataMinterm(volatile struct GFXData *gfxdata,
 	uint8 value) {
-	writeGfxDataByte(gfxdata, &gfxdata->minterm, GFXDATA_BYTE_MINTERM, value);
+	gfxdata->minterm = value;
 }
 
 // Assuming that it takes longer to write the same value through slow ZorroII register access again
@@ -1030,9 +997,10 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	b->PaletteChipType = PCT_MNT_ZZ9000;
 	b->GraphicsControllerType = GCT_MNT_ZZ9000;
 
+	/* Test build for firmware issue #452: BIF_CACHEMODECHANGE is left out on
+	 * Zorro III, as in the 1.13 driver, so Picasso96 does not change the CPU
+	 * cache mode of the board memory. */
 	b->Flags |= BIF_GRANTDIRECTACCESS | BIF_HARDWARESPRITE | BIF_FLICKERFIXER | BIF_VGASCREENSPLIT | BIF_PALETTESWITCH | BIF_BLITTER | BIF_VIDEOCAPTURE;
-	if (b->CardFlags & CARDFLAG_ZORRO_3)
-		b->Flags |= BIF_CACHEMODECHANGE;
 
 	b->MoniSwitch = (UWORD)b->CardData[ZZ_CARD_DATA_MONITOR_SWITCH];
 	b->RGBFormats = ZZ_SUPPORTED_RGB_FORMATS;
@@ -1158,7 +1126,6 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 
 	apply_card_settings(b, tool_types);
 	blitter_cache_reset(&blitter_register_cache);
-	gfxdata_byte_cache_reset();
 
 	return 1;
 }
