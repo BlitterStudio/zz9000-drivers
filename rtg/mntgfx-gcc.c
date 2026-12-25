@@ -81,7 +81,9 @@ struct Library *UtilityBase = NULL;
 #define REQUIRED_FW_VERSION_MAJOR 2
 #define REQUIRED_FW_VERSION_MINOR 9
 #define DEVICE_PRIORITY 0
-#define DEVICE_ID_STRING "$VER: ZZ9000.card+blitter " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION) " " DEVICE_DATE
+/* Test build for firmware issue #452: the text after the date lets
+ * "Version FULL" tell this card from the released 2.15. */
+#define DEVICE_ID_STRING "$VER: ZZ9000.card+blitter " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION) " " DEVICE_DATE " issue 452 test B"
 #define DEVICE_NAME "ZZ9000.card"
 #define DEVICE_DATE "(07.12.2026)"
 
@@ -1030,9 +1032,11 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	b->PaletteChipType = PCT_MNT_ZZ9000;
 	b->GraphicsControllerType = GCT_MNT_ZZ9000;
 
+	/* Test card B for firmware issue #452: BIF_CACHEMODECHANGE is left out on
+	 * Zorro III, as in the 1.13 driver, so Picasso96 does not change the CPU
+	 * cache mode of the board memory. The descriptor byte cache stays as in
+	 * the released 2.15. */
 	b->Flags |= BIF_GRANTDIRECTACCESS | BIF_HARDWARESPRITE | BIF_FLICKERFIXER | BIF_VGASCREENSPLIT | BIF_PALETTESWITCH | BIF_BLITTER | BIF_VIDEOCAPTURE;
-	if (b->CardFlags & CARDFLAG_ZORRO_3)
-		b->Flags |= BIF_CACHEMODECHANGE;
 
 	b->MoniSwitch = (UWORD)b->CardData[ZZ_CARD_DATA_MONITOR_SWITCH];
 	b->RGBFormats = ZZ_SUPPORTED_RGB_FORMATS;
