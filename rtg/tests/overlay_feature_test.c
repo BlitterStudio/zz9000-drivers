@@ -26,6 +26,7 @@ static void test_variant_map(void)
 	CHECK(zz_overlay_variant(14) == 0); /* CGX  -> YUV422_VARIANT_CGX */
 	CHECK(zz_overlay_variant(17) == 1); /* 422  -> YUV422_VARIANT_STD */
 	CHECK(zz_overlay_variant(18) == 2); /* PC   -> YUV422_VARIANT_PC */
+	CHECK(zz_overlay_variant(21) == 8); /* 420P -> OVERLAY_SOURCE_YUV420P */
 
 	/* not accepted: RGB/CLUT, ACCUPAK, PA/PAPC (unadvertised), junk */
 	CHECK(zz_overlay_variant(0) < 0);
@@ -61,6 +62,40 @@ static void test_source_validation(void)
 	CHECK(!zz_overlay_source_valid(320, 240, 9));   /* RGB source */
 	CHECK(!zz_overlay_source_valid(319, 240, 14));  /* incomplete YUV pair */
 	CHECK(!zz_overlay_source_valid(0, 0, 14));
+}
+
+static void test_planar_source(void)
+{
+	/* rtg.library puts each chroma plane at the next multiple of 16. */
+	const uint32_t base = 0x40010000u, window = 0x00100000u;
+	uint32_t plane[3] = { base + 0x1000u, base + 0x1000u + 640u * 480u,
+		base + 0x1000u + 640u * 480u + 320u * 240u };
+	uint32_t offset[3];
+
+	CHECK(zz_overlay_source_formats(0) == ZZ_OVERLAY_SOURCE_FORMATS);
+	CHECK(zz_overlay_source_formats(1) ==
+		(ZZ_OVERLAY_SOURCE_FORMATS | (1UL << 21)));
+	CHECK(zz_overlay_source_valid(640, 480, 21));
+	CHECK(!zz_overlay_source_valid(641, 480, 21));
+	CHECK(!zz_overlay_source_valid(640, 479, 21)); /* no half chroma row */
+	CHECK(zz_overlay_source_valid(640, 479, 14));
+
+	CHECK(zz_overlay_luma_pitch(640) == 640);
+	CHECK(zz_overlay_luma_pitch(642) == 656);
+	CHECK(zz_overlay_luma_pitch(4096) == 4096);
+
+	CHECK(zz_overlay_planar_offsets(640, 480, 640, plane, base, window, offset));
+	CHECK(offset[0] == 0x1000u && offset[1] == 0x1000u + 307200u &&
+		offset[2] == 0x1000u + 384000u);
+	CHECK(!zz_overlay_planar_offsets(642, 480, 640, plane, base, window, offset));
+	/* The V plane ends exactly at the window's end, then one byte later. */
+	plane[2] = base + window - 320u * 240u;
+	CHECK(zz_overlay_planar_offsets(640, 480, 640, plane, base, window, offset));
+	plane[2]++;
+	CHECK(!zz_overlay_planar_offsets(640, 480, 640, plane, base, window, offset));
+	/* A library that does not know the format leaves the planes at NULL. */
+	plane[2] = 0;
+	CHECK(!zz_overlay_planar_offsets(640, 480, 640, plane, base, window, offset));
 }
 
 static void test_friend_allocation_width(void)
@@ -252,6 +287,7 @@ int main(void)
 	test_variant_map();
 	test_format_mask();
 	test_source_validation();
+	test_planar_source();
 	test_friend_allocation_width();
 	test_source_pitch();
 	test_z2_pool_fit();

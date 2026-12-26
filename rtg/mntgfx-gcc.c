@@ -224,6 +224,11 @@ struct GFXDataByteCache {
 
 static struct GFXDataByteCache gfxdata_byte_cache;
 static BOOL zz_overlay_hooks_enabled = FALSE;
+/* rtg.library's own bitmap functions, saved before the off-screen hooks
+ * replace them. Only its allocator knows the YUV420P plane layout. NULL
+ * where that format is not offered: on Zorro II and before Picasso96 3.7. */
+static __typeof__(((struct BoardInfo *)0)->AllocBitMap) zz_p96_alloc_bitmap;
+static __typeof__(((struct BoardInfo *)0)->FreeBitMap) zz_p96_free_bitmap;
 static __typeof__(((struct BoardInfo *)0)->AllocCardMem) zz_z2_pip_alloc;
 static __typeof__(((struct BoardInfo *)0)->FreeCardMem) zz_z2_pip_free;
 static struct Task *zz_z2_pip_owner;
@@ -893,6 +898,8 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 	b->CardData[ZZ_CARD_DATA_FW_CAPABILITIES] = 0;
 	b->CardData[ZZ_CARD_DATA_GC_REJECTED] = 0;
 	zz_overlay_hooks_enabled = FALSE;
+	zz_p96_alloc_bitmap = NULL;
+	zz_p96_free_bitmap = NULL;
 	zz_z2_pip_owner = NULL;
 	zz_z2_pip_claimed = FALSE;
 	if ((cd = find_unconfigured_configdev(ExpansionBase, MNT_MANUFACTURER, ZZ9000_PRODUCT_Z3))) zorro_version = 3;
@@ -1127,20 +1134,26 @@ static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
 
 #define gfxdata zz_gfxdata(b)
 
-/* The hook's slot held WriteYUVRect before Picasso96 3.7 (rtg.library
- * 44.163), so it is only ours when that version is running and the firmware
- * has the blit. */
+/* Picasso96 3.7 (rtg.library 44.163) brought the transparent blit hook and
+ * the YUV420P format. Call under Forbid(). */
+static BOOL zz_p96_is_3_7(void) {
+	struct Library *rtg = (struct Library *)FindName(&SysBase->LibList,
+		(CONST_STRPTR)"rtg.library");
+
+	return rtg && (rtg->lib_Version > 44 ||
+		(rtg->lib_Version == 44 && rtg->lib_Revision >= 163));
+}
+
+/* The hook's slot held WriteYUVRect before Picasso96 3.7, so it is only ours
+ * when that version is running and the firmware has the blit. */
 static BOOL zz_transparent_blit_available(struct BoardInfo *b) {
 	volatile uint16_t *key = (volatile uint16_t *)((uint32_t)b->RegisterBase + REG_ZZ_CONFIG_KEY);
-	struct Library *rtg;
 	BOOL available;
 
 	if (!(b->CardFlags & CARDFLAG_ZORRO_3))
 		return FALSE;
 	Forbid();
-	rtg = (struct Library *)FindName(&SysBase->LibList, (CONST_STRPTR)"rtg.library");
-	available = rtg && (rtg->lib_Version > 44 ||
-		(rtg->lib_Version == 44 && rtg->lib_Revision >= 163));
+	available = zz_p96_is_3_7();
 	if (available) {
 		/* Tools query other keys through the same register. */
 		*key = ZZ_CONFIG_KEY_TRANSPARENT_BLIT;
@@ -1256,6 +1269,12 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		const char *value = tooltype_value(tool_types, "OFFSCREENBITMAPS");
 		if (value)
 			offscreen = !value_is_false(value);
+		Forbid();
+		if ((b->CardFlags & CARDFLAG_ZORRO_3) && zz_p96_is_3_7()) {
+			zz_p96_alloc_bitmap = b->AllocBitMap;
+			zz_p96_free_bitmap = b->FreeBitMap;
+		}
+		Permit();
 		if (offscreen && fwrev >= OFFSCREEN_BITMAPS_MIN_FWREV &&
 				(b->CardFlags & CARDFLAG_ZORRO_3)) {
 			b->AllocBitMap = (void *)ZZ_AllocBitMap;
@@ -1580,6 +1599,9 @@ UWORD CalculateBytesPerRow(__REGA0(struct BoardInfo *b), __REGA1(struct ModeInfo
 	 * because cgxvideo has no modulo attribute (RendererCGXInit.i,
 	 * "modulo.... (cgx sux!)") - any padding breaks every VLayer
 	 * writer with that assumption */
+	if (zz_overlay_hooks_enabled && zz_p96_alloc_bitmap &&
+	    format == ZZ_RGBFB_YUV420P)
+		return (UWORD)zz_overlay_luma_pitch(width);
 	if (zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0) {
 		/* P96 rounds allocation widths up to 16 pixels. Use the actual
 		 * source width while constructing the managed Z2 overlay so the
@@ -1615,7 +1637,7 @@ ULONG GetCompatibleFormats(__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format
 	/* the packed YUV formats are valid PIP overlay SOURCES (never
 	 * framebuffer formats; b->RGBFormats stays untouched) */
 	if (zz_overlay_hooks_enabled)
-		mask |= ZZ_OVERLAY_SOURCE_FORMATS;
+		mask |= zz_overlay_source_formats(zz_p96_alloc_bitmap != NULL);
 
 	if (format >= 32 || !(mask & (1UL << format)))
 		return 0;
@@ -2586,8 +2608,30 @@ struct Library *P96Base = NULL; /* declared by the inline header */
  * hand so the driver needs no graphics.library base. Proven safe with
  * a managed bitmap - RiVA played video through exactly this pair. */
 static struct RastPort zz_overlay_rport;
+
+static BOOL zz_overlay_planar(void) {
+	return zz_overlay.rgbformat == ZZ_RGBFB_YUV420P;
+}
+
+/* Card offsets of the source's Y, U and V planes. rtg.library keeps the
+ * chroma addresses in Planes[3] and Planes[4], where p96LockBitMap() reads
+ * them for the application, and updates them when it moves the bitmap. */
+static BOOL zz_overlay_planes(struct BoardInfo *b, uint32_t offset[3]) {
+	uint32_t plane[3] = {
+		(uint32_t)zz_overlay_bitmap->Planes[0],
+		(uint32_t)zz_overlay_bitmap->Planes[3],
+		(uint32_t)zz_overlay_bitmap->Planes[4],
+	};
+
+	return zz_overlay_planar_offsets(zz_overlay.src_w, zz_overlay.src_h,
+		zz_overlay_bitmap->BytesPerRow, plane, (uint32_t)b->MemoryBase,
+		zz_card_window_size, offset);
+}
+
 static void zz_overlay_free_source(struct BoardInfo *b) {
-	if (b->CardFlags & CARDFLAG_ZORRO_3)
+	if (zz_overlay_planar())
+		zz_p96_free_bitmap(b, zz_overlay_bitmap, NULL);
+	else if (b->CardFlags & CARDFLAG_ZORRO_3)
 		p96FreeBitMap(zz_overlay_bitmap);
 	else
 		b->FreeBitMap(b, zz_overlay_bitmap, NULL);
@@ -2639,12 +2683,31 @@ static struct BitMap *zz_z3_pip_alloc_source(struct BoardInfo *b) {
 		b->VisibleBitMap, (RGBFTYPE)zz_overlay.rgbformat);
 }
 
+/* A YUV420P source from rtg.library's own allocator. p96AllocBitMap() with the
+ * visible friend would use the friend's format (see zz_z3_pip_alloc_source). */
+static struct BitMap *zz_planar_pip_alloc_source(struct BoardInfo *b) {
+	struct TagItem tags[] = {
+		{ ABMA_RGBFormat, zz_overlay.rgbformat },
+		{ ABMA_Clear, TRUE },
+		{ ABMA_Displayable, TRUE },
+		{ ABMA_Visible, TRUE },
+		{ TAG_DONE, 0 }
+	};
+
+	if (!zz_p96_alloc_bitmap || !zz_p96_free_bitmap)
+		return NULL;
+	return zz_p96_alloc_bitmap(b, zz_overlay.src_w, zz_overlay.src_h, tags);
+}
+
 /* Push the full overlay state (or OFF) to the firmware; returns the
  * firmware status word (0 = OK). */
 static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 	if (!b || !zz_gfxdata(b) || (!off && !zz_overlay_bitmap))
 		return 1;
 	if (!off && !(b->CardFlags & CARDFLAG_ZORRO_3) && !zz_z2_pip_claimed)
+		return 1;
+	uint32_t plane[3];
+	if (!off && zz_overlay_planar() && !zz_overlay_planes(b, plane))
 		return 1;
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 
@@ -2655,8 +2718,14 @@ static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 		gfxdata->u8_user[GFXDATA_U8_OVERLAY_SUBCMD] = OVERLAY_SUBCMD_SET;
 		gfxdata->u8_user[GFXDATA_U8_YUV_VARIANT] =
 			(uint8_t)zz_overlay_variant(zz_overlay.rgbformat);
-		gfxdata->offset[1] = (uint32_t)zz_overlay_bitmap->Planes[0] -
-			(uint32_t)b->MemoryBase;
+		if (zz_overlay_planar()) {
+			gfxdata->offset[1] = plane[0];
+			gfxdata->u32_user[2] = plane[1];
+			gfxdata->u32_user[3] = plane[2];
+		} else {
+			gfxdata->offset[1] = (uint32_t)zz_overlay_bitmap->Planes[0] -
+				(uint32_t)b->MemoryBase;
+		}
 		gfxdata->pitch[1] = zz_overlay_bitmap->BytesPerRow;
 		gfxdata->x[0] = (UWORD)zz_overlay.dst_x;
 		gfxdata->y[0] = (UWORD)zz_overlay.dst_y;
@@ -2731,6 +2800,13 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 			(LONG)zz_overlay.rgbformat);
 		return NULL;
 	}
+	if (zz_overlay_planar()) {
+		/* The first push below refuses planes that are not on the board. */
+		zz_overlay_bitmap = zz_planar_pip_alloc_source(b);
+		if (!zz_overlay_bitmap)
+			return NULL;
+		goto source_ready;
+	}
 	zz_overlay_bitmap = z3 ? zz_z3_pip_alloc_source(b) : zz_z2_pip_alloc_source(b);
 	if (!zz_overlay_bitmap)
 		return NULL;
@@ -2792,6 +2868,7 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 		}
 	}
 
+source_ready:
 	/* enable the firmware master gate (the vblank ISR checks it) */
 	{
 		MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
