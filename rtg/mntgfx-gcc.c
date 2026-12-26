@@ -224,9 +224,9 @@ struct GFXDataByteCache {
 
 static struct GFXDataByteCache gfxdata_byte_cache;
 static BOOL zz_overlay_hooks_enabled = FALSE;
-/* rtg.library's own bitmap functions, saved before the off-screen hooks
- * replace them. Only its allocator knows the YUV420P plane layout. NULL
- * where that format is not offered: on Zorro II and before Picasso96 3.7. */
+/* rtg.library's own bitmap functions, saved once before the off-screen hooks
+ * replace them; they are the same for every board. Only its allocator knows
+ * the YUV420P plane layout. NULL before Picasso96 3.7. */
 static __typeof__(((struct BoardInfo *)0)->AllocBitMap) zz_p96_alloc_bitmap;
 static __typeof__(((struct BoardInfo *)0)->FreeBitMap) zz_p96_free_bitmap;
 static __typeof__(((struct BoardInfo *)0)->AllocCardMem) zz_z2_pip_alloc;
@@ -898,8 +898,6 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 	b->CardData[ZZ_CARD_DATA_FW_CAPABILITIES] = 0;
 	b->CardData[ZZ_CARD_DATA_GC_REJECTED] = 0;
 	zz_overlay_hooks_enabled = FALSE;
-	zz_p96_alloc_bitmap = NULL;
-	zz_p96_free_bitmap = NULL;
 	zz_z2_pip_owner = NULL;
 	zz_z2_pip_claimed = FALSE;
 	if ((cd = find_unconfigured_configdev(ExpansionBase, MNT_MANUFACTURER, ZZ9000_PRODUCT_Z3))) zorro_version = 3;
@@ -1134,6 +1132,18 @@ static BOOL SetInterrupt(__REGA0(struct BoardInfo *b), __REGD0(BOOL enabled))
 
 #define gfxdata zz_gfxdata(b)
 
+/* YUV420P sources: Zorro III and Picasso96 3.7 or newer. */
+static BOOL zz_planar_pip_available(struct BoardInfo *b) {
+	return (b->CardFlags & CARDFLAG_ZORRO_3) && zz_p96_alloc_bitmap &&
+		zz_p96_free_bitmap;
+}
+
+/* A format this board takes as a PIP source. */
+static BOOL zz_pip_source_format(struct BoardInfo *b, ULONG format) {
+	return zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0 &&
+		(format != ZZ_RGBFB_YUV420P || zz_planar_pip_available(b));
+}
+
 /* Picasso96 3.7 (rtg.library 44.163) brought the transparent blit hook and
  * the YUV420P format. Call under Forbid(). */
 static BOOL zz_p96_is_3_7(void) {
@@ -1270,7 +1280,7 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		if (value)
 			offscreen = !value_is_false(value);
 		Forbid();
-		if ((b->CardFlags & CARDFLAG_ZORRO_3) && zz_p96_is_3_7()) {
+		if (!zz_p96_alloc_bitmap && zz_p96_is_3_7()) {
 			zz_p96_alloc_bitmap = b->AllocBitMap;
 			zz_p96_free_bitmap = b->FreeBitMap;
 		}
@@ -1599,10 +1609,9 @@ UWORD CalculateBytesPerRow(__REGA0(struct BoardInfo *b), __REGA1(struct ModeInfo
 	 * because cgxvideo has no modulo attribute (RendererCGXInit.i,
 	 * "modulo.... (cgx sux!)") - any padding breaks every VLayer
 	 * writer with that assumption */
-	if (zz_overlay_hooks_enabled && zz_p96_alloc_bitmap &&
-	    format == ZZ_RGBFB_YUV420P)
-		return (UWORD)zz_overlay_luma_pitch(width);
-	if (zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0) {
+	if (zz_pip_source_format(b, format)) {
+		if (format == ZZ_RGBFB_YUV420P)
+			return (UWORD)zz_overlay_luma_pitch(width);
 		/* P96 rounds allocation widths up to 16 pixels. Use the actual
 		 * source width while constructing the managed Z2 overlay so the
 		 * BitMap, P96's RenderInfo and scanout all share the tight pitch. */
@@ -1624,8 +1633,7 @@ UWORD CalculateBytesPerRow(__REGA0(struct BoardInfo *b), __REGA1(struct ModeInfo
 APTR CalculateMemory(__REGA0(struct BoardInfo *b), __REGA1(APTR addr), __REGD0(struct RenderInfo *r), __REGD7(RGBFTYPE format)) {
 	if (!b)
 		return NULL;
-	if (!supported_rgb_format(format) &&
-			!(zz_overlay_hooks_enabled && zz_overlay_variant(format) >= 0))
+	if (!supported_rgb_format(format) && !zz_pip_source_format(b, format))
 		return NULL;
 
 	return addr;
@@ -1637,7 +1645,7 @@ ULONG GetCompatibleFormats(__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format
 	/* the packed YUV formats are valid PIP overlay SOURCES (never
 	 * framebuffer formats; b->RGBFormats stays untouched) */
 	if (zz_overlay_hooks_enabled)
-		mask |= zz_overlay_source_formats(zz_p96_alloc_bitmap != NULL);
+		mask |= zz_overlay_source_formats(b && zz_planar_pip_available(b));
 
 	if (format >= 32 || !(mask & (1UL << format)))
 		return 0;
@@ -2694,7 +2702,7 @@ static struct BitMap *zz_planar_pip_alloc_source(struct BoardInfo *b) {
 		{ TAG_DONE, 0 }
 	};
 
-	if (!zz_p96_alloc_bitmap || !zz_p96_free_bitmap)
+	if (!zz_planar_pip_available(b))
 		return NULL;
 	return zz_p96_alloc_bitmap(b, zz_overlay.src_w, zz_overlay.src_h, tags);
 }
@@ -2707,8 +2715,10 @@ static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 	if (!off && !(b->CardFlags & CARDFLAG_ZORRO_3) && !zz_z2_pip_claimed)
 		return 1;
 	uint32_t plane[3];
-	if (!off && zz_overlay_planar() && !zz_overlay_planes(b, plane))
-		return 1;
+	/* P96 moved the planes off the board: stop scanning their old place. */
+	BOOL lost = !off && zz_overlay_planar() && !zz_overlay_planes(b, plane);
+	if (lost)
+		off = 1;
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 
 	dmy_cache
@@ -2741,7 +2751,7 @@ static ULONG zz_overlay_push(struct BoardInfo *b, int off) {
 	}
 	zzwrite16(&registers->blitter_dma_op, OP_VIDEO_OVERLAY);
 
-	return gfxdata->u32_user[0];
+	return lost ? 1 : gfxdata->u32_user[0];
 }
 
 static BOOL zz_z2_pip_free_card(__REGA0(struct BoardInfo *b), __REGA1(APTR pixels)) {
