@@ -56,6 +56,11 @@
 #define ZZ_OVERLAY_SOURCE_FORMATS \
 	((1UL << 14) | (1UL << 17) | (1UL << 18))
 
+/* RGBFB_YUV420P (Picasso96 3.7): a Y plane and quarter-size U and V planes,
+ * one byte per sample. Firmware layout number OVERLAY_SOURCE_YUV420P. */
+#define ZZ_RGBFB_YUV420P 21u
+#define ZZ_OVERLAY_VARIANT_YUV420P 8
+
 /* RGBFB YUV format -> firmware yuv422_variant, -1 if unsupported. */
 static inline int zz_overlay_variant(uint32_t rgbformat)
 {
@@ -63,22 +68,62 @@ static inline int zz_overlay_variant(uint32_t rgbformat)
 		case 14: return 0; /* YUV422CGX -> YUV422_VARIANT_CGX */
 		case 17: return 1; /* YUV422    -> YUV422_VARIANT_STD */
 		case 18: return 2; /* YUV422PC  -> YUV422_VARIANT_PC */
+		case ZZ_RGBFB_YUV420P: return ZZ_OVERLAY_VARIANT_YUV420P;
 	}
 
 	return -1;
 }
 
+/* Source formats offered to P96. YUV420P needs the allocator rtg.library
+ * itself brings: only that one lays out and tracks the three planes. */
+static inline uint32_t zz_overlay_source_formats(int planar)
+{
+	return ZZ_OVERLAY_SOURCE_FORMATS |
+		(planar ? 1UL << ZZ_RGBFB_YUV420P : 0);
+}
+
+/* Luma pitch of a YUV420P bitmap. rtg.library allocates and addresses the
+ * chroma planes with half of it. */
+static inline uint32_t zz_overlay_luma_pitch(uint32_t width)
+{
+	return (width + 15u) & ~15u;
+}
+
+/* The Y, U and V planes of a YUV420P bitmap, as offsets into the card
+ * window. All three must lie inside it. */
+static inline int zz_overlay_planar_offsets(uint32_t src_w, uint32_t src_h,
+	uint32_t pitch, const uint32_t plane[3], uint32_t base,
+	uint32_t window, uint32_t offset[3])
+{
+	unsigned i;
+
+	if (pitch < src_w || (pitch & 1u) || !src_h || (src_h & 1u))
+		return 0;
+	for (i = 0; i < 3; i++) {
+		uint32_t bytes = i ? (pitch / 2) * (src_h / 2) : pitch * src_h;
+
+		if (plane[i] < base)
+			return 0;
+		offset[i] = plane[i] - base;
+		if (offset[i] >= window || bytes > window - offset[i])
+			return 0;
+	}
+	return 1;
+}
+
 /* CreateFeature source validation (WinUAE parity: >=16x16, <=4096,
  * supported format). Packed YUV422 requires an even pixel width because
  * cgxvideo advances each row by width*2 and cannot include a partial final
- * macropixel. The <=screen check is left to the firmware, which clips at
- * composite time anyway. */
+ * macropixel; YUV420P halves both dimensions for its chroma planes, so P96
+ * allocates it only at even ones. The <=screen check is left to the
+ * firmware, which clips at composite time anyway. */
 static inline int zz_overlay_source_valid(uint32_t src_w, uint32_t src_h,
 	uint32_t rgbformat)
 {
 	return src_w >= ZZ_OVERLAY_MIN_DIM && src_h >= ZZ_OVERLAY_MIN_DIM &&
 		src_w <= ZZ_OVERLAY_MAX_DIM && src_h <= ZZ_OVERLAY_MAX_DIM &&
 		(src_w & 1U) == 0U &&
+		(rgbformat != ZZ_RGBFB_YUV420P || (src_h & 1U) == 0U) &&
 		zz_overlay_variant(rgbformat) >= 0;
 }
 

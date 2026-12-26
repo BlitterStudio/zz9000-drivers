@@ -182,6 +182,7 @@ GitHub for a newer firmware release and install the complete bundle.
 |---|---|
 | Base platform | `m68k-amigaos`, an MNT ZZ9000 Zorro II or Zorro III card, and Picasso96 for RTG graphics. |
 | RTG driver | `ZZ9000.card` 2.15 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
+| Video windows (PIP) | `ZZ9000.card` accepts the packed 4:2:2 formats `RGBFB_YUV422CGX`, `RGBFB_YUV422` and `RGBFB_YUV422PC`. On Zorro III with Picasso96 3.7 or newer it also accepts planar 4:2:0 (`RGBFB_YUV420P`), which needs firmware with the same support. See the firmware's [native PIP manual](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/native-p96-pip.md). |
 | Audio | A ZZ9000AX daughterboard for AHI, MHI, and AX tools. The AHI hardware mixing modes also need firmware that advertises the voice engine and `zz9k.library` revision 42 or newer; see [ZZ9000AX audio](ahi/README.md#hardware-mixing-modes). |
 | SD boot | `zzsd.device` is embedded in `BOOT.bin`. CI checks that it stays below the 7424-byte boot-ROM limit. |
 | Configuration | Firmware 2.3 or newer reads `ZZ9000.CFG`. |

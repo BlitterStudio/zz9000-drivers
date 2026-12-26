@@ -361,6 +361,12 @@ enum yuv422_variant {
   YUV422_VARIANT_NUM,
 };
 
+/* OP_VIDEO_OVERLAY source layout for RGBFB_YUV420P (mirror firmware gfx.h):
+ * offset[1] and pitch[1] describe the Y plane, u32_user[2] and u32_user[3]
+ * are the offsets of the U and V planes, whose pitch is half of pitch[1].
+ * Firmware without it rejects the SET. */
+#define OVERLAY_SOURCE_YUV420P 8
+
 #pragma pack(4)
 struct GFXData {
   uint32 offset[2];
