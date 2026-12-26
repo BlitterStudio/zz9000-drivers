@@ -39,7 +39,7 @@ BOOL board_find(void)
 {
 	struct Library *ExpansionBase;
 	struct ConfigDev *cd;
-	UWORD rasterix_present = 0, cpu_clock_present = 0;
+	UWORD rasterix_present = 0, cpu_clock_present = 0, z3_present = 0;
 
 	ExpansionBase = OpenLibrary((CONST_STRPTR)"expansion.library", 0);
 	if (!ExpansionBase) return FALSE;
@@ -64,10 +64,13 @@ BOOL board_find(void)
 			&rasterix_present);
 		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_CPU_CLOCK,
 			&cpu_clock_present);
+		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_Z3_WRITE,
+			&z3_present);
 	}
 	Permit();
 	board.has_rasterix_clock = rasterix_present == 1;
 	board.has_cpu_clock = cpu_clock_present == 1;
+	board.has_z3_write = z3_present == 1;
 	return TRUE;
 }
 
@@ -245,6 +248,20 @@ BOOL board_set_cpu_clock(UWORD policy)
 	Delay(1);
 	return (board_cpu_clock() &
 		(BOARD_CPU_CLOCK_LOST | ZZ_CFG_CPU_CLOCK_POLICY_MASK)) == policy;
+}
+
+UWORD board_z3_write(void)
+{
+	return board.has_z3_write ?
+		query_live(ZZ_CFG_KEY_Z3_WRITE, NULL) & ZZ_Z3_WRITE_FAST : 0;
+}
+
+BOOL board_set_z3_write(UWORD fast)
+{
+	if (!board.has_z3_write)
+		return FALSE;
+	board_write16(ZZ_REG_Z3_WRITE, fast);
+	return board_z3_write() == fast;
 }
 
 ULONG board_register_probe(UWORD reads)

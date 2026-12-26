@@ -36,7 +36,8 @@ enum {
 	G_FAST_RAM_STATUS,
 	G_FAST_RAM_NOTE,
 	G_RASTERIX,
-	G_CPU_CLOCK
+	G_CPU_CLOCK,
+	G_Z3_WRITE
 };
 
 static const char *const int_labels[] = {
@@ -56,6 +57,12 @@ static const char *const cpu_clock_labels[] = {
 static const char *const rasterix_labels[] = {
 	"Auto",
 	"Always on",
+	NULL
+};
+
+static const char *const z3_write_labels[] = {
+	"Fast",
+	"Safe",
 	NULL
 };
 
@@ -79,6 +86,7 @@ static struct Gadget *g_fast_ram_status;
 static struct Gadget *g_fast_ram_note;
 static struct Gadget *g_rasterix;   /* NULL without clock gating */
 static struct Gadget *g_cpu_clock;  /* NULL without clock scaling */
+static struct Gadget *g_z3_write;   /* NULL without both write paths */
 
 static char mac_text[ZZCFG_MAC_CHARS + 3];
 static char hdf_text[ZZCFG_HDF_CHARS + 5];
@@ -140,6 +148,9 @@ static void sync_controls(void)
 	BOOL hdf_enabled = hdf[0] != '\0';
 	BOOL fast_available = cfg.fast_ram_state != ZZCFG_FAST_RAM_UNAVAILABLE;
 
+	/* Another program may have changed the write path. */
+	settings_z3_write_follow_live();
+
 	if (cfg.edit.mac[0])
 		mac_custom = FALSE;
 	builtin = !mac_custom && cfg.edit.mac[0] == '\0';
@@ -167,6 +178,10 @@ static void sync_controls(void)
 	if (g_cpu_clock)
 		GT_SetGadgetAttrs(g_cpu_clock, gt_render_window(g_cpu_clock), NULL,
 			GTCY_Active, cfg.edit.cpu_clock, TAG_END);
+	if (g_z3_write)
+		GT_SetGadgetAttrs(g_z3_write, gt_render_window(g_z3_write), NULL,
+			GTCY_Active,
+			cfg.edit.zorro3_write == ZZ_Z3_WRITE_FAST ? 0 : 1, TAG_END);
 
 	gt_page_set_disabled(g_int, !enabled);
 	gt_page_set_disabled(g_int_use, !enabled || !(cfg.env & CFG_ENV_INT2));
@@ -257,8 +272,28 @@ static BOOL create(struct gt_page *page)
 	supported_text[0] = '\0';
 	g_supported = gt_add_note(page, G_SUPPORTED, left, 0, width, supported_text);
 
-	/* Row 1: Interrupt */
-	g_int = gt_form_cycle(&f, G_INT, 1, "Interrupt", int_labels);
+	/* Row 1: Interrupt, which shares it with the Zorro III write path
+	 * where the card has both paths: there is no free row for it. */
+	if (board.has_z3_write) {
+		struct gt_form cell;
+		/* The longest choice plus the cycle glyph. */
+		WORD z3_w = (WORD)(gt_max_text_width(z3_write_labels) + 36);
+		WORD z3_left = (WORD)(left + width - z3_w);
+
+		/* Its own label column: the page's is as wide as the clock
+		 * labels of row 10 and would leave Interrupt too little. */
+		gt_form_init(&cell, page, sys_labels);
+		/* The Interrupt cycle ends before the other label. */
+		cell.ctrl_width = (WORD)(z3_left -
+			gt_text_width("Zorro III writes") - 16 - cell.ctrl_left);
+		g_int = gt_form_cycle(&cell, G_INT, 1, "Interrupt", int_labels);
+		cell.ctrl_left = z3_left;
+		cell.ctrl_width = z3_w;
+		g_z3_write = gt_form_cycle(&cell, G_Z3_WRITE, 1,
+			"Zorro III writes", z3_write_labels);
+	} else {
+		g_int = gt_form_cycle(&f, G_INT, 1, "Interrupt", int_labels);
+	}
 
 	/* Row 2: INT Help note */
 	int_help_text[0] = '\0';
@@ -354,7 +389,8 @@ static BOOL create(struct gt_page *page)
 		g_mac_remove && g_hdf_enable && g_hdf && g_offscreen && g_overlay &&
 		g_fast_ram && g_fast_ram_status && g_fast_ram_note &&
 		(!board.has_rasterix_clock || g_rasterix) &&
-		(!board.has_cpu_clock || g_cpu_clock);
+		(!board.has_cpu_clock || g_cpu_clock) &&
+		(!board.has_z3_write || g_z3_write);
 }
 
 /* Synchronise controls whenever the system page becomes visible. */
@@ -438,6 +474,18 @@ static void gadget(UWORD id, UWORD code)
 				gt_status("Could not change the CPU clock policy.");
 		}
 		break;
+	case G_Z3_WRITE:
+		/* The register applies the choice without writing card memory,
+		 * so Safe takes effect before Save sends the file. */
+		if (code < 2) {
+			UWORD fast = code == 0 ? ZZ_Z3_WRITE_FAST : ZZ_Z3_WRITE_SAFE;
+
+			if (!board_set_z3_write(fast))
+				gt_status("Could not change the Zorro III write path.");
+			/* either way the gadget shows the path in use */
+			settings_z3_write_follow_live();
+		}
+		break;
 	}
 	gt_pending_changed();
 	sync_controls();
@@ -449,6 +497,12 @@ static void tick(void)
 	/* Commit any string edit when the user switches away without Enter. */
 	commit_mac();
 	commit_hdf();
+	/* Another program may change the write path while the page is open. */
+	if (g_z3_write && gt_ticks() % 10 == 0 &&
+	    board_z3_write() != cfg.edit.zorro3_write) {
+		sync_controls();
+		gt_pending_changed();
+	}
 }
 
 /* Synchronise system controls after a shared model transition. */

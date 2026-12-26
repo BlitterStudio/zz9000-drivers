@@ -31,11 +31,12 @@
  * wall clock so slow mailbox replies count too. */
 #define AUDIO_SAVE_TIMEOUT_TICKS (TICKS_PER_SECOND * 15)
 
-/* Scanline registers, the applied gamma and the clock policies as they
- * were when ZZTop opened or last saved: Revert and Discard put them back
- * to exactly this. A gamma anchor of 0 means the card has no gamma LUT. */
+/* Scanline registers, the applied gamma, the clock policies and the Zorro
+ * III write path as they were when ZZTop opened or last saved: Revert and
+ * Discard put them back to exactly this. A gamma anchor of 0 means the
+ * card has no gamma LUT. */
 static UWORD scan_mode_anchor, scan_parity_anchor, gamma_anchor;
-static UWORD rasterix_anchor, cpu_clock_anchor;
+static UWORD rasterix_anchor, cpu_clock_anchor, z3_write_anchor;
 
 /* An audio save in flight or a repair still owed (see file comment). */
 static struct settings_guard guard;
@@ -54,6 +55,7 @@ void app_init(void)
 	gamma_anchor = board_gamma();
 	rasterix_anchor = board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON;
 	cpu_clock_anchor = cpu_clock_policy();
+	z3_write_anchor = board_z3_write();
 }
 
 static BOOL register_live_pending(void)
@@ -63,7 +65,8 @@ static BOOL register_live_pending(void)
 		(gamma_anchor && board_gamma() != gamma_anchor) ||
 		(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) !=
 			rasterix_anchor ||
-		cpu_clock_policy() != cpu_clock_anchor;
+		cpu_clock_policy() != cpu_clock_anchor ||
+		board_z3_write() != z3_write_anchor;
 }
 
 void app_pending(struct app_pending *out)
@@ -257,6 +260,14 @@ BOOL app_revert(void)
 		fe_status("Could not restore the CPU clock policy.");
 		ok = FALSE;
 	}
+	if (board_z3_write() != z3_write_anchor &&
+	    !board_set_z3_write(z3_write_anchor)) {
+		fe_status("Could not restore the Zorro III write path.");
+		ok = FALSE;
+	}
+	/* The gadget follows the register even when a later restore fails
+	 * and the settings are not reloaded. */
+	settings_z3_write_follow_live();
 	if (ok && audio_pending() && !audio_revert(msg, sizeof(msg))) {
 		fe_status("%s", msg);
 		ok = FALSE;

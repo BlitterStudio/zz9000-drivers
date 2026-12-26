@@ -132,6 +132,9 @@ static UWORD live_rasterix;
 /* CPU clock: whether the card can scale it, and its key 48 state. */
 static BOOL cpu_clock_supported;
 static UWORD live_cpu_clock;
+/* Zorro III write path: whether the card has both, and the one in use. */
+static BOOL z3_write_supported;
+static UWORD live_z3_write;
 
 BOOL board_has_cfg(void) { return TRUE; }
 BOOL board_has_cap(UWORD bit) { return (board.fw_caps & bit) != 0; }
@@ -145,6 +148,10 @@ UWORD board_rasterix_clock(void)
 UWORD board_cpu_clock(void)
 {
 	return board.has_cpu_clock ? live_cpu_clock : 0;
+}
+UWORD board_z3_write(void)
+{
+	return board.has_z3_write ? live_z3_write : 0;
 }
 
 /* ---- dos doubles: no ENV: variables ---- */
@@ -176,6 +183,7 @@ static void load(const char *text)
 	board.fw_caps = ZZ_FW_CAP_VIDEOCAP_PROFILE;
 	board.has_rasterix_clock = rasterix_supported;
 	board.has_cpu_clock = cpu_clock_supported;
+	board.has_z3_write = z3_write_supported;
 	card_set(text);
 	card_sync_saves();
 	saves_seen = 0;
@@ -525,21 +533,121 @@ static void test_cpu_clock_live_field(void)
 		"reloaded model shows the saved policy");
 }
 
-/* A card without clock control hides the controls but must keep the lines
+/* The Zorro III write path is live like the clocks: the path in use shows
+ * whatever the file says, a choice is written and needs no reboot, and a
+ * save made on Safe keeps Safe. */
+static void test_z3_write_live_field(void)
+{
+	z3_write_supported = TRUE;
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	reset("int2 = off\n");
+	check(!cfg.edit.zorro3_write_present &&
+		cfg.edit.zorro3_write == ZZ_Z3_WRITE_FAST,
+		"absent key shows the write path in use");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "unrelated save succeeds");
+	check(strstr(card, "zorro3_write") == NULL,
+		"the default write path is not persisted unless chosen");
+
+	/* On Safe without a line (an unsaved choice, a tool, or the firmware's
+	 * fallback): the file boots on Fast, so Safe is an unsaved edit and a
+	 * save made with nothing else to write still writes it. */
+	live_z3_write = ZZ_Z3_WRITE_SAFE;
+	reset("int2 = off\n");
+	check(!cfg.saved.zorro3_write_present &&
+		cfg.saved.zorro3_write == ZZ_Z3_WRITE_FAST,
+		"the saved model is the file's, which boots on Fast");
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_SAFE,
+		"absent key shows Safe when the card is on it");
+	check(settings_dirty_count() == 1,
+		"a path the file does not boot on is an unsaved edit");
+	check(settings_reboot_count() == 0, "write path needs no reboot");
+	check(settings_save() == FWUP_OK, "save on Safe succeeds");
+	check(has_line(card, "zorro3_write = safe"),
+		"a save made on Safe writes the key");
+	check(settings_dirty_count() == 0, "and leaves nothing unsaved");
+
+	/* The file says Fast, the card is on Safe. */
+	reset("zorro3_write = fast\n");
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_SAFE,
+		"the path in use shows over the file's");
+	check(settings_dirty_count() == 1, "and is offered for saving");
+	/* choosing Fast and Safe again in the gadget keeps it unsaved */
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	settings_z3_write_follow_live();
+	check(settings_dirty_count() == 0, "Fast is what the file says");
+	live_z3_write = ZZ_Z3_WRITE_SAFE;
+	settings_z3_write_follow_live();
+	check(settings_dirty_count() == 1, "Safe is still unsaved");
+
+	/* The file says Safe, a tool switched the card to Fast while ZZTop
+	 * was open: the model follows and Save would write what is shown. */
+	reset("zorro3_write = safe\n");
+	check(settings_dirty_count() == 0, "file and card agree on Safe");
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	settings_z3_write_follow_live();
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_FAST &&
+		settings_dirty_count() == 1,
+		"an outside change shows and is unsaved");
+	check(settings_save() == FWUP_OK, "save after an outside change");
+	check(has_line(card, "zorro3_write = fast"), "writes the path shown");
+
+	/* An explicit Fast replaces a Safe line; on a file without the key
+	 * Fast needs no line. */
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	reset("int2 = off\n");
+	check(settings_dirty_count() == 0, "Fast on a file without the key");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "unrelated save on Fast succeeds");
+	check(strstr(card, "zorro3_write") == NULL,
+		"Fast is not written to a file without the key");
+
+	/* A line the firmware cannot use boots on Safe and is kept as Safe. */
+	live_z3_write = ZZ_Z3_WRITE_SAFE;
+	reset("zorro3_write = slow\n");
+	check(settings_dirty_count() == 0, "an unusable line reads as Safe");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "save over an unusable line");
+	check(has_line(card, "zorro3_write = safe"), "writes Safe");
+
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	reset("zorro3_write = fast\n");
+	live_z3_write = ZZ_Z3_WRITE_SAFE;   /* the gadget writes the register */
+	settings_z3_write_follow_live();
+	check(settings_dirty_count() == 1, "switching to Safe is dirty");
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	settings_z3_write_follow_live();
+	check(settings_dirty_count() == 0,
+		"switching back to the saved path clears the edit");
+	live_z3_write = ZZ_Z3_WRITE_SAFE;
+	settings_z3_write_follow_live();
+	check(settings_save() == FWUP_OK, "Safe save succeeds");
+	check(has_line(card, "zorro3_write = safe"), "Safe written");
+	check(cfg.saved.zorro3_write_present &&
+		cfg.saved.zorro3_write == ZZ_Z3_WRITE_SAFE,
+		"reloaded model shows the saved path");
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+}
+
+/* A card without these controls hides them but must keep the lines
  * through ordinary saves and the audio-save repair. */
-static void test_clocks_unsupported_preserved(void)
+static void test_live_keys_unsupported_preserved(void)
 {
 	struct settings_guard guard;
 
 	rasterix_supported = FALSE;
 	cpu_clock_supported = FALSE;
-	reset("int2 = off\nrasterix_clock = on\ncpu_clock = auto\n");
+	z3_write_supported = FALSE;
+	reset("int2 = off\nrasterix_clock = on\ncpu_clock = auto\n"
+		"zorro3_write = safe\n");
 	settings_set(CFG_INT2, 1);
 	check(settings_save() == FWUP_OK, "save succeeds");
 	check(has_line(card, "rasterix_clock = on"),
 		"unsupported card keeps the RasterIX choice");
 	check(has_line(card, "cpu_clock = auto"),
 		"unsupported card keeps the CPU clock choice");
+	check(has_line(card, "zorro3_write = safe"),
+		"unsupported card keeps the write path choice");
 
 	check(settings_guard_begin(&guard), "snapshot taken");
 	card_set("int2 = on\naudio_baseline = 9248\n");
@@ -549,6 +657,8 @@ static void test_clocks_unsupported_preserved(void)
 		"audio Save rewrite does not drop the RasterIX choice");
 	check(has_line(card, "cpu_clock = auto"),
 		"audio Save rewrite does not drop the CPU clock choice");
+	check(has_line(card, "zorro3_write = safe"),
+		"audio Save rewrite does not drop the write path choice");
 }
 
 int main(void)
@@ -564,7 +674,8 @@ int main(void)
 	test_gamma_live_field();
 	test_rasterix_clock_live_field();
 	test_cpu_clock_live_field();
-	test_clocks_unsupported_preserved();
+	test_z3_write_live_field();
+	test_live_keys_unsupported_preserved();
 	if (failures) {
 		printf("zztop_settings_test: %d failure(s)\n", failures);
 		return 1;
