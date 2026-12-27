@@ -63,7 +63,14 @@ static const char *const rasterix_labels[] = {
 static const char *const z3_write_labels[] = {
 	"Fast",
 	"Safe",
+	"Fastest",
 	NULL
+};
+/* The level behind each label. */
+static const UWORD z3_write_levels[] = {
+	ZZ_Z3_WRITE_FAST,
+	ZZ_Z3_WRITE_SAFE,
+	ZZ_Z3_WRITE_FASTEST
 };
 
 static struct Gadget *g_supported;
@@ -86,7 +93,7 @@ static struct Gadget *g_fast_ram_status;
 static struct Gadget *g_fast_ram_note;
 static struct Gadget *g_rasterix;   /* NULL without clock gating */
 static struct Gadget *g_cpu_clock;  /* NULL without clock scaling */
-static struct Gadget *g_z3_write;   /* NULL without both write paths */
+static struct Gadget *g_z3_write;   /* NULL without the bus level setting */
 
 static char mac_text[ZZCFG_MAC_CHARS + 3];
 static char hdf_text[ZZCFG_HDF_CHARS + 5];
@@ -139,6 +146,16 @@ static void commit_hdf(void)
 	gt_pending_changed();
 }
 
+/* The cycle entry for a bus level. */
+static UWORD z3_write_index(UWORD level)
+{
+	UWORD i = sizeof(z3_write_levels) / sizeof(z3_write_levels[0]);
+
+	while (--i && z3_write_levels[i] != level)
+		;
+	return i;
+}
+
 /* Synchronise system controls and explanatory notes from current settings. */
 static void sync_controls(void)
 {
@@ -148,7 +165,7 @@ static void sync_controls(void)
 	BOOL hdf_enabled = hdf[0] != '\0';
 	BOOL fast_available = cfg.fast_ram_state != ZZCFG_FAST_RAM_UNAVAILABLE;
 
-	/* Another program may have changed the write path. */
+	/* Another program may have changed the bus level. */
 	settings_z3_write_follow_live();
 
 	if (cfg.edit.mac[0])
@@ -180,8 +197,7 @@ static void sync_controls(void)
 			GTCY_Active, cfg.edit.cpu_clock, TAG_END);
 	if (g_z3_write)
 		GT_SetGadgetAttrs(g_z3_write, gt_render_window(g_z3_write), NULL,
-			GTCY_Active,
-			cfg.edit.zorro3_write == ZZ_Z3_WRITE_FAST ? 0 : 1, TAG_END);
+			GTCY_Active, z3_write_index(cfg.edit.zorro3_write), TAG_END);
 
 	gt_page_set_disabled(g_int, !enabled);
 	gt_page_set_disabled(g_int_use, !enabled || !(cfg.env & CFG_ENV_INT2));
@@ -272,8 +288,8 @@ static BOOL create(struct gt_page *page)
 	supported_text[0] = '\0';
 	g_supported = gt_add_note(page, G_SUPPORTED, left, 0, width, supported_text);
 
-	/* Row 1: Interrupt, which shares it with the Zorro III write path
-	 * where the card has both paths: there is no free row for it. */
+	/* Row 1: Interrupt, which shares it with the Zorro III bus level
+	 * where the card has the setting: there is no free row for it. */
 	if (board.has_z3_write) {
 		struct gt_form cell;
 		/* The longest choice plus the cycle glyph. */
@@ -477,12 +493,10 @@ static void gadget(UWORD id, UWORD code)
 	case G_Z3_WRITE:
 		/* The register applies the choice without writing card memory,
 		 * so Safe takes effect before Save sends the file. */
-		if (code < 2) {
-			UWORD fast = code == 0 ? ZZ_Z3_WRITE_FAST : ZZ_Z3_WRITE_SAFE;
-
-			if (!board_set_z3_write(fast))
-				gt_status("Could not change the Zorro III write path.");
-			/* either way the gadget shows the path in use */
+		if (code < sizeof(z3_write_levels) / sizeof(z3_write_levels[0])) {
+			if (!board_set_z3_write(z3_write_levels[code]))
+				gt_status("The card did not take that Zorro III write level.");
+			/* either way the gadget shows the level in use */
 			settings_z3_write_follow_live();
 		}
 		break;
@@ -497,7 +511,7 @@ static void tick(void)
 	/* Commit any string edit when the user switches away without Enter. */
 	commit_mac();
 	commit_hdf();
-	/* Another program may change the write path while the page is open. */
+	/* Another program may change the bus level while the page is open. */
 	if (g_z3_write && gt_ticks() % 10 == 0 &&
 	    board_z3_write() != cfg.edit.zorro3_write) {
 		sync_controls();

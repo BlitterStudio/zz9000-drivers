@@ -50,11 +50,11 @@ enum cfg_field {
 /* Fields that wait for the next boot. Fast RAM is re-read on every Amiga
  * reset, so a warm reboot applies it. The others are applied only when the
  * card itself restarts. Scanlines, gamma, the CPU and RasterIX clocks, the
- * Zorro III write path and the capture calibration fields also drive live
+ * Zorro III bus level and the capture calibration fields also drive live
  * hardware. */
-/* Make the edited Zorro III write path the one the card is on: after a
+/* Make the edited Zorro III bus level the one the card is on: after a
  * load, after the gadget or a revert wrote the register, and when another
- * program changed it. A path the file does not boot on becomes an unsaved
+ * program changed it. A level the file does not ask for becomes an unsaved
  * edit. No effect without board.has_z3_write. */
 void settings_z3_write_follow_live(void);
 

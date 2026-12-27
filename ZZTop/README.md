@@ -218,7 +218,7 @@ cycle. The page is disabled when firmware configuration support is unavailable.
 | Group | Controls and settings |
 |---|---|
 | Interrupt | **INT6 (default)** or **INT2**. Use INT2 only when an INT6 conflict prevents ZZ9000 devices from working. Set J4 to the selected interrupt; a mismatch can lock the machine when a network cable is connected. |
-| Zorro III writes | **Fast** (the default) answers a write to card memory one bus step earlier, which makes writes about 10 % faster on an A4000 with a 68060. **Safe** uses the write timing of earlier firmware. Choose it if the picture or file transfers show errors. The new choice applies at once, so switch to **Safe** first and then click **Save** to keep it across cold boots. The control shows the path the card is using, also when another program changes it. Without a `zorro3_write` line the firmware uses Fast, and it stays on Safe when it cannot read the file or the line. When the card is on a path the file would not start on, ZZTop counts that as an unsaved change, so **Save** writes it and **Discard** leaves the file as it is. The control shares a row with **Interrupt** and appears only on a Zorro III card whose firmware and bitstream have both write paths; on other cards ZZTop keeps an existing line unchanged. |
+| Zorro III writes | **Fast** (the default), **Safe** or **Fastest**; see [Zorro III writes](#zorro-iii-writes). The control shares a row with **Interrupt** and appears only on a Zorro III card whose firmware and bitstream have the setting; on other cards ZZTop keeps an existing line unchanged. |
 | Network | **Use the card's built-in address** or enter a MAC address as `aa:bb:cc:dd:ee:ff` (hyphens are also accepted). |
 | SD card boot | **Boot from an SD card image** and an image filename in the microSD root. An empty setting leaves the firmware default, `zz9000.hdf`; disabled boot writes `hdf = off`. |
 | Graphics | **Off-screen bitmaps in card memory (for incompatible software)** and **Video overlay window (needed by in-window ZZPlay)**. Both default to on. |
@@ -230,6 +230,37 @@ cycle. The page is disabled when firmware configuration support is unavailable.
 For either, select **Use it** to adopt the value or **Remove** to delete both
 its `ENV:` and `ENVARC:` copies. The precedence is `ENV:` override, card file,
 then firmware default.
+
+### Zorro III writes
+
+This setting selects how early the card answers the Amiga on the Zorro III
+bus.
+
+| Choice | What the card does |
+|---|---|
+| **Safe** | Uses the write timing of earlier firmware. |
+| **Fast** (the default) | Answers a write to card memory as soon as it hands the data to its memory, one bus step earlier. |
+| **Fastest** | As Fast, and also answers a write before the Amiga's data strobes and reads card memory a line ahead. |
+
+Measured with BusSpeedTest on an A4000 with a 68060 at 50 MHz, in millions of
+bytes per second:
+
+| Longword access | Safe | Fast | Fastest |
+|---|---|---|---|
+| Writes | 9.9 | 11.0 | 14.2 |
+| Reads | 6.3 | 6.3 | 9.0 |
+
+Choose a slower level if the picture or file transfers show errors. A choice
+applies at once, so switch to the slower level first and then click **Save** to
+keep it across cold boots.
+
+The control shows the level the card reports, also when another program changes
+it. A bitstream that cannot run Fastest selects Fast instead, and firmware that
+does not know Fastest keeps the level it was on. Without a `zorro3_write` line
+the firmware uses Fast, and it stays on Safe when it cannot read the file or the
+line. When the card is on another level than the file asks for, ZZTop counts
+that as an unsaved change, so **Save** writes the level shown and **Discard**
+leaves the file as it is.
 
 Fast RAM is fail-closed. The firmware leaves it disabled after a malformed,
 truncated, missing, unreadable, slow, or failed configuration read. A saved
@@ -386,7 +417,7 @@ Automatic are omitted or commented out when saved.
 | `int2`, `offscreen_bitmaps`, `video_overlay`, `fast_ram` | `on` or `off` |
 | `rasterix_clock` | `auto` (default) or `on` (always on) |
 | `cpu_clock` | `auto` (default), `performance` or `powersave` |
-| `zorro3_write` | `fast` (default) or `safe` |
+| `zorro3_write` | `fast` (default), `safe` or `fastest` |
 | `mac` | Six hexadecimal octets separated by `:` or `-` |
 | `hdf` | Image filename in the microSD root, or `off` |
 

@@ -33,9 +33,9 @@ static char raw_text[ZZCFG_MAX_SIZE + 1];
 /* Editor defaults under the card file: what the hardware does when a
  * key is absent. Scanlines, gamma and the clock policies follow the live
  * hardware (the config applied them at boot; ZZScanlines, ZZGamma or a
- * previous session may have changed them). The Zorro III write path is
+ * previous session may have changed them). The Zorro III bus level is
  * what a file without the key boots on; settings_z3_write_follow_live
- * brings in the path the card is on. */
+ * brings in the level the card is on. */
 static void values_defaults(struct zzcfg_values *v)
 {
 	memset(v, 0, sizeof(*v));
@@ -103,12 +103,12 @@ void settings_load(void)
 	settings_env_scan();
 }
 
-/* The write path gadget shows the path the card is on. The file can boot
- * on the other one: the user kept an unsaved choice, a tool changed the
- * path, or the firmware stayed on Safe because it could not read the file
- * or its line. Then the path in use is an unsaved edit, so that Save
- * offers it and writes it; without that a save made on Safe could leave a
- * file that boots on Fast. */
+/* The bus level gadget shows the level the card is on. The file can ask
+ * for another one: the user kept an unsaved choice, a tool changed the
+ * level, the bitstream cannot run Fastest, or the firmware stayed on Safe
+ * because it could not read the file or its line. Then the level in use is
+ * an unsaved edit, so that Save offers it and writes it; without that a
+ * save made on Safe could leave a file that boots on Fast. */
 void settings_z3_write_follow_live(void)
 {
 	UWORD live;
@@ -325,7 +325,7 @@ void settings_set(enum cfg_field f, LONG value)
 		v->cpu_clock_present = 1;
 		break;
 	case CFG_Z3_WRITE:
-		v->zorro3_write = value ? ZZ_Z3_WRITE_FAST : ZZ_Z3_WRITE_SAFE;
+		v->zorro3_write = (UWORD)value;
 		v->zorro3_write_present = 1;
 		break;
 	case CFG_CROP_H:

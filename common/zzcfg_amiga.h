@@ -119,8 +119,8 @@ struct zzcfg_values {
      * stays omitted; a card without clock scaling keeps the line. */
     UWORD cpu_clock;
     UWORD cpu_clock_present;
-    /* Zorro III memory write path: a ZZ_Z3_WRITE_* value. Absent means
-     * fast and stays omitted; a card without both paths keeps the line. */
+    /* Zorro III bus level: a ZZ_Z3_WRITE_* value. Absent means fast and
+     * stays omitted; a card without the setting keeps the line. */
     UWORD zorro3_write;
     UWORD zorro3_write_present;
     /* Fast RAM is fail-closed in firmware, so it uses present-keys-only

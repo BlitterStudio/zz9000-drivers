@@ -38,6 +38,8 @@
 #include "zz9000.h"
 #include "zzcfg_query.h"
 #include "blitter_cache.h"
+#include "blitter_async.h"
+#include "tooltypes.h"
 #include "memory_layout.h"
 #include "staging.h"
 #include "custom_modeline.h"
@@ -143,6 +145,9 @@ char dummies[128];
 #define CARDFLAG_ZORRO_3 1
 #define CARDFLAG_VBLANK_SERVER 2
 #define CARDFLAG_BEAMSYNC 4
+/* 8 is CARDFLAG_BURST_SCROLL (beam_scroll.h). */
+#define CARDFLAG_NO_ASYNC_BLIT 16 /* ENV:ZZ9000-NO-ASYNCBLIT */
+#define CARDFLAG_ASYNC_BLIT 32 /* the firmware draws after the acknowledge */
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -208,6 +213,10 @@ static uint32_t beam_clock(uint32_t *ticks)
 static struct ConfigDev *reserved_cd = NULL;
 static struct BlitterRegisterCache blitter_register_cache;
 static struct StagedColours staged_colours;
+/* Operations sent to the board that draws after the acknowledge. One board
+ * only, so that a wait on another board cannot mark them drawn. */
+static struct ZZBlitterQueue zz_blit_queue;
+static struct BoardInfo *zz_async_board;
 enum GFXDataByteCacheSlot {
 	GFXDATA_BYTE_U8_0,
 	GFXDATA_BYTE_U8_1,
@@ -245,6 +254,13 @@ static ULONG zz_card_window_size = 0;
 
 static inline volatile struct GFXData *zz_gfxdata(struct BoardInfo *b) {
 	return (volatile struct GFXData *)b->CardData[ZZ_CARD_DATA_GFXDATA];
+}
+
+/* A 68k source pointer into the card can be memory that a queued operation is
+ * still drawing into. */
+static inline void zz_wait_before_reading(struct BoardInfo *b, const void *source) {
+	if ((ULONG)source - (ULONG)b->MemoryBase < zz_card_window_size)
+		WaitBlitter(b);
 }
 
 static inline BOOL zz_z2_layout_active(struct BoardInfo *b) {
@@ -327,78 +343,6 @@ static inline BOOL supported_rgb_format(RGBFTYPE format) {
 		return FALSE;
 
 	return (ZZ_SUPPORTED_RGB_FORMATS & (1UL << format)) != 0;
-}
-
-static BOOL chars_equal_ci(char a, char b) {
-	if (a >= 'a' && a <= 'z')
-		a -= ('a' - 'A');
-	if (b >= 'a' && b <= 'z')
-		b -= ('a' - 'A');
-
-	return a == b;
-}
-
-static BOOL string_equal_ci(const char *a, const char *b) {
-	if (!a || !b)
-		return FALSE;
-
-	while (*a && *b) {
-		if (!chars_equal_ci(*a, *b))
-			return FALSE;
-		a++;
-		b++;
-	}
-
-	return *a == *b;
-}
-
-static BOOL tooltype_name_matches(const char *entry, const char *name) {
-	const char *p = entry;
-
-	if (!entry || !name)
-		return FALSE;
-
-	while (*name && *p && *p != '=') {
-		if (!chars_equal_ci(*p, *name))
-			return FALSE;
-		p++;
-		name++;
-	}
-
-	return *name == 0 && (*p == 0 || *p == '=');
-}
-
-static const char *tooltype_value(char **tool_types, const char *name) {
-	if (!tool_types)
-		return NULL;
-
-	while (*tool_types) {
-		const char *entry = *tool_types;
-		if (tooltype_name_matches(entry, name)) {
-			while (*entry && *entry != '=')
-				entry++;
-			return (*entry == '=') ? entry + 1 : "";
-		}
-		tool_types++;
-	}
-
-	return NULL;
-}
-
-static BOOL value_is_false(const char *value) {
-	return value &&
-		(string_equal_ci(value, "NO") ||
-		 string_equal_ci(value, "FALSE") ||
-		 string_equal_ci(value, "OFF") ||
-		 string_equal_ci(value, "0"));
-}
-
-static BOOL value_is_true(const char *value) {
-	return !value || *value == 0 ||
-		string_equal_ci(value, "YES") ||
-		string_equal_ci(value, "TRUE") ||
-		string_equal_ci(value, "ON") ||
-		string_equal_ci(value, "1");
 }
 
 static BOOL env_flag_exists(struct DOSBase *DOSBase, const char *name) {
@@ -554,7 +498,7 @@ static inline uint16_t planar_line_bytes(SHORT x, SHORT w) {
 
 /* Upload the planes a planar blit needs, output_plane_size bytes apart.
  * Returns layer_mask without the planes that don't exist. */
-static uint16_t stage_planes(const struct BitMap *bm, uint8_t *dest, SHORT x, SHORT y,
+static uint16_t stage_planes(struct BoardInfo *b, const struct BitMap *bm, uint8_t *dest, SHORT x, SHORT y,
 	UWORD line_bytes, UWORD pitch, SHORT h, uint32_t output_plane_size, uint16_t layer_mask)
 {
 	uint8_t cur_plane = 0x01;
@@ -562,10 +506,11 @@ static uint16_t stage_planes(const struct BitMap *bm, uint8_t *dest, SHORT x, SH
 	for (int16_t i = 0; i < bm->Depth; i++) {
 		if ((uint32_t)bm->Planes[i] == 0xFFFFFFFF)
 			memset(dest, 0xFF, output_plane_size);
-		else if (bm->Planes[i] != NULL)
+		else if (bm->Planes[i] != NULL) {
+			zz_wait_before_reading(b, bm->Planes[i]);
 			zz_stage_rows(dest, (uint8_t *)bm->Planes[i] + (y * bm->BytesPerRow) + (x >> 3),
 				line_bytes, bm->BytesPerRow, pitch, h);
-		else
+		} else
 			layer_mask &= (cur_plane ^ 0xFF);
 		cur_plane <<= 1;
 		dest += output_plane_size;
@@ -1053,6 +998,9 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 				b->CardData[ZZ_CARD_DATA_OFFSCREEN_BITMAPS] = (cfg_value != 0);
 		}
 
+		if (env_flag_exists(DOSBase, "ENV:ZZ9000-NO-ASYNCBLIT"))
+			b->CardFlags |= CARDFLAG_NO_ASYNC_BLIT;
+
 		if (env_flag_exists(DOSBase, "ENV:ZZ9000-NO-PIP")) {
 			b->CardData[ZZ_CARD_DATA_VIDEO_OVERLAY] = 0;
 		} else {
@@ -1349,6 +1297,24 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	}
 
 	apply_card_settings(b, tool_types);
+
+	/* Drawing after the acknowledge. Only operations written to
+	 * REG_ZZ_DMA_OP are queued, and only Zorro III uses it. The firmware
+	 * has it off after power-up and after an Amiga reset. */
+	b->CardFlags &= ~CARDFLAG_ASYNC_BLIT;
+	if ((b->CardFlags & CARDFLAG_ZORRO_3) &&
+	    (!zz_async_board || zz_async_board == b) &&
+	    zz_blitter_async_wanted(tool_types,
+			(b->CardFlags & CARDFLAG_NO_ASYNC_BLIT) != 0)) {
+		UBYTE *reg = (UBYTE *)b->RegisterBase + REG_ZZ_BLITTER_ASYNC;
+
+		zzwrite16((volatile uint16_t *)reg, 1);
+		if (zz_blitter_async_confirmed(*(volatile uint32_t *)reg)) {
+			b->CardFlags |= CARDFLAG_ASYNC_BLIT;
+			zz_async_board = b;
+		}
+	}
+
 	blitter_cache_reset(&blitter_register_cache);
 	gfxdata_byte_cache_reset();
 	staged_colours.card = NULL;
@@ -1359,10 +1325,15 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 // None of these five really have to do anything.
 void SetDAC (__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format)) { }
 void WaitBlitter (__REGA0(struct BoardInfo *b)) {
-	// The card ends the bus cycle of a command write only once the command is
-	// done, so there is nothing to poll. NOP makes the 68040 and 68060 finish
-	// buffered writes before P96 touches card memory.
+	// NOP makes the 68040 and 68060 finish buffered writes before P96 touches
+	// card memory. Without drawing after the acknowledge the card ends the bus
+	// cycle of a command write only once the command is done, so there is
+	// nothing to poll. With it, the read returns once the queue is drawn.
 	__asm__ volatile ("nop" : : : "memory");
+	if (b->CardFlags & CARDFLAG_ASYNC_BLIT)
+		zz_blitter_async_wait(&zz_blit_queue,
+			(volatile uint32_t *)((UBYTE *)b->RegisterBase +
+				REG_ZZ_BLITTER_ASYNC));
 }
 void SetClock (__REGA0(struct BoardInfo *b)) { }
 void SetMemoryMode (__REGA0(struct BoardInfo *b), __REGD7(RGBFTYPE format)) { }
@@ -1834,7 +1805,8 @@ static inline void fill_rect_accel(struct BoardInfo *b, struct RenderInfo *r,
 		gfxdata->rgb[0] = color;
 		writeGfxDataRect(gfxdata, x, y, w, h);
 
-		zzwrite16(&registers->blitter_dma_op, OP_FILLRECT);
+		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
+			OP_FILLRECT);
 	} else {
 		// Don't waste ~11 ZorroII write cycles to draw a very small rectangle.
 		// Use min dimension so that thin lines (w=1 or h=1) always use the
@@ -1865,8 +1837,10 @@ void FillRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->FillRectDefault)
+		if (b->FillRectDefault) {
+			WaitBlitter(b);
 			b->FillRectDefault(b, r, x, y, w, h, color, mask, format);
+		}
 		return;
 	}
 	mask = direct_color_mask(colormode, mask);
@@ -1880,8 +1854,10 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->InvertRectDefault)
+		if (b->InvertRectDefault) {
+			WaitBlitter(b);
 			b->InvertRectDefault(b, r, x, y, w, h, mask, format);
+		}
 		return;
 	}
 	mask = direct_color_mask(colormode, mask);
@@ -1897,7 +1873,8 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 
 		writeGfxDataRect(gfxdata, x, y, w, h);
 
-		zzwrite16(&registers->blitter_dma_op, OP_INVERTRECT);
+		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
+			OP_INVERTRECT);
 	} else {
 		// Don't waste ~9 ZorroII write cycles to invert a very small rectangle.
 		WORD min_dim = (w < h) ? w : h;
@@ -1936,8 +1913,10 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->BlitRectDefault)
+		if (b->BlitRectDefault) {
+			WaitBlitter(b);
 			b->BlitRectDefault(b, r, x, y, dx, dy, w, h, mask, format);
+		}
 		return;
 	}
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
@@ -1966,7 +1945,8 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		writeGfxDataMask(gfxdata, mask);
 
 		// Source and destination rectangle may be overlapping, a proper copy operation shall be performed in either case.
-		zzwrite16(&registers->blitter_dma_op, OP_COPYRECT);
+		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
+			OP_COPYRECT);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -1994,8 +1974,10 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->BlitRectNoMaskCompleteDefault)
+		if (b->BlitRectNoMaskCompleteDefault) {
+			WaitBlitter(b);
 			b->BlitRectNoMaskCompleteDefault(b, rs, rt, x, y, dx, dy, w, h, minterm, format);
+		}
 		return;
 	}
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
@@ -2025,7 +2007,8 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 		// The common RGBFormat of source and destination is in register d7, it shall not be taken from the source or destination RenderInfo.
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
 
-		zzwrite16(&registers->blitter_dma_op, OP_COPYRECT_NOMASK);
+		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
+			OP_COPYRECT_NOMASK);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -2056,8 +2039,10 @@ void BlitRectTransparent(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->BlitRectTransparentDefault)
+		if (b->BlitRectTransparentDefault) {
+			WaitBlitter(b);
 			b->BlitRectTransparentDefault(b, rs, rt, x, y, dx, dy, w, h, color, format);
+		}
 		return;
 	}
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs *)b->RegisterBase;
@@ -2082,8 +2067,10 @@ void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), _
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->BlitTemplateDefault)
+		if (b->BlitTemplateDefault) {
+			WaitBlitter(b);
 			b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
+		}
 		return;
 	}
 	mask = direct_color_mask(colormode, mask);
@@ -2105,11 +2092,14 @@ void BlitTemplate(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), _
 		zz_template_size = ZZ_Z2_TEMPLATE_SIZE;
 	}
 	if (line_pitch * (uint32_t)h > zz_template_size) {
-		if (b->BlitTemplateDefault)
+		if (b->BlitTemplateDefault) {
+			WaitBlitter(b);
 			b->BlitTemplateDefault(b, r, t, x, y, w, h, mask, format);
+		}
 		return;
 	}
 
+	zz_wait_before_reading(b, t->Memory);
 	zz_stage_rows((uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
 		(const uint8_t *)t->Memory + (t->XOffset >> 3), line_bytes, t->BytesPerRow, line_pitch, h);
 
@@ -2160,8 +2150,10 @@ void BlitPattern(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __
 
 	uint16_t colormode = mnt_colormode(format);
 	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->BlitPatternDefault)
+		if (b->BlitPatternDefault) {
+			WaitBlitter(b);
 			b->BlitPatternDefault(b, r, pat, x, y, w, h, mask, format);
+		}
 		return;
 	}
 	mask = direct_color_mask(colormode, mask);
@@ -2178,6 +2170,7 @@ void BlitPattern(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __
 	}
 
 	if (pat->Size > 15) return;
+	zz_wait_before_reading(b, pat->Memory);
 	memcpy((uint8_t*)(((uint32_t)b->MemoryBase) + zz_template_addr), pat->Memory, 2 * (1 << pat->Size));
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
@@ -2230,16 +2223,12 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 	 * COMPLEMENT line cannot tell a fresh Draw from a connected Draw. Processing
 	 * a shared vertex twice is observable with XOR. Keep every other mode on the
 	 * fast path and let Picasso96 preserve exact join ownership for COMPLEMENT. */
-	if (l->DrawMode & COMPLEMENT) {
-		if (b->DrawLineDefault)
-			b->DrawLineDefault(b, r, l, mask, format);
-		return;
-	}
-
 	uint16_t colormode = mnt_colormode(format);
-	if (colormode == MNTVA_COLOR_NO_USE) {
-		if (b->DrawLineDefault)
+	if ((l->DrawMode & COMPLEMENT) || colormode == MNTVA_COLOR_NO_USE) {
+		if (b->DrawLineDefault) {
+			WaitBlitter(b);
 			b->DrawLineDefault(b, r, l, mask, format);
+		}
 		return;
 	}
 
@@ -2356,7 +2345,8 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 
 		writeGfxDataMask(gfxdata, mask);
 
-		zzwrite16(&registers->blitter_dma_op, OP_DRAWLINE);
+		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
+			OP_DRAWLINE);
 	} else {
 		uint32_t offset = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
 		/* Solid lines (LinePtrn 0xFFFF, full mask, JAM1) dispatch to the
@@ -3118,7 +3108,7 @@ void BlitPlanar2Chunky(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 		writeBlitterSrcPitch(registers, line_size);
 	}
 
-	zz_mask = stage_planes(bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
+	zz_mask = stage_planes(b, bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr),
 		x, y, line_bytes, line_size, h, output_plane_size, mask);
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
@@ -3208,7 +3198,7 @@ void BlitPlanar2Direct(__REGA0(struct BoardInfo *b), __REGA1(struct BitMap *bm),
 	zz_stage_colours(&staged_colours,
 		(volatile uint32_t *)(((uint32_t)b->MemoryBase)+zz_template_addr),
 		(const uint32_t *)clut->Colors, colour_count);
-	zz_mask = stage_planes(bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr+ZZ_COLOURS_SIZE),
+	zz_mask = stage_planes(b, bm, (uint8_t*)(((uint32_t)b->MemoryBase)+zz_template_addr+ZZ_COLOURS_SIZE),
 		x, y, line_bytes, line_size, h, output_plane_size, mask);
 
 	if(b->CardFlags & CARDFLAG_ZORRO_3) {

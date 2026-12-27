@@ -32,7 +32,7 @@
 #define AUDIO_SAVE_TIMEOUT_TICKS (TICKS_PER_SECOND * 15)
 
 /* Scanline registers, the applied gamma, the clock policies and the Zorro
- * III write path as they were when ZZTop opened or last saved: Revert and
+ * III bus level as they were when ZZTop opened or last saved: Revert and
  * Discard put them back to exactly this. A gamma anchor of 0 means the
  * card has no gamma LUT. */
 static UWORD scan_mode_anchor, scan_parity_anchor, gamma_anchor;
@@ -262,7 +262,7 @@ BOOL app_revert(void)
 	}
 	if (board_z3_write() != z3_write_anchor &&
 	    !board_set_z3_write(z3_write_anchor)) {
-		fe_status("Could not restore the Zorro III write path.");
+		fe_status("Could not restore Zorro III writes.");
 		ok = FALSE;
 	}
 	/* The gadget follows the register even when a later restore fails

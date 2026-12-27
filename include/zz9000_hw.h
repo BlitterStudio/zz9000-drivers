@@ -163,10 +163,11 @@
  * reads back there. */
 #define ZZ_REG_CPU_CLOCK         0x13C
 
-/* Zorro III memory write path, a ZZ_Z3_WRITE_* value (zzcfg_query.h);
- * other values are ignored. It takes effect from the next bus cycle and
- * is not stored. Write it only when config key 50 (ZZ_CFG_KEY_Z3_WRITE)
- * is present; the path in use reads back there. */
+/* Zorro III bus level, a ZZ_Z3_WRITE_* value (zzcfg_query.h); other values
+ * are ignored, apart from the firmware's bus probe form. It takes effect from
+ * the next bus cycle and is not stored. Write it only when config key 50
+ * (ZZ_CFG_KEY_Z3_WRITE) is present; the level in use reads back there, which
+ * is how a client learns that a request was not taken. */
 #define ZZ_REG_Z3_WRITE          0x140
 
 /* ZZ9000.CFG interface (firmware >= 2.3, issue #33). Key ids, file

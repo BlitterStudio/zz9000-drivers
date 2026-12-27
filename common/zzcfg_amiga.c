@@ -617,14 +617,19 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
             }
         } else if (zzcfg_str_eq_ci(key, "zorro3_write")) {
             /* The firmware boots on Safe when any zorro3_write line holds
-             * something other than exactly fast or safe, whatever the
-             * lines after it say. Read the file as it will. */
-            if (extra_value || (!zzcfg_str_eq_ci(value, "fast") &&
-                    !zzcfg_str_eq_ci(value, "safe")))
+             * something other than exactly fast, fastest or safe, whatever
+             * the lines after it say. Read the file as it will. */
+            UWORD level = ZZ_Z3_WRITE_SAFE;
+
+            if (zzcfg_str_eq_ci(value, "fast"))
+                level = ZZ_Z3_WRITE_FAST;
+            else if (zzcfg_str_eq_ci(value, "fastest"))
+                level = ZZ_Z3_WRITE_FASTEST;
+            else if (!zzcfg_str_eq_ci(value, "safe"))
                 z3_write_unusable = 1;
-            v->zorro3_write = !z3_write_unusable &&
-                zzcfg_str_eq_ci(value, "fast") ?
-                ZZ_Z3_WRITE_FAST : ZZ_Z3_WRITE_SAFE;
+            if (extra_value)
+                z3_write_unusable = 1;
+            v->zorro3_write = z3_write_unusable ? ZZ_Z3_WRITE_SAFE : level;
             v->zorro3_write_present = 1;
         } else if (zzcfg_str_eq_ci(key, "int2")) {
             if (zzcfg_str_eq_ci(value, "on") || zzcfg_str_eq_ci(value, "1"))
@@ -1106,6 +1111,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
     if (v->zorro3_write_present) {
         snprintf(z3_write_config, sizeof(z3_write_config),
             "zorro3_write = %s\n",
+            v->zorro3_write == ZZ_Z3_WRITE_FASTEST ? "fastest" :
             v->zorro3_write == ZZ_Z3_WRITE_FAST ? "fast" : "safe");
     } else {
         z3_write_config[0] = '\0';

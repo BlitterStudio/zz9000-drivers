@@ -629,6 +629,38 @@ static void test_z3_write_live_field(void)
 	live_z3_write = ZZ_Z3_WRITE_FAST;
 }
 
+/* Fastest is a level of its own: it must reach the file and come back as
+ * Fastest, and a card that runs Fast instead shows Fast. */
+static void test_z3_write_fastest(void)
+{
+	z3_write_supported = TRUE;
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	reset("zorro3_write = fast\n");
+	live_z3_write = ZZ_Z3_WRITE_FASTEST;  /* the gadget writes the register */
+	settings_z3_write_follow_live();
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_FASTEST &&
+		settings_dirty_count() == 1,
+		"choosing Fastest is an unsaved edit");
+	check(settings_save() == FWUP_OK, "Fastest save succeeds");
+	check(has_line(card, "zorro3_write = fastest"), "Fastest written");
+	check(cfg.saved.zorro3_write == ZZ_Z3_WRITE_FASTEST &&
+		cfg.edit.zorro3_write == ZZ_Z3_WRITE_FASTEST &&
+		settings_dirty_count() == 0,
+		"reloaded model shows Fastest");
+
+	reset("zorro3_write = fastest\n");
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_FASTEST &&
+		settings_dirty_count() == 0,
+		"a file and card on Fastest agree");
+
+	/* A bitstream without the early write selects Fast for the file. */
+	live_z3_write = ZZ_Z3_WRITE_FAST;
+	reset("zorro3_write = fastest\n");
+	check(cfg.edit.zorro3_write == ZZ_Z3_WRITE_FAST &&
+		settings_dirty_count() == 1,
+		"the level the card reports shows over the file's");
+}
+
 /* A card without these controls hides them but must keep the lines
  * through ordinary saves and the audio-save repair. */
 static void test_live_keys_unsupported_preserved(void)
@@ -675,6 +707,7 @@ int main(void)
 	test_rasterix_clock_live_field();
 	test_cpu_clock_live_field();
 	test_z3_write_live_field();
+	test_z3_write_fastest();
 	test_live_keys_unsupported_preserved();
 	if (failures) {
 		printf("zztop_settings_test: %d failure(s)\n", failures);

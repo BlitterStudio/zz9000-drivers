@@ -534,9 +534,12 @@ static void test_zorro3_write(void)
         const char *line;
     } good[] = {
         { "zorro3_write = fast\n", ZZ_Z3_WRITE_FAST, "zorro3_write = fast" },
-        { "Zorro3_Write = SAFE\n", ZZ_Z3_WRITE_SAFE, "zorro3_write = safe" }
+        { "Zorro3_Write = SAFE\n", ZZ_Z3_WRITE_SAFE, "zorro3_write = safe" },
+        { "zorro3_write = Fastest\n", ZZ_Z3_WRITE_FASTEST,
+          "zorro3_write = fastest" }
     };
-    static const char *bad[] = { "on", "1", "0", "safer", "fast now" };
+    static const char *bad[] = { "on", "1", "0", "3", "safer", "faster",
+        "fast now", "fastest now" };
     const char *later_bad = "zorro3_write = fast\nzorro3_write = slow\n";
     const char *earlier_bad = "zorro3_write = slow\nzorro3_write = fast\n";
     struct zzcfg_values staged, reloaded;

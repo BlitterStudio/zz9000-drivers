@@ -253,15 +253,15 @@ BOOL board_set_cpu_clock(UWORD policy)
 UWORD board_z3_write(void)
 {
 	return board.has_z3_write ?
-		query_live(ZZ_CFG_KEY_Z3_WRITE, NULL) & ZZ_Z3_WRITE_FAST : 0;
+		query_live(ZZ_CFG_KEY_Z3_WRITE, NULL) : 0;
 }
 
-BOOL board_set_z3_write(UWORD fast)
+BOOL board_set_z3_write(UWORD level)
 {
 	if (!board.has_z3_write)
 		return FALSE;
-	board_write16(ZZ_REG_Z3_WRITE, fast);
-	return board_z3_write() == fast;
+	board_write16(ZZ_REG_Z3_WRITE, level);
+	return board_z3_write() == level;
 }
 
 ULONG board_register_probe(UWORD reads)
