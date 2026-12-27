@@ -56,7 +56,7 @@ and feature requirements.
 
 ## Matched firmware
 
-`ZZ9000.card` 2.15 needs firmware (`BOOT.bin`) 2.9.0 or newer. With older
+`ZZ9000.card` 2.16 needs firmware (`BOOT.bin`) 2.9.0 or newer. With older
 firmware it shows an alert and does not start. Install the firmware, its
 bitstream, `ZZ9000.card`, and the SDK payloads from the same release: the
 driver and the firmware must agree on where Picasso96 VRAM ends and
@@ -181,7 +181,11 @@ GitHub for a newer firmware release and install the complete bundle.
 | Area | Requirement or status |
 |---|---|
 | Base platform | `m68k-amigaos`, an MNT ZZ9000 Zorro II or Zorro III card, and Picasso96 for RTG graphics. |
-| RTG driver | `ZZ9000.card` 2.15 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
+| RTG driver | `ZZ9000.card` 2.16 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
+| Drawing behind the CPU | On Zorro III, `ZZ9000.card` 2.16 turns this on when the firmware has register `0x144`. With other firmware it draws as before. The [installer manual](installer/README.md#picasso96-drawing-behind-the-cpu) has the details and the off switch. |
+| Zorro II warm reset | `ZZ9000.card` 2.16 writes each blitter register at least once after a reset. Earlier versions could skip a write of 0 and leave a value from before the reset on the card. The fix is in the driver and needs no particular firmware. |
+| Zorro III writes | The **Safe**, **Fast** and **Fastest** choice in ZZTop 3.3 needs a Zorro III card whose firmware and bitstream have the `zorro3_write` setting. A bitstream that cannot run **Fastest** selects **Fast**, and firmware that does not know **Fastest** keeps its current level. See [Zorro III writes](ZZTop/README.md#zorro-iii-writes). |
+| Newer `ZZ9000.CFG` lines | ZZTop 3.3 keeps `zorro3_write`, `cpu_clock` and `rasterix_clock`. The ZZTop in 3.0.0-rc2 and earlier releases removes them when it saves. |
 | Video windows (PIP) | `ZZ9000.card` accepts the packed 4:2:2 formats `RGBFB_YUV422CGX`, `RGBFB_YUV422` and `RGBFB_YUV422PC`. On Zorro III with Picasso96 3.7 or newer it also accepts planar 4:2:0 (`RGBFB_YUV420P`), which needs firmware with the same support. See the firmware's [native PIP manual](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/native-p96-pip.md). |
 | Audio | A ZZ9000AX daughterboard for AHI, MHI, and AX tools. The AHI hardware mixing modes also need firmware that advertises the voice engine and `zz9k.library` revision 42 or newer; see [ZZ9000AX audio](ahi/README.md#hardware-mixing-modes). |
 | SD boot | `zzsd.device` is embedded in `BOOT.bin`. CI checks that it stays below the 7424-byte boot-ROM limit. |
