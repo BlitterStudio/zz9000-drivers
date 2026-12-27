@@ -3,6 +3,8 @@
  *
  * The firmware keeps the latest register values, so a repeated write of the
  * same value to the same board can be skipped on slow Zorro II setup paths.
+ * The card also keeps them over an Amiga reset, so a value counts as known
+ * only once this driver has written it.
  */
 
 #ifndef ZZ9000_BLITTER_CACHE_H
@@ -28,6 +30,14 @@ static inline void blitter_write_descriptor_pair(volatile uint16_t *fields,
 #else
 #error Unknown byte order for descriptor writes
 #endif
+}
+
+/* Zorro II starts a pattern fill with a 16-bit write of the row count and
+ * bit 15. The firmware takes the count from the low byte and draws nothing for
+ * 0 rows, so 128 rows (size 7) is the tallest pattern it can draw. */
+static inline int blitter_z2_pattern_fits(uint8_t size)
+{
+	return size <= 7;
 }
 
 struct BlitterRegisterCache {

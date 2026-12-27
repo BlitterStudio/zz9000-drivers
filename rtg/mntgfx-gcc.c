@@ -634,8 +634,10 @@ static inline void writeGfxDataMinterm(volatile struct GFXData *gfxdata,
 	writeGfxDataByte(gfxdata, &gfxdata->minterm, GFXDATA_BYTE_MINTERM, value);
 }
 
-// Assuming that it takes longer to write the same value through slow ZorroII register access again
-// than comparing it with a cached value in FAST RAM, these routines should speed up things a lot.
+/* Zorro II register writes are slow, so these helpers skip a value the card
+ * already holds. The card keeps its registers over an Amiga reset, so a
+ * register is known only after this driver has written it: InitCard resets the
+ * cache, and a write to another board drops every entry. */
 static inline void writeBlitterSrcOffset(MNTZZ9KRegs* registers, ULONG offset) {
 	if (blitter_cache_write32_needed(&blitter_register_cache, registers,
 			BLITTER_CACHE_SRC_OFFSET, &blitter_register_cache.src_offset, offset)) {
@@ -2153,9 +2155,7 @@ void BlitPattern(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __
 			b->BlitPatternDefault(b, r, pat, x, y, w, h, mask, format);
 		return;
 	}
-	/* The Zorro II fill register carries the row count in eight bits, so the
-	 * firmware sees 0 rows for a pattern of 256 or more. */
-	if (!(b->CardFlags & CARDFLAG_ZORRO_3) && pat->Size > 7) {
+	if (!(b->CardFlags & CARDFLAG_ZORRO_3) && !blitter_z2_pattern_fits(pat->Size)) {
 		if (b->BlitPatternDefault)
 			b->BlitPatternDefault(b, r, pat, x, y, w, h, mask, format);
 		return;
