@@ -171,6 +171,14 @@ char dummies[128];
 #define VIDEO_OVERLAY_MIN_FWREV 0x0206
 /* first firmware with CARD_FEATURE_DPMS + formatter sync gating */
 #define DPMS_MIN_FWREV 0x0207
+/* CardData is full. ChipData is for the chip driver, which is this library
+ * (InitCard). The slot holds the card memory addressable from MemoryBase
+ * (zz_card_window_store). b->MemorySize is SMALLER on Z3: it only caps P96's
+ * own VRAM allocator, while the firmware surface heap for off-screen bitmaps
+ * sits deliberately ABOVE it (board ~0x3310000+), still inside the autoconfig
+ * window. Ownership/on-board checks must bound Planes[0] against the window,
+ * never against b->MemorySize. */
+#define ZZ_CHIP_DATA_CARD_WINDOW 0
 #define MNT_MANUFACTURER 0x6d6e
 #define RGBFMT_BIT(format) (1UL << (format))
 #define ZZ_RGBFMT_NONE     0
@@ -244,13 +252,6 @@ static struct Task *zz_z2_pip_owner;
 static ULONG zz_z2_pip_size;
 static UWORD zz_z2_pip_width;
 static BOOL zz_z2_pip_claimed;
-/* Card memory addressable from MemoryBase (autoconfig window minus the
- * 64 KB register space). b->MemorySize is SMALLER on Z3: it only caps
- * P96's own VRAM allocator, while the firmware surface heap for
- * off-screen bitmaps sits deliberately ABOVE it (board ~0x3310000+),
- * still inside the autoconfig window. Ownership/on-board checks must
- * bound Planes[0] against this, never against b->MemorySize. */
-static ULONG zz_card_window_size = 0;
 
 static inline volatile struct GFXData *zz_gfxdata(struct BoardInfo *b) {
 	return (volatile struct GFXData *)b->CardData[ZZ_CARD_DATA_GFXDATA];
@@ -259,8 +260,16 @@ static inline volatile struct GFXData *zz_gfxdata(struct BoardInfo *b) {
 /* A 68k source pointer into the card can be memory that a queued operation is
  * still drawing into. */
 static inline void zz_wait_before_reading(struct BoardInfo *b, const void *source) {
-	if ((ULONG)source - (ULONG)b->MemoryBase < zz_card_window_size)
+	if (zz_card_window_holds(&b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW],
+			(ULONG)b->MemoryBase, (ULONG)source))
 		WaitBlitter(b);
+}
+
+/* Write an operation the firmware may draw after the acknowledge. */
+static inline void zz_submit_blit(struct BoardInfo *b, uint16_t op) {
+	zz_blitter_async_submit(&zz_blit_queue,
+		(b->CardFlags & CARDFLAG_ASYNC_BLIT) != 0,
+		&((MNTZZ9KRegs *)b->RegisterBase)->blitter_dma_op, op);
 }
 
 static inline BOOL zz_z2_layout_active(struct BoardInfo *b) {
@@ -853,7 +862,8 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 
 		b->RegisterBase = (void *)(cd->cd_BoardAddr);
 		b->MemoryBase = (uint8_t*)(cd->cd_BoardAddr)+0x10000;
-		zz_card_window_size = (ULONG)cd->cd_BoardSize - 0x10000;
+		zz_card_window_store(&b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW],
+			(ULONG)cd->cd_BoardSize);
 		fwrev = ((volatile uint16_t*)b->RegisterBase)[ZZ_REG_FW_VERSION/2];
 		fw_caps = ((volatile uint16_t*)b->RegisterBase)[ZZ_REG_FW_CAPABILITIES/2];
 		b->CardData[ZZ_CARD_DATA_FW_CAPABILITIES] = fw_caps;
@@ -1805,8 +1815,7 @@ static inline void fill_rect_accel(struct BoardInfo *b, struct RenderInfo *r,
 		gfxdata->rgb[0] = color;
 		writeGfxDataRect(gfxdata, x, y, w, h);
 
-		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
-			OP_FILLRECT);
+		zz_submit_blit(b, OP_FILLRECT);
 	} else {
 		// Don't waste ~11 ZorroII write cycles to draw a very small rectangle.
 		// Use min dimension so that thin lines (w=1 or h=1) always use the
@@ -1873,8 +1882,7 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 
 		writeGfxDataRect(gfxdata, x, y, w, h);
 
-		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
-			OP_INVERTRECT);
+		zz_submit_blit(b, OP_INVERTRECT);
 	} else {
 		// Don't waste ~9 ZorroII write cycles to invert a very small rectangle.
 		WORD min_dim = (w < h) ? w : h;
@@ -1945,8 +1953,7 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		writeGfxDataMask(gfxdata, mask);
 
 		// Source and destination rectangle may be overlapping, a proper copy operation shall be performed in either case.
-		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
-			OP_COPYRECT);
+		zz_submit_blit(b, OP_COPYRECT);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -2007,8 +2014,7 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 		// The common RGBFormat of source and destination is in register d7, it shall not be taken from the source or destination RenderInfo.
 		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
 
-		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
-			OP_COPYRECT_NOMASK);
+		zz_submit_blit(b, OP_COPYRECT_NOMASK);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -2345,8 +2351,7 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 
 		writeGfxDataMask(gfxdata, mask);
 
-		zz_blitter_async_submit(&zz_blit_queue, &registers->blitter_dma_op,
-			OP_DRAWLINE);
+		zz_submit_blit(b, OP_DRAWLINE);
 	} else {
 		uint32_t offset = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
 		/* Solid lines (LinePtrn 0xFFFF, full mask, JAM1) dispatch to the
@@ -2414,8 +2419,7 @@ static struct ZZBitMap *zz_bitmap_ours(struct BoardInfo *b, struct BitMap *bm) {
 	if (!zz_offscreen_range_is_ours(zbm->magic,
 			(uint32_t)bm->Planes[0], (uint32_t)zbm->allocation_size,
 			(uint32_t)b->MemoryBase,
-			zz_card_window_size ? (uint32_t)zz_card_window_size :
-			(uint32_t)b->MemorySize))
+			(uint32_t)b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW]))
 		return NULL;
 
 	return zbm;
@@ -2623,7 +2627,7 @@ static BOOL zz_overlay_planes(struct BoardInfo *b, uint32_t offset[3]) {
 
 	return zz_overlay_planar_offsets(zz_overlay.src_w, zz_overlay.src_h,
 		zz_overlay_bitmap->BytesPerRow, plane, (uint32_t)b->MemoryBase,
-		zz_card_window_size, offset);
+		b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW], offset);
 }
 
 static void zz_overlay_free_source(struct BoardInfo *b) {
@@ -2844,7 +2848,7 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 	 * friend affinity failed to place on board fails the open cleanly
 	 * into P96's software PIP. The bound is the autoconfig window, NOT
 	 * b->MemorySize: the firmware surface heap sits above the P96
-	 * window (see zz_card_window_size), which a previous
+	 * window (see ZZ_CHIP_DATA_CARD_WINDOW), which a previous
 	 * MemorySize-based check here misread as a system-RAM placement. */
 	{
 		uint32_t source_bytes;
@@ -2857,7 +2861,7 @@ APTR ZZ_CreateFeature(__REGA0(struct BoardInfo *b), __REGD0(ULONG type), __REGA1
 		 * Check the actual source span against the allocation, not just
 		 * the pool's first address. */
 		uint32_t base = (uint32_t)(z3 ? b->MemoryBase : zz_z2_pip_pool(b));
-		uint32_t size = z3 ? zz_card_window_size :
+		uint32_t size = z3 ? b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW] :
 			(zz_z2_pip_claimed ? zz_z2_pip_size : 0);
 		if (!source_size_ok || !zz_offscreen_range_within(
 			(uint32_t)zz_overlay_bitmap->Planes[0], source_bytes, base, size)) {

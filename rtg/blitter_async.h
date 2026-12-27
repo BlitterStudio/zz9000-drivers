@@ -27,30 +27,37 @@
 
 /* The card may still be drawing while sent differs from drawn.
  *
- * sent goes up both before and after the register write. A wait that runs
- * between the first step and the write must not leave the operation marked as
- * drawn, so the second step is needed; a wait that runs between the write and
- * the second step must already read, so the first is needed.
+ * sent goes up once before the register write and once after it, so an odd
+ * sent means a submission is in progress and the write may still be to come.
+ * drawn only ever holds an even value of sent.
  *
- * A wait takes sent before it reads and stores that value as drawn only after
- * the read returned. An operation sent meanwhile keeps the two different, and
- * so does a second wait that arrives before the first read is over: it reads
- * for itself. A flag cleared before the read would let it return early.
+ * A wait takes sent before it reads. An odd value differs from drawn, so it
+ * reads every time, and it stores nothing: the write can follow its read. An
+ * even value goes into drawn after the read has returned, since every operation
+ * counted in it was written before the read began. An operation sent meanwhile
+ * keeps the two different, and so does a second wait that arrives before the
+ * first read is over: it reads for itself. A flag cleared before the read would
+ * let it return early.
  *
- * Only drawing calls write sent, and Picasso96 runs those one at a time on a
- * board, since they share the descriptor in card memory. */
+ * Only the drawing calls of the board the queue belongs to write sent. Picasso96
+ * runs those one at a time, since they share the descriptor in card memory, so
+ * odd and even keep their meaning. Another board draws concurrently and must
+ * not count here. */
 struct ZZBlitterQueue {
 	volatile uint32_t sent;
 	volatile uint32_t drawn;
 };
 
-/* Write one of the five queued operations to REG_ZZ_DMA_OP. */
+/* Write one of the five queued operations to REG_ZZ_DMA_OP. counted is nonzero
+ * on the board the queue belongs to; any other board only writes. */
 static inline void zz_blitter_async_submit(struct ZZBlitterQueue *queue,
-	volatile uint16_t *dma_op, uint16_t op)
+	int counted, volatile uint16_t *dma_op, uint16_t op)
 {
-	queue->sent++;
+	if (counted)
+		queue->sent++;
 	ZZ_BLITTER_OP_WRITE(dma_op, op);
-	queue->sent++;
+	if (counted)
+		queue->sent++;
 }
 
 /* Return once everything submitted before the call is drawn. */
@@ -61,8 +68,25 @@ static inline void zz_blitter_async_wait(struct ZZBlitterQueue *queue,
 
 	if (sent != queue->drawn) {
 		ZZ_BLITTER_STATE_READ(state);
-		queue->drawn = sent;
+		if (!(sent & 1U))
+			queue->drawn = sent;
 	}
+}
+
+/* The card memory a board reaches from MemoryBase is its autoconfig window less
+ * the 64 KB of registers. It decides which source pointers can be drawn into by
+ * the queue. FindCard runs once for every board and a Zorro II window is much
+ * smaller than a Zorro III one, so each board keeps its own. */
+static inline void zz_card_window_store(unsigned long *window,
+	unsigned long board_size)
+{
+	*window = board_size - 0x10000UL;
+}
+
+static inline int zz_card_window_holds(const unsigned long *window,
+	unsigned long memory_base, unsigned long address)
+{
+	return address - memory_base < *window;
 }
 
 /* True when a read shows firmware that has the register, switched on. */
