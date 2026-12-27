@@ -588,29 +588,28 @@ static inline void writeGfxDataMinterm(volatile struct GFXData *gfxdata,
 	writeGfxDataByte(gfxdata, &gfxdata->minterm, GFXDATA_BYTE_MINTERM, value);
 }
 
-// Assuming that it takes longer to write the same value through slow ZorroII register access again
-// than comparing it with a cached value in FAST RAM, these routines should speed up things a lot.
+/* Zorro II register writes are slow, so these helpers skip a value the card
+ * already holds. The card keeps its registers over an Amiga reset, so a
+ * register is known only after this driver has written it: InitCard resets the
+ * cache, and a write to another board drops every entry. */
 static inline void writeBlitterSrcOffset(MNTZZ9KRegs* registers, ULONG offset) {
-	static ULONG old = 0;
-	if (offset != old) {
+	if (blitter_cache_write32_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_SRC_OFFSET, &blitter_register_cache.src_offset, offset)) {
 		zzwrite32(&registers->blitter_src_hi, offset);
-		old = offset;
 	}
 }
 
 static inline void writeBlitterDstOffset(MNTZZ9KRegs* registers, ULONG offset) {
-	static ULONG old = 0;
-	if (offset != old) {
+	if (blitter_cache_write32_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_DST_OFFSET, &blitter_register_cache.dst_offset, offset)) {
 		zzwrite32(&registers->blitter_dst_hi, offset);
-		old = offset;
 	}
 }
 
 static inline void writeBlitterRGB(MNTZZ9KRegs* registers, ULONG color) {
-	static ULONG old = 0;
-	if (color != old) {
+	if (blitter_cache_write32_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_RGB, &blitter_register_cache.rgb, color)) {
 		zzwrite32(&registers->blitter_rgb_hi, color);
-		old = color;
 	}
 }
 
@@ -658,66 +657,58 @@ static inline void writeBlitterUser3(MNTZZ9KRegs* registers, UWORD value) {
 }
 
 static inline void writeBlitterDstPitch(MNTZZ9KRegs* registers, UWORD dstpitch) {
-	static UWORD old = 0;
-	if (dstpitch != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_DST_PITCH, &blitter_register_cache.dst_pitch, dstpitch)) {
 		zzwrite16(&registers->blitter_row_pitch, dstpitch);
-		old = dstpitch;
 	}
 }
 
 static inline void writeBlitterColorMode(MNTZZ9KRegs* registers, UWORD colormode) {
-	static UWORD old = MNTVA_COLOR_32BIT;
-	if (colormode != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_COLORMODE, &blitter_register_cache.colormode, colormode)) {
 		zzwrite16(&registers->blitter_colormode, colormode);
-		old = colormode;
 	}
 }
 
 static inline void writeBlitterX1(MNTZZ9KRegs* registers, UWORD x) {
-	static UWORD old = 0;
-	if (x != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_X1, &blitter_register_cache.x1, x)) {
 		zzwrite16(&registers->blitter_x1, x);
-		old = x;
 	}
 }
 
 static inline void writeBlitterY1(MNTZZ9KRegs* registers, UWORD y) {
-	static UWORD old = 0;
-	if (y != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_Y1, &blitter_register_cache.y1, y)) {
 		zzwrite16(&registers->blitter_y1, y);
-		old = y;
 	}
 }
 
 static inline void writeBlitterX2(MNTZZ9KRegs* registers, UWORD x) {
-	static UWORD old = 0;
-	if (x != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_X2, &blitter_register_cache.x2, x)) {
 		zzwrite16(&registers->blitter_x2, x);
-		old = x;
 	}
 }
 
 static inline void writeBlitterY2(MNTZZ9KRegs* registers, UWORD y) {
-	static UWORD old = 0;
-	if (y != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_Y2, &blitter_register_cache.y2, y)) {
 		zzwrite16(&registers->blitter_y2, y);
-		old = y;
 	}
 }
 
 static inline void writeBlitterX3(MNTZZ9KRegs* registers, UWORD x) {
-	static UWORD old = 0;
-	if (x != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_X3, &blitter_register_cache.x3, x)) {
 		zzwrite16(&registers->blitter_x3, x);
-		old = x;
 	}
 }
 
 static inline void writeBlitterY3(MNTZZ9KRegs* registers, UWORD y) {
-	static UWORD old = 0;
-	if (y != old) {
+	if (blitter_cache_write16_needed(&blitter_register_cache, registers,
+			BLITTER_CACHE_Y3, &blitter_register_cache.y3, y)) {
 		zzwrite16(&registers->blitter_y3, y);
-		old = y;
 	}
 }
 
@@ -2160,6 +2151,11 @@ void BlitPattern(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __
 			WaitBlitter(b);
 			b->BlitPatternDefault(b, r, pat, x, y, w, h, mask, format);
 		}
+		return;
+	}
+	if (!(b->CardFlags & CARDFLAG_ZORRO_3) && !blitter_z2_pattern_fits(pat->Size)) {
+		if (b->BlitPatternDefault)
+			b->BlitPatternDefault(b, r, pat, x, y, w, h, mask, format);
 		return;
 	}
 	mask = direct_color_mask(colormode, mask);

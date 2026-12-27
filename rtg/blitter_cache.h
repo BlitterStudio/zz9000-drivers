@@ -3,6 +3,8 @@
  *
  * The firmware keeps the latest register values, so a repeated write of the
  * same value to the same board can be skipped on slow Zorro II setup paths.
+ * The card also keeps them over an Amiga reset, so a value counts as known
+ * only once this driver has written it.
  */
 
 #ifndef ZZ9000_BLITTER_CACHE_H
@@ -33,6 +35,14 @@ static inline void blitter_write_descriptor_pair(volatile uint16_t *fields,
 #endif
 }
 
+/* Zorro II starts a pattern fill with a 16-bit write of the row count and
+ * bit 15. The firmware takes the count from the low byte and draws nothing for
+ * 0 rows, so 128 rows (size 7) is the tallest pattern it can draw. */
+static inline int blitter_z2_pattern_fits(uint8_t size)
+{
+	return size <= 7;
+}
+
 struct BlitterRegisterCache {
 	const volatile void *registers;
 	uint32_t valid;
@@ -40,6 +50,12 @@ struct BlitterRegisterCache {
 	uint16_t user1;
 	uint16_t user2;
 	uint32_t rgb2;
+	uint32_t src_offset;
+	uint32_t dst_offset;
+	uint32_t rgb;
+	uint16_t dst_pitch;
+	uint16_t colormode;
+	uint16_t x1, y1, x2, y2, x3, y3;
 };
 
 enum {
@@ -47,6 +63,17 @@ enum {
 	BLITTER_CACHE_USER1     = 1u << 1,
 	BLITTER_CACHE_USER2     = 1u << 2,
 	BLITTER_CACHE_RGB2      = 1u << 3,
+	BLITTER_CACHE_SRC_OFFSET= 1u << 4,
+	BLITTER_CACHE_DST_OFFSET= 1u << 5,
+	BLITTER_CACHE_RGB       = 1u << 6,
+	BLITTER_CACHE_DST_PITCH = 1u << 7,
+	BLITTER_CACHE_COLORMODE = 1u << 8,
+	BLITTER_CACHE_X1        = 1u << 9,
+	BLITTER_CACHE_Y1        = 1u << 10,
+	BLITTER_CACHE_X2        = 1u << 11,
+	BLITTER_CACHE_Y2        = 1u << 12,
+	BLITTER_CACHE_X3        = 1u << 13,
+	BLITTER_CACHE_Y3        = 1u << 14,
 };
 
 static inline void blitter_cache_reset(struct BlitterRegisterCache *cache)
