@@ -247,7 +247,7 @@ bytes per second:
 
 | Longword access | Safe | Fast | Fastest |
 |---|---|---|---|
-| Writes | 9.9 | 11.0 | 14.2 |
+| Writes | 9.9 | 11.0 | 14.1 |
 | Reads | 6.3 | 6.3 | 9.0 |
 
 Choose a slower level if the picture or file transfers show errors. A choice
