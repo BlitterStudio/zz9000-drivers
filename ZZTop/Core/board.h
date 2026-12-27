@@ -28,6 +28,9 @@ struct board {
 	/* The card can scale the ARM CPU clock (config key 48 present);
 	 * fixed per boot and read once at startup. */
 	BOOL has_cpu_clock;
+	/* The card has the Zorro III bus level setting (config key 50
+	 * present); fixed per boot and read once at startup. */
+	BOOL has_z3_write;
 	/* Build id text from zzcfg_build_id_text, read once at startup; empty
 	 * when the firmware reports none. */
 	char fw_build[ZZ_CFG_BUILD_ID_TEXT_SIZE];
@@ -112,6 +115,13 @@ void board_set_rasterix_clock(BOOL always_on);
  * readback, not the instantaneous frequency. */
 UWORD board_cpu_clock(void);
 BOOL board_set_cpu_clock(UWORD policy);
+
+/* Zorro III bus level. board_z3_write returns the level in use, a
+ * ZZ_Z3_WRITE_* value, and 0 without board.has_z3_write. The setter
+ * writes the register, which does not go through card memory, and returns
+ * FALSE when the card reads back another level. */
+UWORD board_z3_write(void);
+BOOL board_set_z3_write(UWORD level);
 
 /* Re-read the identity registers `reads` times and count mismatches
  * plus impossible values: a read-only Zorro bus integrity probe. */

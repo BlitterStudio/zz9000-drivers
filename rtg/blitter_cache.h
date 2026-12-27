@@ -14,7 +14,10 @@
 
 /* Two adjacent, four-byte-aligned descriptor halves can share one Zorro III
  * 32-bit transaction. Their byte layout must match two individual 16-bit
- * stores: the ARM firmware swaps each half in place after consuming a command.
+ * stores: the ARM firmware byte-swaps each half on its own, in card memory or,
+ * for a queued operation (blitter_async.h), in its copy. The driver writes
+ * every field an operation reads before each command, so it never depends on
+ * what an earlier command left there.
  * may_alias permits writing the existing uint16_t fields through a word. */
 typedef uint32_t __attribute__((__may_alias__)) BlitterDescriptorWord;
 

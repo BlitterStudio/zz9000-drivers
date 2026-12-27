@@ -418,6 +418,7 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
 {
     UWORD pos = 0;
     UWORD legacy_pal, legacy_full, legacy_vsync;
+    int z3_write_unusable = 0;
 
     zzcfg_profile_to_legacy(v->videocap_profile, &legacy_pal, &legacy_full,
         &legacy_vsync);
@@ -614,6 +615,22 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
                 v->cpu_clock = ZZ_CPU_CLOCK_POWERSAVE;
                 v->cpu_clock_present = 1;
             }
+        } else if (zzcfg_str_eq_ci(key, "zorro3_write")) {
+            /* The firmware boots on Safe when any zorro3_write line holds
+             * something other than exactly fast, fastest or safe, whatever
+             * the lines after it say. Read the file as it will. */
+            UWORD level = ZZ_Z3_WRITE_SAFE;
+
+            if (zzcfg_str_eq_ci(value, "fast"))
+                level = ZZ_Z3_WRITE_FAST;
+            else if (zzcfg_str_eq_ci(value, "fastest"))
+                level = ZZ_Z3_WRITE_FASTEST;
+            else if (!zzcfg_str_eq_ci(value, "safe"))
+                z3_write_unusable = 1;
+            if (extra_value)
+                z3_write_unusable = 1;
+            v->zorro3_write = z3_write_unusable ? ZZ_Z3_WRITE_SAFE : level;
+            v->zorro3_write_present = 1;
         } else if (zzcfg_str_eq_ci(key, "int2")) {
             if (zzcfg_str_eq_ci(value, "on") || zzcfg_str_eq_ci(value, "1"))
                 v->int2 = 1;
@@ -1052,6 +1069,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
     char fast_ram_config[24];
     char rasterix_config[24];
     char cpu_clock_config[32];
+    char z3_write_config[24];
     int n;
 
     zzcfg_profile_to_legacy(profile, &legacy_pal, &legacy_full, &legacy_vsync);
@@ -1090,6 +1108,15 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         cpu_clock_config[0] = '\0';
     }
 
+    if (v->zorro3_write_present) {
+        snprintf(z3_write_config, sizeof(z3_write_config),
+            "zorro3_write = %s\n",
+            v->zorro3_write == ZZ_Z3_WRITE_FASTEST ? "fastest" :
+            v->zorro3_write == ZZ_Z3_WRITE_FAST ? "fast" : "safe");
+    } else {
+        z3_write_config[0] = '\0';
+    }
+
     /* Share the firmware's 8 KiB budget with all eight audio scenes.
      * Keep help in the manual rather than expanding a valid audio-save
      * file past the boot parser's limit with per-setting comments. */
@@ -1110,6 +1137,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         "%s"
         "offscreen_bitmaps = %s\n"
         "video_overlay = %s\n"
+        "%s"
         "%s"
         "%s"
         "%smac = %s\n"
@@ -1139,6 +1167,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         v->video_overlay ? "on" : "off",
         rasterix_config,
         cpu_clock_config,
+        z3_write_config,
         v->mac[0] ? "" : "#", v->mac[0] ? v->mac : "68:82:F2:00:00:01",
         v->hdf[0] ? "" : "#", v->hdf[0] ? v->hdf : ZZCFG_HDF_DEFAULT);
 

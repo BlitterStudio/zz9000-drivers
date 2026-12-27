@@ -36,7 +36,8 @@ enum {
 	G_FAST_RAM_STATUS,
 	G_FAST_RAM_NOTE,
 	G_RASTERIX,
-	G_CPU_CLOCK
+	G_CPU_CLOCK,
+	G_Z3_WRITE
 };
 
 static const char *const int_labels[] = {
@@ -59,6 +60,19 @@ static const char *const rasterix_labels[] = {
 	NULL
 };
 
+static const char *const z3_write_labels[] = {
+	"Fast",
+	"Safe",
+	"Fastest",
+	NULL
+};
+/* The level behind each label. */
+static const UWORD z3_write_levels[] = {
+	ZZ_Z3_WRITE_FAST,
+	ZZ_Z3_WRITE_SAFE,
+	ZZ_Z3_WRITE_FASTEST
+};
+
 static struct Gadget *g_supported;
 static struct Gadget *g_int;
 static struct Gadget *g_int_help;
@@ -79,6 +93,7 @@ static struct Gadget *g_fast_ram_status;
 static struct Gadget *g_fast_ram_note;
 static struct Gadget *g_rasterix;   /* NULL without clock gating */
 static struct Gadget *g_cpu_clock;  /* NULL without clock scaling */
+static struct Gadget *g_z3_write;   /* NULL without the bus level setting */
 
 static char mac_text[ZZCFG_MAC_CHARS + 3];
 static char hdf_text[ZZCFG_HDF_CHARS + 5];
@@ -131,6 +146,16 @@ static void commit_hdf(void)
 	gt_pending_changed();
 }
 
+/* The cycle entry for a bus level. */
+static UWORD z3_write_index(UWORD level)
+{
+	UWORD i = sizeof(z3_write_levels) / sizeof(z3_write_levels[0]);
+
+	while (--i && z3_write_levels[i] != level)
+		;
+	return i;
+}
+
 /* Synchronise system controls and explanatory notes from current settings. */
 static void sync_controls(void)
 {
@@ -139,6 +164,9 @@ static void sync_controls(void)
 	const char *hdf = zzcfg_hdf_gadget_text(cfg.edit.hdf);
 	BOOL hdf_enabled = hdf[0] != '\0';
 	BOOL fast_available = cfg.fast_ram_state != ZZCFG_FAST_RAM_UNAVAILABLE;
+
+	/* Another program may have changed the bus level. */
+	settings_z3_write_follow_live();
 
 	if (cfg.edit.mac[0])
 		mac_custom = FALSE;
@@ -167,6 +195,9 @@ static void sync_controls(void)
 	if (g_cpu_clock)
 		GT_SetGadgetAttrs(g_cpu_clock, gt_render_window(g_cpu_clock), NULL,
 			GTCY_Active, cfg.edit.cpu_clock, TAG_END);
+	if (g_z3_write)
+		GT_SetGadgetAttrs(g_z3_write, gt_render_window(g_z3_write), NULL,
+			GTCY_Active, z3_write_index(cfg.edit.zorro3_write), TAG_END);
 
 	gt_page_set_disabled(g_int, !enabled);
 	gt_page_set_disabled(g_int_use, !enabled || !(cfg.env & CFG_ENV_INT2));
@@ -257,8 +288,28 @@ static BOOL create(struct gt_page *page)
 	supported_text[0] = '\0';
 	g_supported = gt_add_note(page, G_SUPPORTED, left, 0, width, supported_text);
 
-	/* Row 1: Interrupt */
-	g_int = gt_form_cycle(&f, G_INT, 1, "Interrupt", int_labels);
+	/* Row 1: Interrupt, which shares it with the Zorro III bus level
+	 * where the card has the setting: there is no free row for it. */
+	if (board.has_z3_write) {
+		struct gt_form cell;
+		/* The longest choice plus the cycle glyph. */
+		WORD z3_w = (WORD)(gt_max_text_width(z3_write_labels) + 36);
+		WORD z3_left = (WORD)(left + width - z3_w);
+
+		/* Its own label column: the page's is as wide as the clock
+		 * labels of row 10 and would leave Interrupt too little. */
+		gt_form_init(&cell, page, sys_labels);
+		/* The Interrupt cycle ends before the other label. */
+		cell.ctrl_width = (WORD)(z3_left -
+			gt_text_width("Zorro III writes") - 16 - cell.ctrl_left);
+		g_int = gt_form_cycle(&cell, G_INT, 1, "Interrupt", int_labels);
+		cell.ctrl_left = z3_left;
+		cell.ctrl_width = z3_w;
+		g_z3_write = gt_form_cycle(&cell, G_Z3_WRITE, 1,
+			"Zorro III writes", z3_write_labels);
+	} else {
+		g_int = gt_form_cycle(&f, G_INT, 1, "Interrupt", int_labels);
+	}
 
 	/* Row 2: INT Help note */
 	int_help_text[0] = '\0';
@@ -354,7 +405,8 @@ static BOOL create(struct gt_page *page)
 		g_mac_remove && g_hdf_enable && g_hdf && g_offscreen && g_overlay &&
 		g_fast_ram && g_fast_ram_status && g_fast_ram_note &&
 		(!board.has_rasterix_clock || g_rasterix) &&
-		(!board.has_cpu_clock || g_cpu_clock);
+		(!board.has_cpu_clock || g_cpu_clock) &&
+		(!board.has_z3_write || g_z3_write);
 }
 
 /* Synchronise controls whenever the system page becomes visible. */
@@ -436,6 +488,16 @@ static void gadget(UWORD id, UWORD code)
 				settings_set(CFG_CPU_CLOCK, code);
 			else
 				gt_status("Could not change the CPU clock policy.");
+		}
+		break;
+	case G_Z3_WRITE:
+		/* The register applies the choice without writing card memory,
+		 * so Safe takes effect before Save sends the file. */
+		if (code < sizeof(z3_write_levels) / sizeof(z3_write_levels[0])) {
+			if (!board_set_z3_write(z3_write_levels[code]))
+				gt_status("The card did not take that Zorro III write level.");
+			/* either way the gadget shows the level in use */
+			settings_z3_write_follow_live();
 		}
 		break;
 	}

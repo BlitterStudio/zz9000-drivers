@@ -33,7 +33,9 @@ static char raw_text[ZZCFG_MAX_SIZE + 1];
 /* Editor defaults under the card file: what the hardware does when a
  * key is absent. Scanlines, gamma and the clock policies follow the live
  * hardware (the config applied them at boot; ZZScanlines, ZZGamma or a
- * previous session may have changed them). */
+ * previous session may have changed them). The Zorro III bus level is
+ * what a file without the key boots on; settings_z3_write_follow_live
+ * brings in the level the card is on. */
 static void values_defaults(struct zzcfg_values *v)
 {
 	memset(v, 0, sizeof(*v));
@@ -55,6 +57,7 @@ static void values_defaults(struct zzcfg_values *v)
 	v->rasterix_clock =
 		(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) ? 1 : 0;
 	v->cpu_clock = board_cpu_clock() & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
+	v->zorro3_write = ZZ_Z3_WRITE_FAST;
 }
 
 /* Fresh read of the card file into v. Returns the ZZ_CFG_FILE_* status;
@@ -96,7 +99,27 @@ void settings_load(void)
 	cfg.read_status = read_card(&cfg.saved, &cfg.file_bytes, TRUE);
 	cfg.edit = cfg.saved;
 	cfg.dirty = 0;
+	settings_z3_write_follow_live();
 	settings_env_scan();
+}
+
+/* The bus level gadget shows the level the card is on. The file can ask
+ * for another one: the user kept an unsaved choice, a tool changed the
+ * level, the bitstream cannot run Fastest, or the firmware stayed on Safe
+ * because it could not read the file or its line. Then the level in use is
+ * an unsaved edit, so that Save offers it and writes it; without that a
+ * save made on Safe could leave a file that boots on Fast. */
+void settings_z3_write_follow_live(void)
+{
+	UWORD live;
+
+	if (!board.has_z3_write)
+		return;
+	live = board_z3_write();
+	if (live == cfg.saved.zorro3_write)
+		settings_reset(CFG_Z3_WRITE);
+	else
+		settings_set(CFG_Z3_WRITE, live);
 }
 
 /* ------------------------------------------------------------------ */
@@ -112,6 +135,7 @@ BOOL settings_present(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_GAMMA:       return v->gamma_present != 0;
 	case CFG_RASTERIX_CLOCK: return v->rasterix_clock_present != 0;
 	case CFG_CPU_CLOCK:   return v->cpu_clock_present != 0;
+	case CFG_Z3_WRITE:    return v->zorro3_write_present != 0;
 	case CFG_CROP_H:      return v->videocap_crop_h_present != 0;
 	case CFG_CROP_V:      return v->videocap_crop_v_present != 0;
 	case CFG_PHASE_E7M:   return v->videocap_phase_present != 0;
@@ -135,6 +159,7 @@ LONG settings_value(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_GAMMA:       return v->gamma;
 	case CFG_RASTERIX_CLOCK: return v->rasterix_clock;
 	case CFG_CPU_CLOCK:   return v->cpu_clock;
+	case CFG_Z3_WRITE:    return v->zorro3_write;
 	case CFG_CROP_H:      return v->videocap_crop_h;
 	case CFG_CROP_V:      return v->videocap_crop_v;
 	case CFG_PHASE_E7M:   return v->videocap_phase;
@@ -203,6 +228,10 @@ static void field_copy(struct zzcfg_values *dst,
 	case CFG_CPU_CLOCK:
 		dst->cpu_clock = src->cpu_clock;
 		dst->cpu_clock_present = src->cpu_clock_present;
+		break;
+	case CFG_Z3_WRITE:
+		dst->zorro3_write = src->zorro3_write;
+		dst->zorro3_write_present = src->zorro3_write_present;
 		break;
 	case CFG_CROP_H:
 		dst->videocap_crop_h = src->videocap_crop_h;
@@ -295,6 +324,10 @@ void settings_set(enum cfg_field f, LONG value)
 		v->cpu_clock = (UWORD)value;
 		v->cpu_clock_present = 1;
 		break;
+	case CFG_Z3_WRITE:
+		v->zorro3_write = (UWORD)value;
+		v->zorro3_write_present = 1;
+		break;
 	case CFG_CROP_H:
 		v->videocap_crop_h = (UWORD)value;
 		v->videocap_crop_h_present = 1;
@@ -366,6 +399,7 @@ void settings_clear(enum cfg_field f)
 	case CFG_GAMMA:       v->gamma_present = 0; break;
 	case CFG_RASTERIX_CLOCK: v->rasterix_clock_present = 0; break;
 	case CFG_CPU_CLOCK:   v->cpu_clock_present = 0; break;
+	case CFG_Z3_WRITE:    v->zorro3_write_present = 0; break;
 	case CFG_CROP_H:      v->videocap_crop_h_present = 0; break;
 	case CFG_CROP_V:      v->videocap_crop_v_present = 0; break;
 	case CFG_PHASE_E7M:   v->videocap_phase_present = 0; break;
@@ -420,6 +454,8 @@ const char *settings_system_note(void)
 {
 	if (!cfg.supported)
 		return "These settings need firmware 2.3+.";
+	if (board.has_z3_write)
+		return "Z3/clocks: live. Fast RAM: reboot. Others: power-cycle.";
 	if (board.has_cpu_clock || board.has_rasterix_clock)
 		return "Clocks: live. Fast RAM: reboot. Others: power-cycle.";
 	return "Other settings: power-cycle. Fast RAM: reboot.";
