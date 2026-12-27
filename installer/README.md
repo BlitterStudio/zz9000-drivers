@@ -118,6 +118,24 @@ page, select **Output** and **Refresh**, then save the setting. Enable
 manages native output, remove any `ENVARC:ZZ9000-VCAP-800x600`,
 `ENVARC:ZZ9000-NS-VSYNC`, and `ENVARC:ZZ9000-NS-VSYNC-NTSC` overrides.
 
+### Picasso96 drawing behind the CPU
+
+On Zorro III, the card can answer a fill, copy, inversion or line before it has
+drawn it, so the CPU prepares the next one while the card draws. In P96Speed at
+640x480 in 256 colours on an A4000 with a 68060 at 50 MHz, RectFill went from
+13504 to 21097 operations per second, BltBitMap from 13165 to 14907 and
+ScrollRaster X from 1468 to 1567.
+
+The driver turns this on when the firmware reports register `0x144`; with other
+firmware it draws as before. When Picasso96 is about to read or write a bitmap
+with the CPU, the driver first waits until everything is drawn. A program that
+writes to a bitmap without locking it can see drawing arrive up to a few
+operations late, so a late fill can cover what it has just written.
+
+To turn it off, add `ASYNCBLIT=NO` to the ToolTypes of `Devs:Monitors/ZZ9000`,
+or create `ENVARC:ZZ9000-NO-ASYNCBLIT`, and reboot. `ASYNCBLIT=YES` in the
+ToolTypes wins over the variable.
+
 ### Picasso96 scrolling
 
 To reduce tearing on Zorro III, add `ZZ9000-BEAMSYNC=YES` to the ToolTypes

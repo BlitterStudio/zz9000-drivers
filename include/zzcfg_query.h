@@ -126,6 +126,16 @@
 #define ZZ_CPU_CLOCK_AUTO          0   /* default: 667 MHz busy, 500 or 400 MHz idle */
 #define ZZ_CPU_CLOCK_PERFORMANCE   1   /* 667 MHz */
 #define ZZ_CPU_CLOCK_POWERSAVE     2   /* 500 MHz */
+/* Live Zorro III bus level, runtime only. Present on a Zorro III bitstream
+ * that carries more than the safe write path. The value is one of the levels
+ * below. */
+#define ZZ_CFG_KEY_Z3_WRITE        50
+/* Bus levels, as reported above and written to ZZ_REG_Z3_WRITE. */
+#define ZZ_Z3_WRITE_SAFE           0   /* the timing of earlier releases */
+#define ZZ_Z3_WRITE_FAST           1   /* default */
+/* Fast, plus the write acknowledged before the data strobes and the read-ahead
+ * line for card memory. A bitstream without them selects Fast instead. */
+#define ZZ_Z3_WRITE_FASTEST        3
 /* Room for the longest build id text, "e584154ba767 (modified)". */
 #define ZZ_CFG_BUILD_ID_TEXT_SIZE  24
 

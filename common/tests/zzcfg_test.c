@@ -122,7 +122,7 @@ static const char *firmware_keys[] = {
     "videocap_width", "videocap_height",
     "scanline_mode", "scanline_parity", "gamma", "int2", "mac",
     "offscreen_bitmaps", "video_overlay", "rasterix_clock", "cpu_clock",
-    "hdf", NULL
+    "zorro3_write", "hdf", NULL
 };
 
 static void test_capture_phase_preservation(void)
@@ -210,6 +210,7 @@ static void defaults(struct zzcfg_values *v)
     v->rasterix_clock_present = 1;
     v->cpu_clock = ZZ_CPU_CLOCK_PERFORMANCE;
     v->cpu_clock_present = 1;
+    v->zorro3_write_present = 1;
 }
 
 static int has_exact_line(const char *text, const char *line)
@@ -525,6 +526,73 @@ static void test_cpu_clock(void)
           "a later bad cpu_clock line does not undo a valid one");
 }
 
+static void test_zorro3_write(void)
+{
+    static const struct {
+        const char *input;
+        UWORD path;
+        const char *line;
+    } good[] = {
+        { "zorro3_write = fast\n", ZZ_Z3_WRITE_FAST, "zorro3_write = fast" },
+        { "Zorro3_Write = SAFE\n", ZZ_Z3_WRITE_SAFE, "zorro3_write = safe" },
+        { "zorro3_write = Fastest\n", ZZ_Z3_WRITE_FASTEST,
+          "zorro3_write = fastest" }
+    };
+    static const char *bad[] = { "on", "1", "0", "3", "safer", "faster",
+        "fast now", "fastest now" };
+    const char *later_bad = "zorro3_write = fast\nzorro3_write = slow\n";
+    const char *earlier_bad = "zorro3_write = slow\nzorro3_write = fast\n";
+    struct zzcfg_values staged, reloaded;
+    char text[ZZCFG_MAX_SIZE], input[64];
+    UWORD len;
+    unsigned i;
+
+    for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        zzcfg_parse_text(good[i].input, (UWORD)strlen(good[i].input), &staged);
+        check(staged.zorro3_write_present &&
+              staged.zorro3_write == good[i].path,
+              "zorro3_write path is read");
+        len = zzcfg_generate(&staged, text, sizeof(text));
+        check(len > 0 && has_exact_line(text, good[i].line),
+              "zorro3_write is written in canonical form");
+        memset(&reloaded, 0, sizeof(reloaded));
+        zzcfg_parse_text(text, len, &reloaded);
+        check(reloaded.zorro3_write_present &&
+              reloaded.zorro3_write == good[i].path,
+              "zorro3_write survives a round trip");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && strstr(text, "zorro3_write") == NULL,
+          "an absent zorro3_write stays absent");
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        snprintf(input, sizeof(input), "zorro3_write = %s\n", bad[i]);
+        zzcfg_parse_text(input, (UWORD)strlen(input), &staged);
+        check(staged.zorro3_write_present &&
+              staged.zorro3_write == ZZ_Z3_WRITE_SAFE,
+              "a zorro3_write value the firmware cannot use reads as Safe");
+        len = zzcfg_generate(&staged, text, sizeof(text));
+        check(len > 0 && has_exact_line(text, "zorro3_write = safe"),
+              "and is written back as Safe");
+    }
+
+    /* the firmware stays on Safe wherever the bad line stands */
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text(later_bad, (UWORD)strlen(later_bad), &staged);
+    check(staged.zorro3_write_present &&
+          staged.zorro3_write == ZZ_Z3_WRITE_SAFE,
+          "a bad zorro3_write line after fast reads as Safe");
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text(earlier_bad, (UWORD)strlen(earlier_bad), &staged);
+    check(staged.zorro3_write_present &&
+          staged.zorro3_write == ZZ_Z3_WRITE_SAFE,
+          "a bad zorro3_write line before fast reads as Safe");
+}
+
 /* Issue #131: the Settings HDF field shows what firmware boots, and
  * clearing it must save an explicit disable, not the commented default
  * that firmware still boots from. */
@@ -821,6 +889,7 @@ int main(void)
     test_gamma();
     test_rasterix_clock();
     test_cpu_clock();
+    test_zorro3_write();
     test_fast_ram_status();
     test_hdf_gadget_off();
     test_capture_phase_preservation();
