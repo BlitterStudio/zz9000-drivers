@@ -34,6 +34,25 @@ static void expect_descriptor_pair(const char *name, uint16_t first, uint16_t se
 	printf("ok   %s\n", name);
 }
 
+/* The card keeps its registers over an Amiga reset, a reloaded driver starts
+ * with an empty cache. The first write must go out even if it is 0. */
+static void expect_first_zero_is_written(void)
+{
+	struct BlitterRegisterCache cache = { 0 };
+	uint16_t regs[1];
+
+	expect_write("first x1 = 0", blitter_cache_write16_needed(&cache, regs,
+		BLITTER_CACHE_X1, &cache.x1, 0), 1);
+	expect_write("repeated x1 = 0", blitter_cache_write16_needed(&cache, regs,
+		BLITTER_CACHE_X1, &cache.x1, 0), 0);
+	expect_write("first dst offset = 0", blitter_cache_write32_needed(&cache, regs,
+		BLITTER_CACHE_DST_OFFSET, &cache.dst_offset, 0), 1);
+	expect_write("repeated dst offset = 0", blitter_cache_write32_needed(&cache, regs,
+		BLITTER_CACHE_DST_OFFSET, &cache.dst_offset, 0), 0);
+	expect_write("changed x1", blitter_cache_write16_needed(&cache, regs,
+		BLITTER_CACHE_X1, &cache.x1, 5), 1);
+}
+
 int main(void)
 {
 	struct BlitterRegisterCache cache;
@@ -99,6 +118,8 @@ int main(void)
 	/* A negative signed pad sign-extends in the existing user[2] encoding. */
 	expect_descriptor_pair("signed pattern padding",
 		(uint16_t)((15 << 8) | -1), 0x1234);
+
+	expect_first_zero_is_written();
 
 	if (failures) {
 		printf("%d register cache test(s) failed\n", failures);
