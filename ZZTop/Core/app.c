@@ -69,6 +69,19 @@ static BOOL register_live_pending(void)
 		board_z3_write() != z3_write_anchor;
 }
 
+/* Another program may change the bus level while ZZTop is open, on any
+ * page. The model takes the level in use over before anything counts what
+ * is unsaved or writes the file: a save that skipped it could leave a file
+ * that boots on the level the user had just left. */
+static void z3_write_follow(void)
+{
+	if (!board.has_z3_write || board_z3_write() == cfg.edit.zorro3_write)
+		return;
+	fe_flush();   /* typed text survives the page sync */
+	settings_z3_write_follow_live();
+	app_models_changed();
+}
+
 void app_pending(struct app_pending *out)
 {
 	out->card = settings_dirty_count();
@@ -83,6 +96,7 @@ BOOL app_has_changes(void)
 	struct app_pending p;
 
 	fe_flush();
+	z3_write_follow();
 	app_pending(&p);
 	return p.card || p.live || p.audio;
 }
@@ -94,7 +108,14 @@ void app_models_changed(void)
 
 void app_tick(void)
 {
+	static UBYTE z3_write_divider;
+
 	audio_tick();
+	/* About once a second. */
+	if (++z3_write_divider >= 10) {
+		z3_write_divider = 0;
+		z3_write_follow();
+	}
 }
 
 /* Ticks since an arbitrary epoch, from the DOS clock. */
@@ -175,6 +196,7 @@ BOOL app_save(void)
 	BOOL ok = TRUE;
 
 	fe_flush();
+	z3_write_follow();
 	app_pending(&p);
 	settings_saved_message(apply, sizeof(apply));
 
@@ -297,6 +319,7 @@ BOOL app_quit_allowed(void)
 		if (choice != 1)
 			return FALSE;
 	}
+	z3_write_follow();
 	app_pending(&p);
 	if (!p.card && !p.live && !p.audio) return TRUE;
 

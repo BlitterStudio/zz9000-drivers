@@ -255,8 +255,10 @@ applies at once, so switch to the slower level first and then click **Save** to
 keep it across cold boots.
 
 The control shows the level the card reports, also when another program changes
-it. A bitstream that cannot run Fastest selects Fast instead, and firmware that
-does not know Fastest keeps the level it was on. Without a `zorro3_write` line
+it. ZZTop notices such a change within about a second on any page, and again
+before it saves. A bitstream that cannot run Fastest selects Fast instead, and
+firmware that does not know Fastest keeps the level it was on. Without a
+`zorro3_write` line
 the firmware uses Fast, and it stays on Safe when it cannot read the file or the
 line. When the card is on another level than the file asks for, ZZTop counts
 that as an unsaved change, so **Save** writes the level shown and **Discard**

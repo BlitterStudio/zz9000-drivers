@@ -511,12 +511,6 @@ static void tick(void)
 	/* Commit any string edit when the user switches away without Enter. */
 	commit_mac();
 	commit_hdf();
-	/* Another program may change the bus level while the page is open. */
-	if (g_z3_write && gt_ticks() % 10 == 0 &&
-	    board_z3_write() != cfg.edit.zorro3_write) {
-		sync_controls();
-		gt_pending_changed();
-	}
 }
 
 /* Synchronise system controls after a shared model transition. */
