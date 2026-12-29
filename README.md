@@ -46,8 +46,8 @@ The installer places the drivers, tools, icons, optional Picasso96 settings,
 and optional DHCP template. It also installs the SDK runtime. When AmiSSL
 5.27 or 6 is installed, it offers the AmiSSL builds for the detected CPU. The
 AmiSSL 6 core in the package is built on 6.2 and replaces any installed AmiSSL
-6 core. The AmigaGuide manuals go next to ZZTop and ZZPlay, or into the
-manuals drawer chosen during installation.
+6 core. The installer puts the AmigaGuide manuals in the `Docs` drawer
+inside `SYS:Utilities/ZZ9000` by default.
 
 ZZTop, ZZPlay and ZZView install in `SYS:Utilities/ZZ9000/`. Each has a
 GlowIcon with a four-colour image for older Workbench versions. At the Expert

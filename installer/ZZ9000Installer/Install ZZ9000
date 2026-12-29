@@ -174,10 +174,7 @@
 ; Where the ZZ9000 Workbench tools live
 ; --------------------------------------------------------------------
 ;
-; ZZTop, ZZPlay and ZZView are the ZZ9000 tools with a Workbench interface,
-; so they share one drawer instead of being scattered between SYS:Tools and
-; SYS:Utilities. Asked once here because the SDK runtime section (ZZPlay,
-; ZZView) and the ZZTop section below both need the answer.
+; Choose the parent once for the programs and their Docs drawer.
 
 (set #zz-drawer-parent "SYS:Utilities")
 
@@ -185,24 +182,16 @@
     (set #zz-drawer-parent
        (askdir
           (prompt "Where should the ZZ9000 drawer be created?")
-          (help "The installer creates a drawer named ZZ9000 in the place you pick and puts ZZTop, ZZPlay and ZZView in it. Pick the parent drawer, not the ZZ9000 drawer itself: picking SYS:Utilities creates SYS:Utilities/ZZ9000.\n\nThe default is SYS:Utilities, where Workbench programs usually go.")
+          (help "Pick the parent drawer, not the ZZ9000 drawer itself. Choosing SYS:Utilities puts ZZTop, ZZPlay and ZZView in SYS:Utilities/ZZ9000 and the AmigaGuide manuals in SYS:Utilities/ZZ9000/Docs.\n\nFor an upgrade, choose the same parent as before to move the old manuals into Docs.")
           (default #zz-drawer-parent))))
 
 (set #zz-drawer (tackon #zz-drawer-parent "ZZ9000"))
 (set #zz-drawer-used 0)
 
-; The tool manuals (ZZTop, ZZPlay) install next to their programs. The
-; general manual set goes to one place of the user's choosing, which
-; defaults to the same ZZ9000 drawer so everything stays together.
-
-(set #docs-dest #zz-drawer)
-
-(if (>= @user-level 2)
-    (set #docs-dest
-       (askdir
-          (prompt "Where should the ZZ9000 manuals be installed?")
-          (help "The manuals are AmigaGuide files that you open with MultiView. Each one is installed together with the part it describes. The ZZTop and ZZPlay manuals always go next to those programs.\n\nThe default is the ZZ9000 drawer, so everything stays in one place.")
-          (default #docs-dest))))
+; USB can install the first manual before either Workbench program.
+(set #docs-dest (tackon #zz-drawer "Docs"))
+(makedir #zz-drawer (infos))
+(makedir #docs-dest (infos))
 
 
 ; --------------------------------------------------------------------
@@ -253,7 +242,6 @@
              (infos)
              (dest "Devs:USBHardware")))
 
-             (makedir #docs-dest (infos))
           (copyfiles
              (prompt "usb-poseidon.guide (USB driver manual)")
              (source "Docs/usb-poseidon.guide")
@@ -420,8 +408,6 @@
                 (confirm))
           ))
 
-      ; The audio manual follows the drivers it documents.
-      (makedir #docs-dest (infos))
       (copyfiles
          (prompt "ahi.guide (ZZ9000AX audio manual)")
          (source "Docs/ahi.guide")
@@ -518,11 +504,6 @@
             (dest "C:")
             (confirm))
 
-         ; (infos) gives the new drawer the system default drawer icon, so
-         ; it matches whatever icon set is installed rather than shipping a
-         ; ZZ9000-branded one that would clash with MagicWB or NewIcons.
-         (makedir #zz-drawer (infos))
-
          (copyfiles
             (prompt ("Install ZZPlay into %s/" #zz-drawer))
             (help "ZZPlay is the ZZ9000 media player. It plays MPEG-1/2, WebM and animated WebP video in a window or full screen, and MP3, FLAC and Ogg Vorbis audio through MHI, AHI or the ZZ9000AX. It has a Workbench icon, so it goes in the ZZ9000 drawer with ZZTop. It also runs from the Shell, and scripts can control it through its ARexx port, ZZPLAY. It needs zz9k.library and firmware with SDK services.")
@@ -531,14 +512,12 @@
             (dest #zz-drawer))
          (set #zz-drawer-used 1)
 
-         ; The manual goes on the machine next to the player, not just in
-         ; the installer drawer people unpack and then delete.
          (copyfiles
-            (prompt ("Install the ZZPlay manual into %s/" #zz-drawer))
+            (prompt ("Install the ZZPlay manual into %s/" #docs-dest))
             (help "ZZPlay.guide explains the player window, menus and keys, settings, sound output, full-screen video, ARexx commands, ToolTypes and Shell arguments. Open it with MultiView.\n\nDocs/ZZPlay-project.info in this installer drawer is a project icon. Copy it next to a media file and give it the file's name plus .info: double-clicking the file then plays it in ZZPlay.")
             (source "Docs/ZZPlay.guide")
             (infos)
-            (dest #zz-drawer))
+            (dest #docs-dest))
 
          (copyfiles
             (prompt ("Install ZZView into %s/" #zz-drawer))
@@ -554,8 +533,6 @@
                 (prompt ("Remove the old C:zz9k-view. ZZView is now in %s/." #zz-drawer))
                 (help "Update scripts and picture icons that used C:zz9k-view to use ZZView instead.")))
 
-         ; The SDK payload manual follows the runtime it documents.
-         (makedir #docs-dest (infos))
          (copyfiles
             (prompt "sdk.guide (SDK runtime manual)")
             (source "Docs/sdk.guide")
@@ -647,8 +624,6 @@
                        (dest "LIBS:AmiSSL"))
                  )
               )
-              ; The AmiSSL manual follows the libraries it documents.
-              (makedir #docs-dest (infos))
               (copyfiles
                  (prompt "amissl.guide (ZZ9000 AmiSSL manual)")
                  (source "Docs/amissl.guide")
@@ -669,9 +644,6 @@
 
 (
 
-      ; Repeated from the ZZPlay section: either can be chosen on its own.
-      (makedir #zz-drawer (infos))
-
       (copyfiles
          (prompt ("Install ZZTop into %s/" #zz-drawer))
          (help "ZZTop is the ZZ9000 control panel. In one window it shows the card's status and sets up the picture of the normal Amiga display, the ZZ9000AX sound mixer and the card settings stored on the microSD card. It also installs and restores firmware. It runs on AmigaOS 3.0 or newer and fits Workbench screens down to 640x200.")
@@ -681,11 +653,11 @@
       (set #zz-drawer-used 1)
 
       (copyfiles
-         (prompt ("Install the ZZTop manual into %s/" #zz-drawer))
+         (prompt ("Install the ZZTop manual into %s/" #docs-dest))
          (help "ZZTop.guide is the ZZTop manual: every page, the output and refresh table, picture alignment, the sound mixer, firmware install and restore, and how Save and Revert work. Open it with MultiView.")
          (source "Docs/ZZTop.guide")
          (infos)
-         (dest #zz-drawer))
+         (dest #docs-dest))
 
       ; Earlier releases put ZZTop in SYS:Tools/. Offer to remove that copy,
       ; otherwise an upgrade silently leaves two ZZTops on the system and the
@@ -775,7 +747,6 @@
          (infos)
          (dest "C:"))
 
-      (makedir #docs-dest (infos))
       (copyfiles
          (prompt "aar-run.guide (ARM app launcher manual)")
          (source "Docs/aar-run.guide")
@@ -792,34 +763,13 @@
 
 
 ; --------------------------------------------------------------------
-; Manuals (AmiGuide)
+; Package overview (always installed)
 ; --------------------------------------------------------------------
-;
-; Every manual follows the component it documents, into #docs-dest.
-; The package overview is the one general manual.
-
-(makedir #docs-dest (infos))
 (copyfiles
    (prompt "ZZ9000Installer.guide (package overview manual)")
    (source "Docs/ZZ9000Installer.guide")
    (infos)
    (dest #docs-dest))
-
-; Earlier releases named this manual ZZ9000Drivers_Installer.guide. Its icon
-; name has 34 characters, so FFS stored it cut off at 30 as
-; "ZZ9000Drivers_Installer.guide." and Workbench showed no icon for it.
-(set #old-guide (tackon #docs-dest "ZZ9000Drivers_Installer.guide"))
-(if (exists #old-guide)
-    (delete #old-guide
-       (prompt "Delete the old manual ZZ9000Drivers_Installer.guide? ZZ9000Installer.guide replaces it.")
-       (help "Earlier releases installed the package overview under this name. The manual just installed is the current one.")
-       (infos)
-       (confirm)))
-(if (exists ("%s." #old-guide))
-    (delete ("%s." #old-guide)
-       (prompt "Delete ZZ9000Drivers_Installer.guide., the cut-off icon of the old manual?")
-       (help "AmigaOS file names can have at most 30 characters, so the icon of the old manual was saved under a shortened name that Workbench cannot match to any file.")
-       (confirm)))
 
 ; --------------------------------------------------------------------
 
@@ -833,13 +783,64 @@
           (help "Installs the optional video capture diagnostic. Its manual is Docs/ZZCapture.guide in this installer drawer.")
           (source "Tools/ZZCapture")
           (dest "C:"))
-       ; The diagnostic manual follows the tool.
-       (makedir #docs-dest (infos))
        (copyfiles
           (prompt "ZZCapture.guide (video capture diagnostic manual)")
           (source "Docs/ZZCapture.guide")
           (infos)
           (dest #docs-dest))))
+
+; --------------------------------------------------------------------
+; Move only manuals shipped by earlier installers. If a component was
+; skipped, keep its existing manual rather than installing a new version.
+; --------------------------------------------------------------------
+
+(procedure remove-old-file #file
+   (if (= (exists #file) 1)
+       (delete #file (prompt ("Remove the old %s" #file)))))
+
+(procedure move-manual #name
+   (set #old-guide (tackon #zz-drawer #name))
+   (set #new-guide (tackon #docs-dest #name))
+   (if (and (= (exists #old-guide) 1) (not (exists #new-guide)))
+       (copyfiles
+          (prompt ("Move %s into %s/" #name #docs-dest))
+          (source #old-guide)
+          (infos)
+          (dest #docs-dest)))
+   (if (= (exists #new-guide) 1)
+       (
+          (remove-old-file #old-guide)
+          (remove-old-file ("%s.info" #old-guide))
+       )))
+
+(move-manual "usb-poseidon.guide")
+(move-manual "ahi.guide")
+(move-manual "ZZPlay.guide")
+(move-manual "sdk.guide")
+(move-manual "zz9k-blockstore.guide")
+(move-manual "amissl.guide")
+(move-manual "ZZTop.guide")
+(move-manual "aar-run.guide")
+(move-manual "tools.guide")
+(move-manual "ZZCapture.guide")
+(move-manual "ZZ9000Installer.guide")
+
+; The overview had two earlier names. FFS also truncated the longer
+; icon name to ZZ9000Drivers_Installer.guide. at 30 characters.
+(procedure remove-old-overviews #drawer
+   (set #old-guide (tackon #drawer "ZZ9000-Drivers.guide"))
+   (remove-old-file #old-guide)
+   (remove-old-file ("%s.info" #old-guide))
+   (set #old-guide (tackon #drawer "ZZ9000Drivers_Installer.guide"))
+   (remove-old-file #old-guide)
+   (remove-old-file ("%s.info" #old-guide))
+   (remove-old-file ("%s." #old-guide)))
+
+(if (= (exists (tackon #docs-dest "ZZ9000Installer.guide")) 1)
+    (
+       (remove-old-overviews #zz-drawer)
+       (remove-old-overviews #docs-dest)
+    ))
 
 ; --------------------------------------------------------------------
 ; Command path for the ZZ9000 drawer

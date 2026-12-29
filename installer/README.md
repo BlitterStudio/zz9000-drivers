@@ -34,10 +34,11 @@ ZZTop use `zz9k-archive` for future updates without a separate copy of LhA.
 5. Answer the optional USB, SDK, AmiSSL, ZZCapture, and command-path questions
    as needed.
 
-At the Expert user level, the script asks where to create the `ZZ9000`
-program drawer and where to put the general manuals. The defaults are
-`SYS:Utilities/ZZ9000` for both. `ZZTop`, `ZZPlay`, `ZZView`, and the `ZZTop`
-and `ZZPlay` manuals always go in the program drawer.
+The installer puts `ZZTop`, `ZZPlay` and `ZZView` in `SYS:Utilities/ZZ9000`
+and the AmigaGuide manuals in `SYS:Utilities/ZZ9000/Docs`. At the Expert
+user level, choose a different parent drawer to change both locations.
+On an upgrade, choose the same parent as before so the installer can find
+the old manuals.
 
 ## What the script installs
 
@@ -63,9 +64,9 @@ programs by name.
 
 ## Manuals
 
-The script installs `ZZTop.guide` and `ZZPlay.guide` next to their programs.
-It puts each other manual in the selected manuals drawer when its component is
-installed.
+Open `Docs` in the `ZZ9000` drawer to find the manuals for the components
+you installed. `Docs` uses the system's default drawer icon. Double-click
+a manual to read it in MultiView.
 
 | Manual | Installed with |
 | --- | --- |
@@ -78,8 +79,8 @@ installed.
 | `tools.guide` | Command-line tools |
 | `aar-run.guide` | Trusted app launcher |
 | `ZZCapture.guide` | `ZZCapture` |
-| `ZZPlay.guide` | `ZZPlay`, next to the program |
-| `ZZTop.guide` | `ZZTop`, next to the program |
+| `ZZPlay.guide` | `ZZPlay` |
+| `ZZTop.guide` | `ZZTop` |
 
 ### Firmware bundles
 
@@ -318,7 +319,8 @@ This script does not install `zzsd.device`. It is packed into firmware
 | `Devs:ZZ9000USBStorage.device`, which Poseidon and `zzusbhw.device` replace | Deletes it. |
 | `mhizz9000.library` directly in `LIBS:` instead of `LIBS:MHI/` | Deletes the old copy. At the Expert level it asks first. |
 | ZZTop in `SYS:Tools/` instead of the `ZZ9000` program drawer | Deletes `SYS:Tools/ZZTop` after installing the current copy. |
-| The package overview named `ZZ9000Drivers_Installer.guide`, whose icon name was too long for FFS | Deletes the old manual and its cut-off icon from the manuals drawer. At the Expert level it asks first. |
+| Manuals beside the programs in `ZZ9000` | Removes the old manuals and their icons once the manuals are in `Docs`. For a component you skip, it copies the old manual if `Docs` has no copy yet. Unrelated files and manuals installed elsewhere are left alone. |
+| The package overview named `ZZ9000-Drivers.guide` or `ZZ9000Drivers_Installer.guide` | Removes both old names and their icons, including the shortened FFS icon name, after installing `ZZ9000Installer.guide`. |
 
 ## Updating the installer
 
