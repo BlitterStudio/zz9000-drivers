@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026, Dimitris Panokostas / BlitterStudio
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Generate the classic AmigaOS icon for ZZTop.
+"""Generate the ZZTop GlowIcon with a classic Workbench fallback.
 
-The .info files are committed binaries, so this script exists to make them
-reproducible and reviewable: run it and the committed bytes must come back
-identical. It emits a plain OS 1.x/3.x DiskObject icon (no NewIcon/GlowIcon
-chunk) because that renders on every system ZZTop supports.
-
-The artwork deliberately mirrors the ZZPlay icon's monitor body and stand -
-they are the two GUI-facing ZZ9000 tools and should read as a pair - with
-the screen showing control sliders instead of a play triangle.
-
-Layout reference: struct DiskObject (78 bytes) followed, in order, by the
-render Image, the select Image, and (unused here) the do_DefaultTool,
-do_ToolTypes and do_ToolWindow bodies. ZZTop reads no tooltypes, so it has
-none: an icon full of inert entries would just invite people to set them.
+Edit the colour artwork in ZZTop/ZZTop.xpm. The IFF writer is shared with
+ZZPlay and ZZView. Set ZZ9K_FIRMWARE_DIR if the firmware checkout is not
+next to this repository. --preview shows the four-colour fallback.
 
 Usage: python3 tools/make-zztop-icon.py [--check]
 """
@@ -23,6 +13,7 @@ Usage: python3 tools/make-zztop-icon.py [--check]
 import os
 import struct
 import sys
+from pathlib import Path
 
 WIDTH = 46
 HEIGHT = 46
@@ -30,6 +21,7 @@ DEPTH = 2
 
 WB_TOOL = 3
 
+GFLG_GADGHIMAGE = 0x0002
 GFLG_GADGIMAGE = 0x0004
 GACT_RELVERIFY = 0x0001
 GTYP_BOOLGADGET = 0x0001
@@ -122,7 +114,7 @@ def gadget():
         0,                    # ga_Next
         0, 0,                 # ga_LeftEdge, ga_TopEdge
         WIDTH, HEIGHT,        # ga_Width, ga_Height
-        GFLG_GADGIMAGE,
+        GFLG_GADGIMAGE | GFLG_GADGHIMAGE,
         GACT_RELVERIFY,
         GTYP_BOOLGADGET,
         1,                    # ga_GadgetRender: non-zero marker
@@ -131,7 +123,7 @@ def gadget():
         0,                    # ga_MutualExclude
         0,                    # ga_SpecialInfo
         0,                    # ga_GadgetID
-        0,                    # ga_UserData
+        1,                    # ga_UserData: WB_DISKREVISION
     )
 
 
@@ -177,15 +169,22 @@ def preview():
 
 
 def main():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if "--preview" in sys.argv:
         preview()
         return 0
 
+    root = Path(__file__).resolve().parents[1]
+    firmware = Path(os.environ.get("ZZ9K_FIRMWARE_DIR", root.parent / "zz9000-firmware"))
+    scripts = firmware / "sdk" / "scripts"
+    if not (scripts / "glowicon.py").is_file():
+        sys.exit("Set ZZ9K_FIRMWARE_DIR to a firmware checkout with sdk/scripts/glowicon.py")
+    sys.path.insert(0, str(scripts))
+    from glowicon import glowicon
+
     check = "--check" in sys.argv
     status = 0
-    work = [(rel, build()) for rel in TARGETS]
-    for rel, data in work:
+    data = build() + glowicon(root / "ZZTop" / "ZZTop.xpm")
+    for rel in TARGETS:
         path = os.path.join(root, rel)
         if check:
             existing = open(path, "rb").read() if os.path.exists(path) else None

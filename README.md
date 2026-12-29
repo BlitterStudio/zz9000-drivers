@@ -49,8 +49,9 @@ AmiSSL 6 core in the package is built on 6.2 and replaces any installed AmiSSL
 6 core. The AmigaGuide manuals go next to ZZTop and ZZPlay, or into the
 manuals drawer chosen during installation.
 
-ZZTop, ZZPlay and ZZView install in `SYS:Utilities/ZZ9000/`; at the Expert user
-level the installer asks for a different parent drawer. Its last question offers
+ZZTop, ZZPlay and ZZView install in `SYS:Utilities/ZZ9000/`. Each has a
+GlowIcon with a four-colour image for older Workbench versions. At the Expert
+user level the installer asks for a different parent drawer. Its last question offers
 to add that drawer to the command path with a `;BEGIN ZZ9000` block in
 `S:User-Startup`. On an upgrade it deletes the old `SYS:Tools/ZZTop` and, after
 installing ZZView, removes `C:zz9k-view`.
