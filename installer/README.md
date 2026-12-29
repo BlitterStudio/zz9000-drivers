@@ -13,6 +13,10 @@ below, and asks the questions described below.
 
 ## Install a release
 
+ZZTop 3.4 and later can [download the matching package and start Installer](../ZZTop/README.md#updating-online).
+If you start that way, skip to step 3. Install the SDK commands to let
+ZZTop use `zz9k-archive` for future updates without a separate copy of LhA.
+
 1. Unpack the release LHA on the Amiga and open `ZZ9000Installer`.
 2. Double-click `Install ZZ9000`.
 3. For Picasso96 RTG support, install Picasso96 first and select either the
