@@ -33,4 +33,12 @@ static inline int zznet_reader_take(const void **owners, unsigned *count,
 	return 1;
 }
 
+/* Zorro II splits longword reads into word cycles. For one payload
+ * reader staging just adds a RAM copy. Keep the aligned block copy for
+ * Zorro III and RAW frames, and share it across multiple readers. */
+static inline int zznet_reader_direct(int zorro2, unsigned readers, int raw)
+{
+	return zorro2 && readers == 1 && !raw;
+}
+
 #endif /* ZZNET_READERS_H */

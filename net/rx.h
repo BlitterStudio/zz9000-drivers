@@ -68,6 +68,13 @@ struct zznet_rx_decision {
 	uint8_t  offset2;    /* the frame starts 2 bytes later in the slot */
 };
 
+/* The four-byte slot header stays put. Each frame carries its own
+ * layout, including frames queued before the offset request. */
+static inline volatile uint8_t *zznet_rx_frame(volatile uint8_t *slot, int offset2)
+{
+	return slot + (offset2 ? 6 : 4);
+}
+
 /* The presented header from two 16-bit reads, for a bus that splits a
  * longword read (Zorro II: two word cycles, size first).  Size first can
  * read the size of the empty slot, then the serial of a frame published in

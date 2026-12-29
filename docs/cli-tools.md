@@ -123,6 +123,11 @@ MAC address, including a `mac` value from `ZZ9000.CFG`; `ENV:ZZ9K_MAC`
 overrides that address. `ENV:ZZ9K_INT2`, or `int2 = on` in `ZZ9000.CFG`,
 selects INT2 instead of the default INT6.
 
+On Zorro II, a single non-RAW reader copies the payload directly from
+the card. RAW reads, frames shared by several readers and Zorro III
+still use a Fast RAM buffer when available. Running `ZZNetStats MONITOR`
+does not add a reader or disable the direct copy.
+
 The installer offers a DHCP template for Roadshow and AmiNetXDuo. It keeps
 an existing `Devs:NetInterfaces/ZZ9000Net` by default. See “Network and
 audio” in `ZZ9000Installer.guide` for receive queue settings. For other
