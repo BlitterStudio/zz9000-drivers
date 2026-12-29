@@ -179,6 +179,7 @@ static int has_line(const char *text, const char *line)
 static void load(const char *text)
 {
 	memset(&board, 0, sizeof(board));
+	memset(&cfg, 0, sizeof(cfg));
 	board.fw_version = 0x0208;
 	board.fw_caps = ZZ_FW_CAP_VIDEOCAP_PROFILE;
 	board.has_rasterix_clock = rasterix_supported;
@@ -216,7 +217,7 @@ static void test_dirty_tracks_value_not_touch(void)
 	check(settings_dirty_count() == 0, "fresh load is clean");
 	settings_set(CFG_INT2, 1);
 	check(settings_dirty_count() == 1, "changed field is dirty");
-	check(settings_reboot_count() == 1, "INT2 needs a reboot");
+	check(settings_restart_fields() == CFG_BIT(CFG_INT2), "INT2 needs a cold start");
 	settings_set(CFG_INT2, 0);
 	check(settings_dirty_count() == 0,
 		"setting the saved value again clears the edit");
@@ -227,6 +228,109 @@ static void test_dirty_tracks_value_not_touch(void)
 	check(settings_dirty_count() == 1, "explicit crop over absent is dirty");
 	settings_clear(CFG_CROP_H);
 	check(settings_dirty_count() == 0, "back to Automatic is clean");
+}
+
+static void test_capture_restart(void)
+{
+	reset("int2 = off\n");
+	settings_set(CFG_CROP_H, 10);
+	check(settings_restart_fields() == CFG_BIT(CFG_CROP_H),
+		"framing without live controls needs a cold start");
+	cfg.live_capture = TRUE;
+	settings_set(CFG_SAMPLE, 1);
+	check(settings_restart_fields() ==
+		(CFG_BIT(CFG_SAMPLE) | CFG_BIT(CFG_CROP_H)),
+		"live support alone applies neither sampling nor framing");
+	cfg.crop_live = TRUE;
+	cfg.sample_live = TRUE;
+	check(settings_restart_fields() == 0,
+		"confirmed sampling and live framing need no restart");
+	settings_set(CFG_SAMPLE, 2);
+	check(settings_restart_fields() == CFG_BIT(CFG_SAMPLE),
+		"a different sample cannot inherit acknowledgement");
+	card_status = ZZ_CFG_FILE_IO_ERROR;
+	check(settings_save() != FWUP_OK, "unreadable card blocks save");
+	card_status = ZZ_CFG_FILE_OK;
+	settings_load();
+	check(settings_restart_fields() == 0, "failed save leaves no reminder");
+}
+
+/* A profile path change clears a saved custom crop in the model only, even
+ * on a card with live controls; the card keeps it until a cold start. */
+static void test_staged_crop_reset_restart(void)
+{
+	const ULONG crop = CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V);
+
+	reset("videocap_crop_h = 10\nvideocap_crop_v = 20\n");
+	cfg.live_capture = TRUE;
+	settings_clear(CFG_CROP_H);
+	settings_clear(CFG_CROP_V);
+	check(settings_restart_fields() == crop,
+		"a staged crop reset needs a cold start");
+	check(settings_save() == FWUP_OK, "save the staged reset");
+	check(settings_restart_fields() == crop &&
+		strstr(settings_saved_message(), "off and on") != NULL,
+		"the saved reset still needs a cold start");
+
+	cfg.crop_live = TRUE;   /* Reset picture, acknowledged */
+	check(settings_restart_fields() == 0,
+		"a card running the saved framing owes no restart");
+	settings_reset(CFG_CROP_H);
+	check(settings_restart_fields() == crop,
+		"dropping an edit drops its acknowledgement");
+
+	settings_set(CFG_CROP_H, 30);
+	cfg.crop_live = TRUE;   /* acknowledged, V stays Automatic */
+	check(settings_save() == FWUP_OK, "save live framing");
+	check(settings_restart_fields() == 0,
+		"saving live framing ends the reminder on both axes");
+
+	settings_set(CFG_CROP_H, 40);
+	check(settings_save() == FWUP_OK, "save staged framing");
+	settings_set(CFG_CROP_H, 30);
+	check(settings_save() == FWUP_OK, "save the running value again");
+	check(settings_restart_fields() == 0,
+		"restoring the saved framing cancels its reminder");
+}
+
+/* Off is the default, so On then Off over an absent key owes no reboot,
+ * although the file now carries the key. */
+static void test_fast_ram_default_off_restart(void)
+{
+	reset("int2 = off\n");
+	settings_set(CFG_FAST_RAM, 1);
+	check(settings_save() == FWUP_OK, "save Fast RAM on");
+	check(settings_restart_fields() == CFG_BIT(CFG_FAST_RAM),
+		"enabling Fast RAM needs a reboot");
+	settings_set(CFG_FAST_RAM, 0);
+	check(settings_save() == FWUP_OK, "save Fast RAM off");
+	check(has_line(card, "fast_ram = off"), "Off stays explicit");
+	check(settings_restart_fields() == 0,
+		"back to the default cancels the reboot reminder");
+
+	reset("int2 = off\n");
+	settings_set(CFG_FAST_RAM, 0);
+	check(settings_dirty_count() == 1, "explicit Off over absent is dirty");
+	check(settings_save() == FWUP_OK, "save explicit Off");
+	check(settings_restart_fields() == 0,
+		"writing the default needs no reboot");
+}
+
+static void test_invalid_system_fields(void)
+{
+	enum cfg_field bad;
+	char msg[64];
+
+	reset("int2 = off\n");
+	settings_set_text(CFG_MAC, "bad");
+	settings_set_text(CFG_HDF, "DH0:disk.hdf");
+	check(!settings_validate(&bad, msg, sizeof(msg)) && bad == CFG_MAC &&
+		strstr(msg, "00:11:22:33:44:55"), "show MAC format first");
+	settings_set_text(CFG_MAC, "00:11:22:33:44:55");
+	check(!settings_validate(&bad, msg, sizeof(msg)) && bad == CFG_HDF &&
+		strstr(msg, "path"), "then point out the SD image path");
+	settings_set_text(CFG_HDF, "disk.hdf");
+	check(settings_validate(&bad, msg, sizeof(msg)), "corrected fields accepted");
 }
 
 static void test_save_merges_over_fresh_card(void)
@@ -342,7 +446,7 @@ static void status_of(char *status, char *note)
 
 static void test_fast_ram_status_shows_pending_after_save(void)
 {
-	char status[64], note[96], msg[96];
+	char status[64], note[96];
 
 	boot_fast_ram(ZZ_CFG_FAST_RAM_OUTCOME_OFF, 0);
 	load("fast_ram = off\n");
@@ -356,13 +460,11 @@ static void test_fast_ram_status_shows_pending_after_save(void)
 	status_of(status, note);
 	check(strcmp(status, "Off") == 0,
 		"unsaved checkbox does not pretend the file changed");
-	settings_saved_message(msg, sizeof(msg));
-	check(strcmp(msg, "Saved. Reboot the Amiga to apply Fast RAM.") == 0,
-		"Fast RAM alone says reboot");
-	check(strstr(msg, "Power-cycle") == NULL,
-		"Fast RAM alone does not say power-cycle");
-
+	check(settings_restart_fields() == CFG_BIT(CFG_FAST_RAM),
+		"Fast RAM alone needs a warm reboot");
 	check(settings_save() == FWUP_OK, "Fast RAM save succeeds");
+	check(strstr(settings_saved_message(), "Reboot") != NULL,
+		"Fast RAM save says reboot");
 	status_of(status, note);
 	check(strcmp(status, "Off now; on after reboot") == 0,
 		"saved on while the boot gate is off is pending");
@@ -419,15 +521,17 @@ static void test_fast_ram_status_shows_pending_after_save(void)
 
 	reset("int2 = off\nfast_ram = off\n");
 	settings_set(CFG_INT2, 1);
-	settings_saved_message(msg, sizeof(msg));
-	check(strcmp(msg,
-		"Saved. Power-cycle the Amiga to apply 1 boot-time setting.") == 0,
-		"INT2 alone still says power-cycle");
+	check(settings_save() == FWUP_OK, "save INT2");
+	check(strstr(settings_saved_message(), "off and on") != NULL,
+		"INT2 needs a power cycle");
 	settings_set(CFG_FAST_RAM, 1);
-	settings_saved_message(msg, sizeof(msg));
-	check(strcmp(msg,
-		"Saved. Power-cycle the Amiga to apply 2 boot-time settings.") == 0,
-		"Fast RAM mixed with INT2 keeps power-cycle");
+	check(settings_save() == FWUP_OK, "save Fast RAM after INT2");
+	check(strstr(settings_saved_message(), "off and on") != NULL,
+		"a later Fast RAM save keeps the earlier cold-start reminder");
+	settings_set(CFG_INT2, 0);
+	check(settings_save() == FWUP_OK, "restore INT6");
+	check(settings_restart_fields() == CFG_BIT(CFG_FAST_RAM),
+		"restoring INT6 leaves only the Fast RAM reminder");
 	check(strstr(settings_system_note(), "Fast RAM: reboot.") != NULL,
 		"system note says Fast RAM needs a reboot");
 	check(strstr(settings_system_note(), "power-cycle") != NULL,
@@ -451,7 +555,7 @@ static void test_gamma_live_field(void)
 	reset("int2 = off\n");
 	settings_set(CFG_GAMMA, 180);
 	check(settings_dirty_count() == 1, "explicit gamma over absent is dirty");
-	check(settings_reboot_count() == 0, "gamma applies live, no reboot");
+	check(settings_restart_fields() == 0, "gamma applies live, no reboot");
 	check(settings_save() == FWUP_OK, "gamma save succeeds");
 	check(has_line(card, "gamma = 1.80"), "edited gamma written");
 
@@ -492,7 +596,7 @@ static void test_rasterix_clock_live_field(void)
 	reset("rasterix_clock = on\n");
 	settings_set(CFG_RASTERIX_CLOCK, 0);
 	check(settings_dirty_count() == 1, "switching to Auto is dirty");
-	check(settings_reboot_count() == 0, "RasterIX clock needs no reboot");
+	check(settings_restart_fields() == 0, "RasterIX clock needs no reboot");
 	settings_set(CFG_RASTERIX_CLOCK, 1);
 	check(settings_dirty_count() == 0,
 		"switching back to the saved choice clears the edit");
@@ -521,7 +625,7 @@ static void test_cpu_clock_live_field(void)
 	reset("cpu_clock = performance\n");
 	settings_set(CFG_CPU_CLOCK, ZZ_CPU_CLOCK_POWERSAVE);
 	check(settings_dirty_count() == 1, "switching policy is dirty");
-	check(settings_reboot_count() == 0, "CPU clock needs no reboot");
+	check(settings_restart_fields() == 0, "CPU clock needs no reboot");
 	settings_set(CFG_CPU_CLOCK, ZZ_CPU_CLOCK_PERFORMANCE);
 	check(settings_dirty_count() == 0,
 		"switching back to the saved policy clears the edit");
@@ -561,7 +665,7 @@ static void test_z3_write_live_field(void)
 		"absent key shows Safe when the card is on it");
 	check(settings_dirty_count() == 1,
 		"a path the file does not boot on is an unsaved edit");
-	check(settings_reboot_count() == 0, "write path needs no reboot");
+	check(settings_restart_fields() == 0, "write path needs no reboot");
 	check(settings_save() == FWUP_OK, "save on Safe succeeds");
 	check(has_line(card, "zorro3_write = safe"),
 		"a save made on Safe writes the key");
@@ -696,6 +800,10 @@ static void test_live_keys_unsupported_preserved(void)
 int main(void)
 {
 	test_dirty_tracks_value_not_touch();
+	test_capture_restart();
+	test_staged_crop_reset_restart();
+	test_fast_ram_default_off_restart();
+	test_invalid_system_fields();
 	test_save_merges_over_fresh_card();
 	test_untouched_absent_native_key_stays_absent();
 	test_guard_restores_keys_reverted_by_audio_save();

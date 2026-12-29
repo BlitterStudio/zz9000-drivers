@@ -23,6 +23,10 @@
 #define G_BALANCE 4
 #define G_RETRY   5
 
+/* Consecutive missed meter reads (every 300 ms) before a direction's levels
+ * are shown as unavailable; a single miss keeps the last reading. */
+#define AUDIO_METER_STALE_MISSES 3
+
 static struct Gadget *scene_gadget;
 static struct Gadget *paula_gadget;
 static struct Gadget *ax_gadget;
@@ -39,15 +43,14 @@ static struct audio_meter meter_open_out;
 static struct audio_meter meter_open_in;
 static struct audio_meter output_meter;
 static struct audio_meter input_meter;
+static UBYTE out_misses;
+static UBYTE in_misses;
 static UWORD committed_paula;
 static UWORD committed_ax;
 static char out_counts[96];
 static char in_counts[96];
-static char meter_note[96];
 static char state_text[96];
 static char headroom_text[48];
-static char output_text[48];
-static char input_text[48];
 
 /* What each meter bar last showed, so the tick redraws only bars whose
  * fill or caption changed; bars_valid is cleared when the page area has
@@ -183,14 +186,38 @@ static void audio_draw_bar(UWORD slot, WORD left, WORD top, WORD width,
 	Text(rp, (CONST_STRPTR)text, count);
 }
 
-/* Draws the three bars that have no GadTools equivalent. */
+/* TRUE when a direction's last reading still describes the sound. */
+static BOOL audio_meter_current(const struct audio_meter *meter, UBYTE misses)
+{
+	return audio_metering_available() && meter->valid &&
+		misses < AUDIO_METER_STALE_MISSES;
+}
+
+/* Draws one level bar; a reading that is not current shows "--", never a
+ * level. */
+static void audio_draw_level(UWORD slot, WORD left, WORD top, WORD width,
+	const char *channel, BOOL current, ULONG peak)
+{
+	char text[24];
+	LONG db = -60;
+
+	if (current) {
+		db = audio_dbfs(peak);
+		snprintf(text, sizeof(text), "%s %ld dB", channel, (long)db);
+	} else {
+		snprintf(text, sizeof(text), "%s --", channel);
+	}
+	audio_draw_bar(slot, left, top, width, (ULONG)(db + 60), 60, text);
+}
+
+/* Draws the bars that have no GadTools equivalent. */
 static void audio_draw_meters(void)
 {
 	ULONG boundary;
 	ULONG weighted;
 	WORD left, width, gap;
 	WORD bar_left, bar_width;
-	LONG out_left, out_right, in_left, in_right;
+	BOOL current;
 
 	if (gt_current_page() != P || !audio_available())
 		return;
@@ -200,29 +227,45 @@ static void audio_draw_meters(void)
 	boundary = audio_boundary();
 	weighted = audio_weighted_level();
 
-	bar_left = (WORD)(left + gt_button_width("Balance") + 12);
+	bar_left = (WORD)(left + gt_button_width("Set mix") + 12);
 	bar_width = (WORD)(gt_layout.page_width - (bar_left - left) - gt_button_width("Retry") - 12);
 	snprintf(headroom_text, sizeof(headroom_text), "Level %lu of %lu (limit)",
 		(unsigned long)weighted, (unsigned long)boundary);
 	audio_draw_bar(0, bar_left, gt_row(3), bar_width, weighted,
 		boundary ? boundary : 1, headroom_text);
 
-	out_left = audio_dbfs(output_meter.peak_left);
-	out_right = audio_dbfs(output_meter.peak_right);
-	snprintf(output_text, sizeof(output_text), "Out L %ld dB", (long)out_left);
-	audio_draw_bar(1, left, gt_row(4), width, (ULONG)(out_left + 60), 60, output_text);
-	snprintf(output_text, sizeof(output_text), "Out R %ld dB", (long)out_right);
-	audio_draw_bar(2, (WORD)(left + width + gap), gt_row(4), width,
-		(ULONG)(out_right + 60), 60, output_text);
+	current = audio_meter_current(&output_meter, out_misses);
+	audio_draw_level(1, left, gt_row(5), width, "Out L", current,
+		output_meter.peak_left);
+	audio_draw_level(2, (WORD)(left + width + gap), gt_row(5), width, "Out R",
+		current, output_meter.peak_right);
 
-	in_left = audio_dbfs(input_meter.peak_left);
-	in_right = audio_dbfs(input_meter.peak_right);
-	snprintf(input_text, sizeof(input_text), "In L %ld dB", (long)in_left);
-	audio_draw_bar(3, left, gt_row(6), width, (ULONG)(in_left + 60), 60, input_text);
-	snprintf(input_text, sizeof(input_text), "In R %ld dB", (long)in_right);
-	audio_draw_bar(4, (WORD)(left + width + gap), gt_row(6), width,
-		(ULONG)(in_right + 60), 60, input_text);
+	current = audio_meter_current(&input_meter, in_misses);
+	audio_draw_level(3, left, gt_row(7), width, "In L", current,
+		input_meter.peak_left);
+	audio_draw_level(4, (WORD)(left + width + gap), gt_row(7), width, "In R",
+		current, input_meter.peak_right);
 	bars_valid = TRUE;
+}
+
+/* Says why there are no levels; stays empty while the meters work. */
+static void audio_meter_note(void)
+{
+	BOOL out_stale = out_misses >= AUDIO_METER_STALE_MISSES;
+	BOOL in_stale = in_misses >= AUDIO_METER_STALE_MISSES;
+	const char *text = "";
+
+	if (audio_available()) {
+		if (!audio_metering_available())
+			text = "Metering not supported by firmware.";
+		else if (out_stale && in_stale)
+			text = "Meter reads failed; retrying.";
+		else if (out_stale)
+			text = "Output meter read failed; retrying.";
+		else if (in_stale)
+			text = "Input meter read failed; retrying.";
+	}
+	gt_page_set_text(meter_note_gadget, text);
 }
 
 /* Creates the compact ten-row audio page. */
@@ -248,22 +291,16 @@ static BOOL audio_create(struct gt_page *page)
 	paula_gadget = gt_form_slider(&f, G_PAULA, 1, "Paula level", 0, 255, "%ld", "255");
 	ax_gadget = gt_form_slider(&f, G_AX, 2, "AX level", 0, 255, "%ld", "255");
 
-	balance_w = gt_button_width("Balance");
+	balance_w = gt_button_width("Set mix");
 	retry_w = gt_button_width("Retry");
-	balance_gadget = gt_add_button(page, G_BALANCE, left, 3, balance_w, "Balance");
+	balance_gadget = gt_add_button(page, G_BALANCE, left, 3, balance_w, "Set mix");
 	retry_gadget = gt_add_button(page, G_RETRY, (WORD)(left + width - retry_w), 3, retry_w, "Retry");
 
-	/* Row 5: Output counts */
-	out_counts_gadget = gt_add_note(page, 0, left, 5, width, out_counts);
-
-	/* Row 7: Input counts */
-	in_counts_gadget = gt_add_note(page, 0, left, 7, width, in_counts);
-
-	/* Row 8: Meter note */
-	meter_note_gadget = gt_add_note(page, 0, left, 8, width, meter_note);
-
-	/* Row 9: State */
-	state_gadget = gt_add_note(page, 0, left, 9, width, state_text);
+	/* Keep the reason beside Retry even when there are no meters. */
+	state_gadget = gt_add_note(page, 0, left, 4, width, state_text);
+	out_counts_gadget = gt_add_note(page, 0, left, 6, width, out_counts);
+	in_counts_gadget = gt_add_note(page, 0, left, 8, width, in_counts);
+	meter_note_gadget = gt_add_note(page, 0, left, 9, width, (char *)"");
 
 	page->rows = 10;
 	return scene_gadget && paula_gadget && ax_gadget && balance_gadget &&
@@ -290,22 +327,19 @@ static void audio_sync(void)
 	committed_ax = audio_baseline_ax();
 
 	if (!available) {
-		snprintf(state_text, sizeof(state_text), "%s", audio_unavailable_reason());
-		snprintf(meter_note, sizeof(meter_note), "Metering needs audio control plane.");
+		snprintf(state_text, sizeof(state_text), "%s%s", audio_unavailable_reason(),
+			audio_retry_available() ? ". Press Retry." : "");
 		out_counts[0] = '\0';
 		in_counts[0] = '\0';
 	} else if (locked) {
-		snprintf(state_text, sizeof(state_text), "Saving scene state to card...");
-	} else if (audio_last_error()[0]) {
-		snprintf(state_text, sizeof(state_text), "Error: %s", audio_last_error());
+		snprintf(state_text, sizeof(state_text),
+			"Waiting for card calibration confirmation...");
 	} else {
-		snprintf(state_text, sizeof(state_text), "Ready.");
-		snprintf(meter_note, sizeof(meter_note), "%s", audio_metering_available() ?
-			"Level meters active." : "Metering not supported by firmware.");
+		snprintf(state_text, sizeof(state_text), "%s", audio_last_error());
 	}
 	gt_page_set_text(out_counts_gadget, out_counts);
 	gt_page_set_text(in_counts_gadget, in_counts);
-	gt_page_set_text(meter_note_gadget, meter_note);
+	audio_meter_note();
 	gt_page_set_text(state_gadget, state_text);
 	audio_draw_meters();
 }
@@ -317,6 +351,10 @@ static void audio_show(void)
 	memset(&meter_open_in, 0, sizeof(meter_open_in));
 	memset(&output_meter, 0, sizeof(output_meter));
 	memset(&input_meter, 0, sizeof(input_meter));
+	out_misses = 0;
+	in_misses = 0;
+	out_counts[0] = '\0';
+	in_counts[0] = '\0';
 	(void)audio_get_meter(FALSE, &meter_open_out);
 	(void)audio_get_meter(TRUE, &meter_open_in);
 	bars_valid = FALSE;   /* the page area was just erased */
@@ -347,26 +385,37 @@ static void audio_page_tick(void)
 	}
 	if (gt_ticks() % 3 != 0 || !audio_metering_available())
 		return;
-	(void)audio_get_meter(FALSE, &output_meter);
-	(void)audio_get_meter(TRUE, &input_meter);
+	if (audio_get_meter(FALSE, &output_meter))
+		out_misses = 0;
+	else if (out_misses < AUDIO_METER_STALE_MISSES)
+		++out_misses;
+	if (audio_get_meter(TRUE, &input_meter))
+		in_misses = 0;
+	else if (in_misses < AUDIO_METER_STALE_MISSES)
+		++in_misses;
 	audio_meter_baseline(&meter_open_out, &output_meter);
 	audio_meter_baseline(&meter_open_in, &input_meter);
-	limiter_events = audio_meter_delta(output_meter.limiter, meter_open_out.limiter);
-	if (limiter_events == 0) {
-		snprintf(out_counts, sizeof(out_counts), "Out: %lu clips, %lu underruns, limiter off",
-			(unsigned long)audio_meter_delta(output_meter.clip, meter_open_out.clip),
-			(unsigned long)audio_meter_delta(output_meter.underrun, meter_open_out.underrun));
-	} else {
-		snprintf(out_counts, sizeof(out_counts), "Out: %lu clips, %lu underruns, limit (%lu)",
+	if (out_misses >= AUDIO_METER_STALE_MISSES) {
+		snprintf(out_counts, sizeof(out_counts), "Out: counts unavailable");
+	} else if (output_meter.valid) {
+		limiter_events = audio_meter_delta(output_meter.limiter,
+			meter_open_out.limiter);
+		snprintf(out_counts, sizeof(out_counts),
+			"Out: %lu clips, %lu underruns. Limit hits: %lu",
 			(unsigned long)audio_meter_delta(output_meter.clip, meter_open_out.clip),
 			(unsigned long)audio_meter_delta(output_meter.underrun, meter_open_out.underrun),
 			(unsigned long)limiter_events);
 	}
-	snprintf(in_counts, sizeof(in_counts), "In: %lu clips, %lu overruns",
-		(unsigned long)audio_meter_delta(input_meter.clip, meter_open_in.clip),
-		(unsigned long)audio_meter_delta(input_meter.overrun, meter_open_in.overrun));
+	if (in_misses >= AUDIO_METER_STALE_MISSES) {
+		snprintf(in_counts, sizeof(in_counts), "In: counts unavailable");
+	} else if (input_meter.valid) {
+		snprintf(in_counts, sizeof(in_counts), "In: %lu clips, %lu overruns",
+			(unsigned long)audio_meter_delta(input_meter.clip, meter_open_in.clip),
+			(unsigned long)audio_meter_delta(input_meter.overrun, meter_open_in.overrun));
+	}
 	gt_page_set_text(out_counts_gadget, out_counts);
 	gt_page_set_text(in_counts_gadget, in_counts);
+	audio_meter_note();
 	audio_draw_meters();
 }
 
@@ -418,7 +467,6 @@ static void audio_cleanup(void)
 struct gt_page gt_page_audio = {
 	"Audio",
 	"Audio mixer",
-	"Scene, levels and meters of the ZZ9000AX mixer.",
 	0,
 	NULL,
 	NULL,

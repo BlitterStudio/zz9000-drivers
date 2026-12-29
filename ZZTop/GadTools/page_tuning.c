@@ -266,12 +266,26 @@ static BOOL tuning_create(struct gt_page *page)
 	snprintf(note_buffer, sizeof(note_buffer), "%s", "Equaliser: middle position = flat (0 dB).");
 	note = gt_add_note(page, G_NOTE, left, 6, width, note_buffer);
 
-	/* Row 7: Calibration Heading */
-	gt_add_note(page, 0, left, 7, width, (char *)"Card calibration ceilings:");
+	/* Rows 7-10 belong to the whole card output, not to the scene. */
+	if (!gt_add_note(page, 0, left, 7, width, (char *)"All scenes:"))
+		return FALSE;
 
-	/* Row 8: Paula ceiling & AX ceiling */
-	ng.ng_TopEdge = gt_row(8);
+	/* Row 8: Stereo separation */
 	ng.ng_Height = gt_layout.row_height;
+	{
+		static const char label[] = "Separation";
+		WORD label_w = (WORD)(gt_text_width(label) + MAX_WORD(6, gt_layout.font_x));
+
+		ng.ng_LeftEdge = (WORD)(left + label_w);
+		ng.ng_TopEdge = gt_row(8);
+		ng.ng_Width = (WORD)(half - label_w - vol_val_w);
+		ng.ng_GadgetText = (STRPTR)label;
+		ng.ng_GadgetID = GT_GID(P, G_SEPARATION);
+		separation = gt_page_add(page, SLIDER_KIND, &ng, vol_tags);
+	}
+
+	/* Row 9: Paula ceiling & AX ceiling */
+	ng.ng_TopEdge = gt_row(9);
 	ng.ng_GadgetText = (STRPTR)"Paula";
 	ng.ng_LeftEdge = (WORD)(left + left_lbl);
 	ng.ng_Width = (WORD)(half - left_lbl);
@@ -284,23 +298,10 @@ static BOOL tuning_create(struct gt_page *page)
 	ng.ng_GadgetID = GT_GID(P, G_CEIL_AX);
 	ceil_ax = gt_page_add(page, INTEGER_KIND, &ng, int_tags);
 
-	/* Row 9: Calibration note */
+	/* Row 10: Calibration note */
 	snprintf(cal_note_buffer, sizeof(cal_note_buffer), "%s",
-		"Measured for each card; sets mix limit.");
-	cal_note = gt_add_note(page, G_CAL_NOTE, left, 9, width, cal_note_buffer);
-
-	/* Row 10: Stereo separation (whole card output, not per scene) */
-	{
-		static const char label[] = "Separation";
-		WORD label_w = (WORD)(gt_text_width(label) + MAX_WORD(6, gt_layout.font_x));
-
-		ng.ng_LeftEdge = (WORD)(left + label_w);
-		ng.ng_TopEdge = gt_row(10);
-		ng.ng_Width = (WORD)(half - label_w - vol_val_w);
-		ng.ng_GadgetText = (STRPTR)label;
-		ng.ng_GadgetID = GT_GID(P, G_SEPARATION);
-		separation = gt_page_add(page, SLIDER_KIND, &ng, vol_tags);
-	}
+		"Paula/AX: measured card ceilings; set mix limit.");
+	cal_note = gt_add_note(page, G_CAL_NOTE, left, 10, width, cal_note_buffer);
 
 	page->rows = 11;
 	return scene && name && lpf && volume && prefactor && pan && separation && note &&
@@ -340,7 +341,11 @@ static void tuning_sync(void)
 	committed_separation = audio_separation();
 	for (index = 0; index < AUDIO_EQ_BANDS; ++index)
 		committed_eq[index] = value->eq[index];
-	if (!ok)
+	if (!ok && audio_retry_available()) {
+		snprintf(note_buffer, sizeof(note_buffer), "%s. Retry on Audio.",
+			audio_unavailable_reason());
+		gt_page_set_text(note, note_buffer);
+	} else if (!ok)
 		gt_page_set_text(note, audio_unavailable_reason());
 	else if (locked)
 		gt_page_set_text(note, "Waiting for card calibration confirmation...");
@@ -475,7 +480,6 @@ static void tuning_gadget(UWORD id, UWORD code)
 struct gt_page gt_page_tuning = {
 	"Scenes",
 	"Scene editor",
-	"Filter, equaliser and calibration of the audio scenes.",
 	GT_PAGE_ADVANCED | GT_PAGE_CHILD,
 	NULL,
 	NULL,

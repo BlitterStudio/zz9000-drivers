@@ -58,15 +58,18 @@ void app_init(void)
 	z3_write_anchor = board_z3_write();
 }
 
+static BOOL clocks_changed(void)
+{
+	return (board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) !=
+		rasterix_anchor || cpu_clock_policy() != cpu_clock_anchor;
+}
+
 static BOOL register_live_pending(void)
 {
 	return board_scanline_mode() != scan_mode_anchor ||
 		board_scanline_parity() != scan_parity_anchor ||
 		(gamma_anchor && board_gamma() != gamma_anchor) ||
-		(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) !=
-			rasterix_anchor ||
-		cpu_clock_policy() != cpu_clock_anchor ||
-		board_z3_write() != z3_write_anchor;
+		clocks_changed() || board_z3_write() != z3_write_anchor;
 }
 
 /* Another program may change the bus level while ZZTop is open, on any
@@ -84,8 +87,11 @@ static void z3_write_follow(void)
 
 void app_pending(struct app_pending *out)
 {
+	ULONG restart = settings_restart_fields();
+
 	out->card = settings_dirty_count();
-	out->reboot = settings_reboot_count();
+	out->reboot = restart != 0;
+	out->power = (restart & ~CFG_BIT(CFG_FAST_RAM)) != 0;
 	out->live = register_live_pending() || video_live_pending();
 	/* An unfinished audio save transaction keeps Save available. */
 	out->audio = audio_pending() || audio_save_running || guard.valid;
@@ -190,7 +196,6 @@ static BOOL save_audio(void)
 BOOL app_save(void)
 {
 	static char msg[96];
-	static char apply[96];
 	struct app_pending p;
 	enum cfg_field bad;
 	BOOL ok = TRUE;
@@ -198,20 +203,18 @@ BOOL app_save(void)
 	fe_flush();
 	z3_write_follow();
 	app_pending(&p);
-	settings_saved_message(apply, sizeof(apply));
 
 	if (p.card && !settings_validate(&bad, msg, sizeof(msg))) {
+		fe_show(bad == CFG_MAC ? FE_PLACE_MAC : FE_PLACE_HDF);
 		fe_status("%s", msg);
-		if (bad == CFG_MAC || bad == CFG_HDF)
-			fe_show(FE_PLACE_SYSTEM);
 		return FALSE;
 	}
 	/* A cancelled or timed-out live request leaves the capture model
 	 * touched but unconfirmed with nothing staged: check live state too,
 	 * or Save (also from the quit requester) would report success. */
 	if ((p.card || p.live) && !video_save_check(msg, sizeof(msg))) {
-		fe_status("%s", msg);
 		fe_show(FE_PLACE_CAPTURE);
+		fe_status("%s", msg);
 		return FALSE;
 	}
 
@@ -237,7 +240,7 @@ BOOL app_save(void)
 	fe_busy(FALSE);
 
 	if (ok)
-		fe_status("%s", apply);
+		fe_status("%s", settings_saved_message());
 	app_models_changed();
 	return ok;
 }
@@ -328,12 +331,12 @@ BOOL app_quit_allowed(void)
 		 * left there without saving. An Amiga warm reset does not
 		 * undo the clock policies. */
 		choice = fe_ask("Save|Keep unsaved|Discard|Cancel",
-			"You have unsaved changes.\n\n"
-			"Save writes them to the card. Keep unsaved leaves "
-			"the live changes running without saving them%s. Clock "
-			"choices then last until the card restarts, even through "
-			"an Amiga reset. Discard puts everything back as it was.",
-			p.card ? " (other edits are lost)" : "");
+			"Save changes to the card?\n\n"
+			"Keep unsaved leaves live changes running.%s%s\n"
+			"Discard undoes unsaved changes.",
+			(settings_restart_fields() & cfg.dirty) ?
+				"\nFile-only edits will be lost." : "",
+			clocks_changed() ? "\nClock changes survive an Amiga reset." : "");
 		switch (choice) {
 		case 1: return app_save();
 		case 2: return TRUE;

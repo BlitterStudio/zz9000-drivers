@@ -72,35 +72,38 @@ static const char *const status_labels[] = {
 	NULL
 };
 
-/* Format the advertised hardware and firmware features. */
-static void features_text(char *buf, size_t size)
+/* Show the one reason most likely to explain a missing option, and where
+ * the full list is. Follows the Advanced setting without querying the card. */
+static void refresh_features(void)
 {
-	size_t n = 0;
+	BOOL advanced = gt_advanced();
+	const char *text;
+	const char *note = "";
 
-	buf[0] = '\0';
-	if (board_has_cap(ZZ_FW_CAP_VIDEOCAP_LIVE)) {
-		n += (size_t)snprintf(buf + n, n < size ? size - n : 0, "%s%s",
-			n ? ", " : "", "live pic");
-	}
-	if (board_has_cap(ZZ_FW_CAP_VIDEOCAP_CENTERED_1080P)) {
-		n += (size_t)snprintf(buf + n, n < size ? size - n : 0, "%s%s",
-			n ? ", " : "", "1080p");
-	}
-	if (board_has_cap(ZZ_FW_CAP_VIDEOCAP_SOURCE_SYNC)) {
-		n += (size_t)snprintf(buf + n, n < size ? size - n : 0, "%s%s",
-			n ? ", " : "", "sync");
-	}
-	if (board_has_cfg()) {
-		n += (size_t)snprintf(buf + n, n < size ? size - n : 0, "%s%s",
-			n ? ", " : "", "config");
-	}
-	if (board.zz9k_library) {
-		n += (size_t)snprintf(buf + n, n < size ? size - n : 0, "%s%s",
-			n ? ", " : "", "SDK");
-	}
-	if (!buf[0]) {
-		snprintf(buf, size, "%s", "basic RTG");
-	}
+	if (!cfg.supported)
+		text = "Card settings need firmware 2.3+";
+	else if (board.zorro == 2)
+		text = "Zorro III options unavailable";
+	else if (!board.has_z3_write)
+		text = "Zorro III writes not reported";
+	else if (!board.has_cpu_clock)
+		text = "CPU clock control not reported";
+	else if (!board.has_rasterix_clock)
+		text = "RasterIX clock not reported";
+	else if (!board.zz9k_library)
+		text = "zz9k.library unavailable";
+	else
+		text = "Zorro III writes and clocks";
+	snprintf(buf_features, sizeof(buf_features), "%s", text);
+	gt_page_set_text(g_features, buf_features);
+
+	if (cfg.dirty || audio_pending())
+		note = "Save keeps changes. Revert undoes them.";
+	else
+		note = advanced ? "See Diagnostics for all card features." :
+			"Settings > Advanced controls adds Diagnostics.";
+	snprintf(buf_pending, sizeof(buf_pending), "%s", note);
+	gt_page_set_text(g_pending, buf_pending);
 }
 
 /* Whether the card reports the state of any clock it can change. */
@@ -143,6 +146,7 @@ static void refresh_health(void)
 	if (has_clocks())
 		refresh_clocks();
 	board_sample_health(&h);
+	refresh_features();
 	snprintf(buf_temp, sizeof(buf_temp),
 		"%d.%d C  (%d.%d to %d.%d range)",
 		h.temp_tenths / 10, h.temp_tenths % 10,
@@ -178,8 +182,6 @@ static void refresh_health(void)
 /* Synchronize identity, configuration status and health readouts. */
 static void sync(void)
 {
-	struct app_pending p;
-
 	board_refresh_identity();
 	snprintf(buf_card, sizeof(buf_card), "ZZ9000 on Zorro %s",
 		board.zorro == 3 ? "III" : "II");
@@ -187,9 +189,6 @@ static void sync(void)
 
 	board_fw_version_text(buf_firmware, sizeof(buf_firmware));
 	gt_page_set_text(g_firmware, buf_firmware);
-
-	features_text(buf_features, sizeof(buf_features));
-	gt_page_set_text(g_features, buf_features);
 
 	if (!cfg.supported) {
 		snprintf(buf_cfgfile, sizeof(buf_cfgfile), "%s", "Needs firmware 2.3+");
@@ -214,15 +213,6 @@ static void sync(void)
 	gt_page_set_text(g_cfgfile, buf_cfgfile);
 	gt_page_set_text(g_sdboot, buf_sdboot);
 
-	app_pending(&p);
-	if (p.card || p.audio || p.live) {
-		snprintf(buf_pending, sizeof(buf_pending), "%s",
-			"Save keeps pending changes, Revert undoes them.");
-	} else {
-		buf_pending[0] = '\0';
-	}
-	gt_page_set_text(g_pending, buf_pending);
-
 	refresh_health();
 }
 
@@ -245,10 +235,12 @@ static void tick(void)
 	/* On an RTG screen a redraw is work for the card, and Auto needs 5 s
 	 * without work to reach 400 MHz. Redraw every 6 s, but keep sampling
 	 * so the temperature range and smoothing stay the same. */
-	if (gt_ticks() % 60 != 0 && cpu_clock_auto())
+	if (gt_ticks() % 60 != 0 && cpu_clock_auto()) {
 		board_sample_health(&h);
-	else
+		refresh_features(); /* the Advanced setting may have changed */
+	} else {
 		refresh_health();
+	}
 }
 
 /* Create the Status page gadget list. */
@@ -307,7 +299,6 @@ static void cleanup(void)
 struct gt_page gt_page_status = {
 	"Status",
 	"Card status",
-	"Identity, health and attached hardware of this ZZ9000.",
 	0,
 	NULL,
 	NULL,

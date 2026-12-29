@@ -1,5 +1,6 @@
 /*
- * ZZTop GadTools Diagnostics page: raw card observations and bus checks.
+ * ZZTop GadTools Diagnostics page: card features, raw registers and bus
+ * checks.
  * Copyright (C) 2026, Dimitris Panokostas <midwan@gmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -15,7 +16,7 @@
 #include "audio.h"
 #include "board.h"
 #include "gt.h"
-#include "zz9k/abi.h"
+#include "report.h"
 
 #define P GT_PAGE_DIAG
 #define DIAG_REG_COUNT 14
@@ -24,9 +25,6 @@ enum {
 	DIAG_GID_CONNECTION = 1,
 	DIAG_GID_TEMPERATURE,
 	DIAG_GID_REGISTERS,
-	DIAG_GID_CAPS_A,
-	DIAG_GID_CAPS_B,
-	DIAG_GID_CAPS_AUDIO,
 	DIAG_GID_PROBE,
 	DIAG_GID_PROBE_RESULT,
 	DIAG_GID_RESET_TEMP,
@@ -57,13 +55,19 @@ static struct diag_reg_desc diag_registers[DIAG_REG_COUNT] = {
 	{ "FWUP status", ZZ_REG_FWUP_STATUS, { 0 }, { 0 } }
 };
 
-static struct List diag_register_labels;
+struct diag_line {
+	struct Node node;
+	char text[48];
+};
+
+/* One list: the card features, then the raw registers. */
+static struct List diag_labels;
+static struct Node diag_feature_heading;
+static struct diag_line diag_features[GT_FEATURE_COUNT];
+static struct Node diag_register_heading;
 static struct Gadget *diag_connection;
 static struct Gadget *diag_temperature;
 static struct Gadget *diag_register_list;
-static struct Gadget *diag_caps_a;
-static struct Gadget *diag_caps_b;
-static struct Gadget *diag_caps_audio;
 static struct Gadget *diag_probe;
 static struct Gadget *diag_probe_result;
 static struct Gadget *diag_reset_temp;
@@ -71,9 +75,6 @@ static struct Gadget *diag_audio_log;
 
 static char diag_connection_text[64];
 static char diag_temperature_text[64];
-static char diag_caps_a_text[96];
-static char diag_caps_b_text[96];
-static char diag_caps_audio_text[96];
 static char diag_probe_text[48] = "Not run";
 static char diag_next_text[48];
 
@@ -82,6 +83,15 @@ static void diag_format_register(struct diag_reg_desc *desc, UWORD value)
 {
 	snprintf(desc->text, sizeof(desc->text), "$%04lx: %-14s = $%04x",
 		(unsigned long)desc->offset, desc->name, (unsigned)value);
+}
+
+/* Attach the list, or detach it (~0UL) before changing its lines. */
+static void diag_set_labels(ULONG labels)
+{
+	if (diag_register_list)
+		GT_SetGadgetAttrs(diag_register_list,
+			gt_render_window(diag_register_list), NULL,
+			GTLV_Labels, labels, TAG_END);
 }
 
 /* Read live registers and update their diagnostics list entries. The list
@@ -112,16 +122,10 @@ static void diag_refresh_registers(void)
 	values[13] = board_read16(ZZ_REG_FWUP_STATUS);
 
 	if (!shown_valid || memcmp(shown, values, sizeof(values)) != 0) {
-		if (diag_register_list)
-			GT_SetGadgetAttrs(diag_register_list,
-				gt_render_window(diag_register_list), NULL,
-				GTLV_Labels, ~0UL, TAG_END);
+		diag_set_labels(~0UL);
 		for (i = 0; i < DIAG_REG_COUNT; i++)
 			diag_format_register(&diag_registers[i], values[i]);
-		if (diag_register_list)
-			GT_SetGadgetAttrs(diag_register_list,
-				gt_render_window(diag_register_list), NULL,
-				GTLV_Labels, (ULONG)&diag_register_labels, TAG_END);
+		diag_set_labels((ULONG)&diag_labels);
 		memcpy(shown, values, sizeof(values));
 		shown_valid = TRUE;
 	}
@@ -133,28 +137,19 @@ static void diag_refresh_registers(void)
 	gt_page_set_text(diag_temperature, diag_temperature_text);
 }
 
-/* Describe advertised video and audio capabilities in page readouts. */
-static void diag_refresh_capabilities(void)
+/* List every card feature and, where one is missing, why. */
+static void diag_refresh_features(void)
 {
-	snprintf(diag_caps_a_text, sizeof(diag_caps_a_text),
-		"Video: profiles %s; live %s; 1080p %s; 50Hz %s",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_PROFILE) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_LIVE) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_CENTERED_1080P) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_CENTERED_1080P_50) ? "yes" : "no");
-	snprintf(diag_caps_b_text, sizeof(diag_caps_b_text),
-		"Video: sync %s; origin %s; geom %s; stats %s",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_SOURCE_SYNC) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_SCANOUT_ORIGIN) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_GEOMETRY) ? "yes" : "no",
-		board_has_cap(ZZ_FW_CAP_VIDEOCAP_STATS) ? "yes" : "no");
-	snprintf(diag_caps_audio_text, sizeof(diag_caps_audio_text),
-		"Audio: control %s; metering %s",
-		(board.zz9k_caps & ZZ9K_CAP_AUDIO_CONTROL) ? "yes" : "no",
-		(board.zz9k_caps & ZZ9K_CAP_AUDIO_METERING) ? "yes" : "no");
-	gt_page_set_text(diag_caps_a, diag_caps_a_text);
-	gt_page_set_text(diag_caps_b, diag_caps_b_text);
-	gt_page_set_text(diag_caps_audio, diag_caps_audio_text);
+	struct gt_feature features[GT_FEATURE_COUNT];
+	UWORD i;
+
+	gt_features(features);
+	diag_set_labels(~0UL);
+	for (i = 0; i < GT_FEATURE_COUNT; i++)
+		snprintf(diag_features[i].text, sizeof(diag_features[i].text),
+			"%-18s %s", features[i].name,
+			gt_feature_state_text(features[i].state));
+	diag_set_labels((ULONG)&diag_labels);
 }
 
 /* Initialise the Exec list that owns register-label nodes. */
@@ -165,19 +160,27 @@ static void diag_list_init(struct List *list)
 	list->lh_TailPred = (struct Node *)&list->lh_Head;
 }
 
-/* Format and link static register descriptors into the GadTools list. */
-static void diag_build_register_labels(void)
+/* Link the headings, feature lines and register lines into the list. */
+static void diag_build_labels(void)
 {
 	UWORD i;
 
-	diag_list_init(&diag_register_labels);
+	diag_list_init(&diag_labels);
+	diag_feature_heading.ln_Name = (char *)"Card features";
+	AddTail(&diag_labels, &diag_feature_heading);
+	for (i = 0; i < GT_FEATURE_COUNT; i++) {
+		diag_features[i].node.ln_Name = diag_features[i].text;
+		AddTail(&diag_labels, &diag_features[i].node);
+	}
+	diag_register_heading.ln_Name = (char *)"Raw registers";
+	AddTail(&diag_labels, &diag_register_heading);
 	for (i = 0; i < DIAG_REG_COUNT; i++) {
 		diag_registers[i].node.ln_Name = diag_registers[i].text;
-		AddTail(&diag_register_labels, &diag_registers[i].node);
+		AddTail(&diag_labels, &diag_registers[i].node);
 	}
 }
 
-/* Create the diagnostics readouts, register list, and action buttons. */
+/* Create the diagnostics readouts, list, and action buttons. */
 static BOOL diag_create(struct gt_page *page)
 {
 	struct NewGadget ng;
@@ -194,7 +197,7 @@ static BOOL diag_create(struct gt_page *page)
 	half = (WORD)((width - 8) / 2);
 
 	gt_page_begin(page);
-	diag_build_register_labels();
+	diag_build_labels();
 
 	/* Row 0: Connection & Temperature */
 	diag_connection_text[0] = '\0';
@@ -203,44 +206,34 @@ static BOOL diag_create(struct gt_page *page)
 	diag_temperature = gt_add_note(page, DIAG_GID_TEMPERATURE,
 		(WORD)(left + half + 8), 0, half, diag_temperature_text);
 
-	/* Rows 1-4: Raw registers LISTVIEW (4 rows tall!) */
+	/* Rows 1-7: card features and raw registers */
 	memset(&ng, 0, sizeof(ng));
 	ng.ng_LeftEdge = left;
 	ng.ng_TopEdge = gt_row(1);
 	ng.ng_Width = width;
-	ng.ng_Height = (WORD)(gt_row(4) + gt_layout.row_height - gt_row(1));
+	ng.ng_Height = (WORD)(gt_row(7) + gt_layout.row_height - gt_row(1));
 	ng.ng_GadgetID = GT_GID(P, DIAG_GID_REGISTERS);
-	list_tags[0].ti_Data = (ULONG)&diag_register_labels;
+	list_tags[0].ti_Data = (ULONG)&diag_labels;
 	diag_register_list = gt_page_add(page, LISTVIEW_KIND, &ng, list_tags);
 
-	/* Rows 5, 6, 7: Capabilities */
-	diag_caps_a_text[0] = '\0';
-	diag_caps_b_text[0] = '\0';
-	diag_caps_audio_text[0] = '\0';
-	diag_caps_a = gt_add_note(page, DIAG_GID_CAPS_A, left, 5, width, diag_caps_a_text);
-	diag_caps_b = gt_add_note(page, DIAG_GID_CAPS_B, left, 6, width, diag_caps_b_text);
-	diag_caps_audio = gt_add_note(page, DIAG_GID_CAPS_AUDIO, left, 7, width, diag_caps_audio_text);
-
-	/* Row 8: Bus probe button + result + reset temp button */
+	/* Row 8: Bus probe button + result + reset range button */
 	probe_w = gt_button_width("Run bus probe");
-	reset_w = gt_button_width("Reset temp");
+	reset_w = gt_button_width("Reset range");
 	result_w = (WORD)(width - probe_w - reset_w - 12);
 
 	diag_probe = gt_add_button(page, DIAG_GID_PROBE, left, 8, probe_w, "Run bus probe");
 	diag_probe_result = gt_add_note(page, DIAG_GID_PROBE_RESULT,
 		(WORD)(left + probe_w + 4), 8, result_w, diag_probe_text);
 	diag_reset_temp = gt_add_button(page, DIAG_GID_RESET_TEMP,
-		(WORD)(left + probe_w + result_w + 8), 8, reset_w, "Reset temp");
+		(WORD)(left + probe_w + result_w + 8), 8, reset_w, "Reset range");
 
 	/* Row 9: Audio debug log checkbox */
 	diag_audio_log = gt_add_checkbox(page, DIAG_GID_AUDIO_LOG, left, 9,
-		"Audio control-plane debug log (T:zztop-audio.log)",
-		audio_log_enabled());
+		"Audio debug log", audio_log_enabled());
 
 	page->rows = 10;
 	return diag_connection && diag_temperature && diag_register_list &&
-		diag_caps_a && diag_caps_b && diag_caps_audio && diag_probe &&
-		diag_probe_result && diag_reset_temp && diag_audio_log;
+		diag_probe && diag_probe_result && diag_reset_temp && diag_audio_log;
 }
 
 /* Run the diagnostic action selected by a page gadget. */
@@ -262,6 +255,8 @@ static void diag_gadget(UWORD id, UWORD code)
 		gt_status("Temperature range reset.");
 	} else if (id == DIAG_GID_AUDIO_LOG) {
 		audio_log_enable(gt_page_get(diag_audio_log, GTCB_Checked) != 0);
+		if (audio_log_enabled())
+			gt_status("Audio debug log: T:zztop-audio.log");
 	}
 }
 
@@ -274,7 +269,7 @@ static void diag_sync(void)
 	gt_page_set_text(diag_connection, diag_connection_text);
 	GT_SetGadgetAttrs(diag_audio_log, gt_render_window(diag_audio_log), NULL,
 		GTCB_Checked, audio_log_enabled(), TAG_END);
-	diag_refresh_capabilities();
+	diag_refresh_features();
 	diag_refresh_registers();
 }
 
@@ -291,9 +286,6 @@ static void diag_cleanup(void)
 	diag_connection = NULL;
 	diag_temperature = NULL;
 	diag_register_list = NULL;
-	diag_caps_a = NULL;
-	diag_caps_b = NULL;
-	diag_caps_audio = NULL;
 	diag_probe = NULL;
 	diag_probe_result = NULL;
 	diag_reset_temp = NULL;
@@ -303,7 +295,6 @@ static void diag_cleanup(void)
 struct gt_page gt_page_diag = {
 	"Diagnostics",
 	"Diagnostics",
-	"Raw registers, capability bits and bus checks.",
 	GT_PAGE_ADVANCED,
 	NULL,
 	NULL,

@@ -47,21 +47,17 @@ enum cfg_field {
 
 #define CFG_BIT(f) (1UL << (f))
 
-/* Fields that wait for the next boot. Fast RAM is re-read on every Amiga
- * reset, so a warm reboot applies it. The others are applied only when the
- * card itself restarts. Scanlines, gamma, the CPU and RasterIX clocks, the
- * Zorro III bus level and the capture calibration fields also drive live
- * hardware. */
 /* Make the edited Zorro III bus level the one the card is on: after a
  * load, after the gadget or a revert wrote the register, and when another
  * program changed it. A level the file does not ask for becomes an unsaved
  * edit. No effect without board.has_z3_write. */
 void settings_z3_write_follow_live(void);
 
-#define CFG_REBOOT_FIELDS (CFG_BIT(CFG_PROFILE) | CFG_BIT(CFG_SAMPLE) | \
-	CFG_BIT(CFG_INT2) | CFG_BIT(CFG_MAC) | CFG_BIT(CFG_HDF) | \
-	CFG_BIT(CFG_OFFSCREEN) | CFG_BIT(CFG_OVERLAY) | CFG_BIT(CFG_FAST_RAM))
-#define CFG_POWER_CYCLE_FIELDS (CFG_REBOOT_FIELDS & ~CFG_BIT(CFG_FAST_RAM))
+/* Only Fast RAM is re-read on a warm reset. Capture adjustments may
+ * already be live, depending on the firmware and the running path. */
+#define CFG_POWER_CYCLE_FIELDS (CFG_BIT(CFG_PROFILE) | CFG_BIT(CFG_INT2) | \
+	CFG_BIT(CFG_MAC) | CFG_BIT(CFG_HDF) | CFG_BIT(CFG_OFFSCREEN) | \
+	CFG_BIT(CFG_OVERLAY))
 
 /* ENV: variables the drivers apply over the card file. */
 #define CFG_ENV_INT2   0x0001   /* ENV:ZZ9K_INT2 */
@@ -75,6 +71,10 @@ struct settings_state {
 	struct zzcfg_values saved;
 	struct zzcfg_values edit;
 	ULONG dirty;             /* CFG_BIT(field) set */
+	ULONG restart;           /* saved this session, awaiting restart */
+	BOOL live_capture;
+	BOOL sample_live;        /* edited sampling mode was acknowledged */
+	BOOL crop_live;          /* edited crop (both axes) was acknowledged */
 	UWORD env;               /* CFG_ENV_* currently present */
 	char env_mac[ZZCFG_MAC_CHARS + 3];  /* valid when CFG_ENV_MAC */
 	UWORD env_profile;       /* profile the native ENV switches select */
@@ -98,8 +98,7 @@ BOOL settings_present(const struct zzcfg_values *v, enum cfg_field f);
 LONG settings_value(const struct zzcfg_values *v, enum cfg_field f);
 
 UWORD settings_dirty_count(void);
-UWORD settings_reboot_count(void);
-UWORD settings_power_cycle_count(void);
+ULONG settings_restart_fields(void);
 
 /* System-page note. Fast RAM is called out because a reboot applies it. */
 const char *settings_system_note(void);
@@ -110,8 +109,8 @@ const char *settings_system_note(void);
 void settings_fast_ram_status(char *status, UWORD status_size,
 	char *note, UWORD note_size);
 
-/* Save status line from the dirty bits still pending. Call before save. */
-void settings_saved_message(char *msg, UWORD size);
+/* Status line after a successful save, including earlier saves this session. */
+const char *settings_saved_message(void);
 
 /* Check the pending text fields with the firmware's own rules. Returns
  * FALSE with *bad and a message for the first invalid one. */

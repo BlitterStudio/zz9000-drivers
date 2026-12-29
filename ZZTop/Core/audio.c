@@ -30,6 +30,8 @@
 #define AUDIO_CALIBRATION_WAIT_TICKS 100UL
 #define AUDIO_TICKS_PER_MINUTE (60UL * 50UL)
 #define AUDIO_MINUTES_PER_DAY (24UL * 60UL)
+#define AUDIO_MSG_LIVE "Live. Save to keep."
+#define AUDIO_MSG_UNCONFIRMED "Not confirmed yet. Save to keep."
 
 
 static struct audio_model model;
@@ -352,9 +354,11 @@ static void audio_seed_editor_state(struct audio_model *out)
 		out->active = values->audio_active;
 }
 
-/* Clears edit tracking after an initial load, a completed save, or a full revert. */
+/* Clears edit tracking and the last outcome (with its Save instruction) after
+ * an initial load, a completed save, or a full revert. */
 static void audio_clear_edits(void)
 {
+	last_error[0] = 0;
 	memset(changed_params, 0, sizeof(changed_params));
 	memset(changed_names, 0, sizeof(changed_names));
 	changed_active = FALSE;
@@ -410,7 +414,6 @@ void audio_init(void)
 	save_generation = 0;
 	calibration_pending = FALSE;
 	audio_clear_edits();
-	last_error[0] = 0;
 	(void)audio_open_control_plane();
 	/* Live control fields win at entry; scenes have no live readback. */
 	revert_anchor = model;
@@ -450,7 +453,6 @@ BOOL audio_retry(void)
 		 * edited: the live state just read is what Revert restores,
 		 * as after a successful start. */
 		revert_anchor = model;
-		audio_text(last_error, sizeof(last_error), "Audio control state ready");
 		return TRUE;
 	}
 	return FALSE;
@@ -582,15 +584,14 @@ BOOL audio_metering_available(void)
 
 
 /* Treats only timeouts as applied-or-coalesced; all other results are hard errors. */
-static BOOL audio_write_accepted(int status, const char *ok, const char *pending,
-	const char *failed)
+static BOOL audio_write_accepted(int status, const char *failed)
 {
 	if (status == ZZ9K_STATUS_OK) {
-		audio_text(last_error, sizeof(last_error), ok);
+		audio_text(last_error, sizeof(last_error), AUDIO_MSG_LIVE);
 		return TRUE;
 	}
 	if (status == ZZ9K_STATUS_TIMEOUT) {
-		audio_text(last_error, sizeof(last_error), pending);
+		audio_text(last_error, sizeof(last_error), AUDIO_MSG_UNCONFIRMED);
 		return TRUE;
 	}
 	audio_text(last_error, sizeof(last_error), failed);
@@ -617,21 +618,21 @@ BOOL audio_select_scene(UWORD scene)
 		live = model;
 		if (!audio_control_state_get(&live, NULL)) {
 			audio_text(last_error, sizeof(last_error),
-				"Scene switch not confirmed - retry");
+				"Scene switch not confirmed - try again");
 			return FALSE;
 		}
 		if (live.active != scene) {
-			audio_text(last_error, sizeof(last_error), "Scene switch failed - retry");
+			audio_text(last_error, sizeof(last_error), "Scene switch failed - try again");
 			return FALSE;
 		}
 	} else if (status != ZZ9K_STATUS_OK) {
-		audio_text(last_error, sizeof(last_error), "Scene switch failed - retry");
+		audio_text(last_error, sizeof(last_error), "Scene switch failed - try again");
 		return FALSE;
 	}
 	model.active = scene;
 	changed_active = TRUE;
 	audio_mark_dirty();
-	audio_text(last_error, sizeof(last_error), "Scene selected - Save to persist");
+	audio_text(last_error, sizeof(last_error), AUDIO_MSG_LIVE);
 	return TRUE;
 }
 
@@ -646,8 +647,7 @@ BOOL audio_set_separation(UWORD percent)
 		return FALSE;
 	status = audio_scene_write_commit(model.active,
 		ZZ9K_AUDIO_SCENE_PARAM_SEPARATION, percent);
-	if (!audio_write_accepted(status, "Separation committed - Save to persist",
-		"Separation committing - Save to persist", "Separation write failed - retry")) {
+	if (!audio_write_accepted(status, "Separation write failed - try again")) {
 		(void)audio_scene_write_commit(model.active,
 			ZZ9K_AUDIO_SCENE_PARAM_SEPARATION, old_percent);
 		return FALSE;
@@ -681,8 +681,7 @@ BOOL audio_set_baseline(UWORD paula, UWORD ax)
 		return FALSE;
 	status = audio_scene_write_commit(model.active,
 		ZZ9K_AUDIO_SCENE_PARAM_BASELINE, ZZ9K_AUDIO_BALANCE_PACK(paula, ax));
-	if (!audio_write_accepted(status, "Baseline committed - Save to persist",
-		"Baseline committing - Save to persist", "Baseline write failed - retry")) {
+	if (!audio_write_accepted(status, "Level write failed - try again")) {
 		(void)audio_scene_write_commit(model.active,
 			ZZ9K_AUDIO_SCENE_PARAM_BASELINE,
 			ZZ9K_AUDIO_BALANCE_PACK(old_paula, old_ax));
@@ -726,8 +725,7 @@ BOOL audio_set_calibration(UWORD paula, UWORD ax)
 	status = audio_scene_write_commit(model.active,
 		ZZ9K_AUDIO_SCENE_PARAM_CALIBRATION,
 		ZZ9K_AUDIO_CALIBRATION_PACK(paula, ax));
-	if (!audio_write_accepted(status, "Calibration awaiting firmware state...",
-		"Calibration awaiting firmware state...", "Calibration write failed - retry")) {
+	if (!audio_write_accepted(status, "Calibration write failed - try again")) {
 		(void)audio_scene_write_commit(model.active,
 			ZZ9K_AUDIO_SCENE_PARAM_CALIBRATION,
 			ZZ9K_AUDIO_CALIBRATION_PACK(old_paula, old_ax));
@@ -778,8 +776,7 @@ BOOL audio_set_scene_value(UWORD scene, UWORD param, UWORD value)
 		return FALSE;
 	old = *field;
 	status = audio_scene_write_commit(scene, param, value);
-	if (!audio_write_accepted(status, "Scene change committed - Save to persist",
-		"Scene change committing - Save to persist", "Scene change failed - retry")) {
+	if (!audio_write_accepted(status, "Scene change failed - try again")) {
 		rollback = audio_scene_write_commit(scene, param, old);
 		if (rollback != ZZ9K_STATUS_OK) {
 			*field = value;
@@ -839,8 +836,7 @@ BOOL audio_rename_scene(UWORD scene, const char *name)
 		snprintf(clean, sizeof(clean), "Scene %u", (unsigned)scene + 1U);
 	snprintf(old, sizeof(old), "%s", model.scenes[scene].name);
 	status = audio_scene_rename_call(scene, clean);
-	if (!audio_write_accepted(status, "Rename committed - Save to persist",
-		"Rename committing - Save to persist", "Rename failed - retry")) {
+	if (!audio_write_accepted(status, "Rename failed - try again")) {
 		(void)audio_scene_rename_call(scene, old);
 		return FALSE;
 	}
@@ -982,8 +978,7 @@ static BOOL audio_wait_calibration(UWORD paula, UWORD ax)
 		if (audio_install_live_state() && model.ceiling_paula == paula &&
 			model.ceiling_ax == ax) {
 			calibration_pending = FALSE;
-			audio_text(last_error, sizeof(last_error),
-				"Calibration committed - Save to persist");
+			audio_text(last_error, sizeof(last_error), AUDIO_MSG_LIVE);
 			return TRUE;
 		}
 		DateStamp(&now);
@@ -1097,8 +1092,7 @@ void audio_tick(void)
 		model.ceiling_paula == calibration_paula &&
 		model.ceiling_ax == calibration_ax) {
 		calibration_pending = FALSE;
-		audio_text(last_error, sizeof(last_error),
-			"Calibration committed - Save to persist");
+		audio_text(last_error, sizeof(last_error), AUDIO_MSG_LIVE);
 		app_models_changed();
 	}
 }

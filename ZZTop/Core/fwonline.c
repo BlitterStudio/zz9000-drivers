@@ -6,7 +6,6 @@
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <dos/dos.h>
-#include <dos/var.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 
@@ -27,7 +26,6 @@
 #define DRIVERS_DOWNLOAD_URL \
 	"https://github.com/" DRIVERS_REPO "/releases/download/"
 #define JSON_MAX 65536UL
-#define INSTALLED_VAR "ZZTopFirmware"
 /* Report download progress at most once per this many bytes. */
 #define PROGRESS_STEP 16384UL
 
@@ -56,37 +54,6 @@ static void describe_failure(enum https_result result, int status,
 			status);
 	else
 		snprintf(msg, size, "%s", err[0] ? err : "Network error");
-}
-
-/* --- Installed version ---------------------------------------------- */
-
-/* Only legacy boards need the saved patch-level hint. A saved RC tag
- * cannot tell us which candidate is actually running. */
-static void installed_version(struct fwrel_version *out, BOOL *patch_known)
-{
-	char tag[32];
-	struct fwrel_version recorded;
-
-	*out = board_fw_version();
-	*patch_known = board.fw_patch_known;
-	if (*patch_known)
-		return;
-	if (GetVar((STRPTR)INSTALLED_VAR, (STRPTR)tag, sizeof(tag),
-			GVF_GLOBAL_ONLY) > 0 &&
-	    fwrel_parse_tag(tag, &recorded) && !recorded.rc &&
-	    recorded.major == out->major && recorded.minor == out->minor) {
-		out->patch = recorded.patch;
-		*patch_known = TRUE;
-	}
-}
-
-void fwonline_record_install(const char *tag)
-{
-	if (tag)
-		SetVar((STRPTR)INSTALLED_VAR, (STRPTR)tag, -1,
-			GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
-	else
-		DeleteVar((STRPTR)INSTALLED_VAR, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
 }
 
 /* --- Release check -------------------------------------------------- */
@@ -179,7 +146,7 @@ BOOL fwonline_check(int variant, BOOL include_rc, const struct fwonline_hooks *h
 {
 	struct check_sink s;
 	struct fwrel_version installed;
-	BOOL patch_known, ok;
+	BOOL ok;
 	char *storage = AllocVec(JSON_MAX, MEMF_ANY);
 
 	*cancelled = FALSE;
@@ -193,8 +160,10 @@ BOOL fwonline_check(int variant, BOOL include_rc, const struct fwonline_hooks *h
 	ok = query_releases(variant, &s, storage, out, cancelled, msg, size);
 	FreeVec(storage);
 	if (ok) {
-		installed_version(&installed, &patch_known);
-		out->compare = fwrel_compare(&installed, patch_known,
+		/* Only what the running card reports: an installed image stays
+		 * staged until a power cycle, so it says nothing about this one. */
+		installed = board_fw_version();
+		out->compare = fwrel_compare(&installed, board.fw_patch_known,
 			board.fw_build[0] != '\0', &out->version);
 		/* A bare version on the card can also be a development build
 		 * or an RC newer than ZZTop. Do not rank it as the final release. */

@@ -20,8 +20,8 @@ def initialiser_rows(text):
     if not match:
         return None
     fields = [f.strip() for f in match.group(1).split(",\n")]
-    # name, title, summary, flags, gadgets, tail, rows
-    return int(fields[6])
+    # name, title, flags, gadgets, tail, rows
+    return int(fields[5])
 
 
 class ZZTopLayoutTests(unittest.TestCase):

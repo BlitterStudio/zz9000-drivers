@@ -98,15 +98,13 @@ int main(void)
 {
 	/* Measured on an A4000 with a 1920x1080 RTG Workbench and a 13-pixel
 	 * screen font: WBorTop 4, WBorBottom 4, WBorLeft 4, WBorRight 4,
-	 * BarHeight 20, a window title bar of 18 lines. The normal layout is
-	 * 570x358 inside and 4 + 13 + 1 + 358 + 4 = 380 lines outside,
-	 * centred in the 1059 lines below the screen's title bar: top is
-	 * 339 + 21 = 360. Any page list up to 120 wide gives that 570. */
+	 * BarHeight 20, a window title bar of 18 lines. One heading row and
+	 * eleven body rows leave a 333-line inner window. */
 	static const struct gt_screen_metrics rtg = {
 		1920, 1080, 20, 4, 4, 4, 4, 13, 110, ROWS
 	};
 	static const struct expected rtg_window = {
-		GT_TIER_NORMAL, 570, 358, 675, 360
+		GT_TIER_NORMAL, 570, 333, 675, 373
 	};
 	/* The native PAL screen the same machine falls back to, with the same
 	 * font and borders. The minimal layout is 219 lines inside and
@@ -121,16 +119,14 @@ int main(void)
 	};
 	/* PAL HighRes with topaz 8 as Kickstart 3.1 opens it: WBorTop 2,
 	 * WBorBottom 2, BarHeight 10, an 11-line window title bar. The compact
-	 * layout has a 4-line top margin, 14-line rows 16 apart: 2 heading
-	 * rows and 11 body rows (208), a 2-line gap, the status row (14) and
-	 * 4 lines below it make 232 inside and 2 + 9 + 232 + 2 = 245 outside.
-	 * That is all 245 lines below the screen's title bar: top is 11. The
-	 * page list is "Diagnostics" (88) plus 24. */
+	 * layout has a 4-line top margin, 14-line rows 16 apart: one heading
+	 * and 11 body rows (192), a 2-line gap, the status row (14) and
+	 * 4 lines below it make 216 inside. The page list is 88 plus 24. */
 	static const struct gt_screen_metrics pal_topaz = {
 		640, 256, 10, 4, 2, 4, 2, 8, 112, ROWS
 	};
 	static const struct expected pal_topaz_window = {
-		GT_TIER_COMPACT, 570, 232, 35, 11
+		GT_TIER_COMPACT, 570, 216, 35, 19
 	};
 	/* NTSC HighRes with topaz 8. Only the minimal layout fits: a 2-line
 	 * top margin, 12-line rows 13 apart, 11 body rows (143), the status

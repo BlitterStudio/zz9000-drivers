@@ -37,7 +37,8 @@ void fe_pending_changed(void);
 
 /* Bring the place where a Save problem can be fixed into view. */
 enum fe_place {
-	FE_PLACE_SYSTEM,     /* network address, SD boot image */
+	FE_PLACE_MAC,
+	FE_PLACE_HDF,
 	FE_PLACE_CAPTURE     /* unconfirmed capture calibration */
 };
 void fe_show(enum fe_place place);
