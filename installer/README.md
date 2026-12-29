@@ -126,13 +126,19 @@ drawn it, so the CPU prepares the next one while the card draws. In P96Speed at
 13504 to 21097 operations per second, BltBitMap from 13165 to 14907 and
 ScrollRaster X from 1468 to 1567.
 
-The driver turns this on when the firmware reports register `0x144`; with other
-firmware it draws as before. When Picasso96 is about to read or write a bitmap
-with the CPU, the driver first waits until everything is drawn. A program that
-writes to a bitmap without locking it can see drawing arrive up to a few
-operations late, so a late fill can cover what it has just written.
+The driver turns on the queue when the firmware reports register `0x144`.
+If the card also supports batching at `0x148`, the driver can send eight
+drawing commands with one register write. The card picks up even a single
+command without waiting for the batch to fill. Applications need no changes.
 
-To turn it off, add `ASYNCBLIT=NO` to the ToolTypes of `Devs:Monitors/ZZ9000`,
+With queue support alone the driver sends one command per register write.
+With neither feature it waits for each draw. Zorro II is unchanged.
+
+Before Picasso96 lets the CPU read or write a bitmap, the driver waits
+for outstanding draws. Always lock the bitmap before accessing its pixels.
+Otherwise a late fill can overwrite what the CPU just wrote.
+
+To turn off both features, add `ASYNCBLIT=NO` to the ToolTypes of `Devs:Monitors/ZZ9000`,
 or create `ENVARC:ZZ9000-NO-ASYNCBLIT`, and reboot. `ASYNCBLIT=YES` in the
 ToolTypes wins over the variable.
 

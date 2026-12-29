@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 /* A card with a queue, and other tasks that run at the points named. A read
  * draws everything written to the card so far. */
@@ -31,7 +32,17 @@ static void run_once(void (**task)(void))
 		run_once(&after_read); \
 	} while (0)
 
-#include "blitter_async.h"
+static void card_batch_write(volatile uint16_t *reg, uint16_t value);
+static uint32_t card_batch_read(volatile uint16_t *reg);
+static void card_word_write(volatile uint32_t *word, uint32_t value);
+static void card_tag_write(volatile uint32_t *tag, uint32_t value);
+
+#define ZZ_BLITTER_BATCH_WRITE(reg, value) card_batch_write((reg), (value))
+#define ZZ_BLITTER_BATCH_READ(reg) card_batch_read(reg)
+#define ZZ_BLITTER_WORD_WRITE(word, value) card_word_write((word), (value))
+#define ZZ_BLITTER_TAG_WRITE(slot, value) card_tag_write(&(slot)->tag, (value))
+
+#include "blitter_batch.h"
 
 static int failures;
 static struct ZZBlitterQueue queue;
@@ -287,11 +298,268 @@ static void test_card_windows(void)
 	}
 }
 
+/* Firmware with a ring. It looks at the tags only when the register is
+ * written, the latest the real one may. Word 0 of each command holds its
+ * position in the stream, so a lost or repeated one shows. */
+static struct ZZBlitterSlot ring[ZZ_BLITTER_BATCH_SLOTS];
+static volatile uint16_t batch_reg;
+static uint32_t batch_state, batch_state_after_enable;
+static unsigned enables, kicks, taken;
+static uint8_t expected_seq;
+static void (*at_word)(void), (*at_tag)(void), (*at_kick)(void);
+
+static void card_take_slots(void)
+{
+	for (;;) {
+		struct ZZBlitterSlot *slot =
+			&ring[(uint8_t)(expected_seq - 1U) % ZZ_BLITTER_BATCH_SLOTS];
+
+		if (slot->tag >> 24 != expected_seq)
+			return;
+		expect("commands are taken once each, in order",
+			slot->word[0] == (taken | ZZ_BLITTER_WORD_READY), 1);
+		memset(slot->word, 0, sizeof(slot->word));
+		taken++;
+		expected_seq++;
+	}
+}
+
+static void card_batch_write(volatile uint16_t *reg, uint16_t value)
+{
+	expect("the write goes to the batch register", reg == &batch_reg, 1);
+	if (value == ZZ_BLITTER_BATCH_ENABLE) {
+		enables++;
+		memset(ring, 0, sizeof(ring));
+		expected_seq = 1;
+		batch_state = batch_state_after_enable;
+		return;
+	}
+	expect("a kick writes 0", value == 0, 1);
+	kicks++;
+	run_once(&at_kick);
+	card_take_slots();
+}
+
+static uint32_t card_batch_read(volatile uint16_t *reg)
+{
+	expect("the read comes from the batch register", reg == &batch_reg, 1);
+	return batch_state;
+}
+
+static void card_word_write(volatile uint32_t *word, uint32_t value)
+{
+	expect("no word is written twice before the card takes it", !*word, 1);
+	*word = value;
+	run_once(&at_word);
+}
+
+static void card_tag_write(volatile uint32_t *tag, uint32_t value)
+{
+	struct ZZBlitterSlot *slot = &ring[(uint8_t)((value >> 24) - 1U) %
+		ZZ_BLITTER_BATCH_SLOTS];
+
+	expect("the tag goes into the slot of its sequence number",
+		tag == &slot->tag, 1);
+	*tag = value;
+	written++;
+	run_once(&at_tag);
+}
+
+static struct ZZBlitterBatch batch;
+
+static void batch_start(void)
+{
+	batch_state = ZZ_BLITTER_BATCH_MAGIC;
+	batch_state_after_enable = ZZ_BLITTER_BATCH_MAGIC | 1U;
+	enables = kicks = taken = 0;
+	written = drawn_on_card = reads = 0;
+	queue.sent = queue.drawn = 0;
+	expect("the session starts",
+		zz_blitter_batch_enable(&batch, &batch_reg, ring), 1);
+}
+
+static void batch_send(uint8_t op, uint8_t colormode, uint8_t operand)
+{
+	uint32_t bits = zz_blitter_batch_word(zz_blitter_batch_slot(&batch),
+		0, written);
+
+	zz_blitter_batch_submit(&queue, &batch, bits, op, colormode, operand);
+}
+
+static void test_batch_high_bits(void)
+{
+	static const uint32_t tag_bit[ZZ_BLITTER_BATCH_WORDS] = {
+		1UL << 10, 1UL << 11, 1UL << 12, 1UL << 13, 1UL << 14,
+		1UL << 15, 1UL << 20, 1UL << 21, 1UL << 22
+	};
+	const uint32_t plain = 0x01090302UL; /* sequence 1, op 9, 3, 2 */
+
+	for (unsigned i = 0; i < ZZ_BLITTER_BATCH_WORDS; i++) {
+		for (unsigned high = 0; high < 2; high++) {
+			uint32_t value = (high ? 0x80000000UL : 0) | (i + 1);
+			uint32_t bits;
+
+			batch_start();
+			bits = zz_blitter_batch_word(zz_blitter_batch_slot(&batch),
+				i, value);
+			zz_blitter_batch_submit(&queue, &batch, bits, 9, 3, 2);
+			expect("the word is marked and keeps its low bits",
+				ring[0].word[i] == (0x80000000UL | (i + 1)), 1);
+			expect("the tag carries the word's high bit",
+				ring[0].tag == (plain | (high ? tag_bit[i] : 0)), 1);
+		}
+	}
+}
+
+static void test_batch_handshake(void)
+{
+	static const uint32_t without_ring[] = { 0, 0x42410001UL, 0x5A420200UL };
+	unsigned i;
+
+	for (i = 0; i < sizeof(without_ring) / sizeof(without_ring[0]); i++) {
+		batch_state = without_ring[i];
+		enables = 0;
+		expect("no session without the ring",
+			zz_blitter_batch_enable(&batch, &batch_reg, ring), 0);
+		expect("and nothing written", enables, 0);
+	}
+
+	batch_state = ZZ_BLITTER_BATCH_MAGIC;
+	batch_state_after_enable = ZZ_BLITTER_BATCH_MAGIC;
+	expect("no session unless the firmware confirms it",
+		zz_blitter_batch_enable(&batch, &batch_reg, ring), 0);
+
+	/* A session left active is started over. */
+	batch_state = batch_state_after_enable = ZZ_BLITTER_BATCH_MAGIC | 1U;
+	enables = 0;
+	batch.seq = 77;
+	expect("an active session starts again",
+		zz_blitter_batch_enable(&batch, &batch_reg, ring), 1);
+	expect("the firmware is told", enables == 1, 1);
+	expect("the sequence starts at 1", batch.seq == 1, 1);
+}
+
+static void test_batch_targets(void)
+{
+	batch_start();
+	expect("a miss sends the target and both high bits",
+		zz_blitter_batch_target(&batch, 0x80000010UL, 0x8000, 176) ==
+		(ZZ_BLITTER_TAG_TARGET | (1UL << 21) | (1UL << 22)), 1);
+	expect("destination offset", ring[0].word[7] == 0x80000010UL, 1);
+	expect("destination and source pitch", ring[0].word[8] == 0x800000B0UL, 1);
+	ring[0].word[7] = ring[0].word[8] = 0;
+	expect("a hit adds no tag bits",
+		zz_blitter_batch_target(&batch, 0x80000010UL, 0x8000, 176) == 0, 1);
+	expect("and writes no word",
+		!ring[0].word[7] && !ring[0].word[8], 1);
+
+	batch_start();
+	expect("first destination at offset zero", zz_blitter_target_changed(&batch, 0, 160, 176), 1);
+	batch_send(4, 1, 0x0C);
+	for (unsigned i = 1; i < 8; i++) {
+		expect("the next slot needs its own pitches", zz_blitter_target_changed(&batch, 0, 160, 176), 1);
+		batch_send(4, 1, 0x0C);
+	}
+	expect("a fill can reuse the destination", zz_blitter_target_changed(&batch, 0, 160, 0), 0);
+	expect("a copy still has the source pitch", zz_blitter_target_changed(&batch, 0, 160, 176), 0);
+	expect("changed source pitch", zz_blitter_target_changed(&batch, 0, 160, 192), 1);
+	expect("changed destination pitch", zz_blitter_target_changed(&batch, 0, 176, 0), 1);
+	expect("source pitch lost to the fill", zz_blitter_target_changed(&batch, 0, 176, 192), 1);
+	expect("changed surface", zz_blitter_target_changed(&batch, 4096, 176, 192), 1);
+	batch_start();
+	expect("new session at the same address", zz_blitter_target_changed(&batch, 4096, 176, 192), 1);
+}
+
+static void test_batch_ring(void)
+{
+	unsigned i;
+
+	batch_start();
+	batch_send(2, 2, 0xA5);
+	expect("first tag", ring[0].tag == 0x010202A5UL, 1);
+	batch_send(4, 1, 0x0C);
+	expect("second tag", ring[1].tag == 0x0204010CUL, 1);
+
+	/* Three times round the sequence numbers. */
+	for (i = 3; i <= 800; i++) {
+		expect("no slot is reused before the card has taken it",
+			written - taken < ZZ_BLITTER_BATCH_SLOTS, 1);
+		batch_send(9, 0, 0xFF);
+		expect("one kick after every eighth command", kicks == i / 8, 1);
+		if (i == 255)
+			expect("sequence 255", ring[6].tag == 0xFF0900FFUL, 1);
+		if (i == 256)
+			expect("sequence 0 takes the last slot",
+				ring[7].tag == 0x000900FFUL, 1);
+		if (i == 257)
+			expect("sequence 1 follows 0",
+				ring[0].tag == 0x010900FFUL, 1);
+	}
+	expect("everything up to the last kick is taken", taken == 800, 1);
+}
+
+/* Nothing published before a wait may be undrawn when it returns. */
+static void batch_wait_checked(void)
+{
+	unsigned needed = written;
+
+	zz_blitter_async_wait(&queue, &state_reg);
+	expect("a wait covers every published command",
+		drawn_on_card >= needed, 1);
+}
+
+static void batch_send_one(void)
+{
+	batch_send(2, 2, 0xFF);
+}
+
+static void test_batch_waits(void)
+{
+	void (**const points[])(void) = { &at_word, &at_tag, &at_kick };
+	unsigned i, seq, before;
+
+	/* Command 7 has no kick, command 8 has one. */
+	for (seq = 7; seq <= 8; seq++) {
+		for (i = 0; i < sizeof(points) / sizeof(points[0]); i++) {
+			batch_start();
+			while (batch.seq < seq)
+				batch_send_one();
+			*points[i] = batch_wait_checked;
+			batch_send_one();
+			*points[i] = 0;
+			batch_wait_checked();
+			before = reads;
+			batch_wait_checked();
+			expect("nothing left to read for", reads == before, 1);
+		}
+	}
+
+	/* A command sent while another task is in its wait. */
+	for (i = 0; i < 2; i++) {
+		batch_start();
+		batch_send_one();
+		if (i)
+			after_read = batch_send_one;
+		else
+			before_read = batch_send_one;
+		batch_wait_checked();
+		batch_wait_checked();
+		before = reads;
+		batch_wait_checked();
+		expect("nothing left to read for", reads == before, 1);
+	}
+}
+
 int main(void)
 {
 	test_interleavings();
 	test_board_without_queue();
 	test_card_windows();
+	test_batch_handshake();
+	test_batch_high_bits();
+	test_batch_targets();
+	test_batch_ring();
+	test_batch_waits();
 	/* The driver waits in WaitBlitter only after this confirmation. */
 	expect("firmware has it and it is on",
 		zz_blitter_async_confirmed(0x42410001UL), 1);

@@ -277,6 +277,9 @@ enum zz_reg_offsets {
   /* 16-bit write 1/0 turns drawing after the acknowledge on or off; a 32-bit
    * read waits for the queue (blitter_async.h). */
   REG_ZZ_BLITTER_ASYNC  = 0x144,
+  /* A 32-bit read tells whether queued operations can be sent through a ring
+   * in card memory; see blitter_batch.h for the reads and writes. */
+  REG_ZZ_BLITTER_BATCH  = 0x148,
 };
 
 /* Token for REG_ZZ_ALLOC_CLEAR_PROTOCOL (must match firmware zz_regs.h). */

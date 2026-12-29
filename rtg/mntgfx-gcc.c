@@ -39,6 +39,7 @@
 #include "zzcfg_query.h"
 #include "blitter_cache.h"
 #include "blitter_async.h"
+#include "blitter_batch.h"
 #include "tooltypes.h"
 #include "memory_layout.h"
 #include "staging.h"
@@ -148,6 +149,7 @@ char dummies[128];
 /* 8 is CARDFLAG_BURST_SCROLL (beam_scroll.h). */
 #define CARDFLAG_NO_ASYNC_BLIT 16 /* ENV:ZZ9000-NO-ASYNCBLIT */
 #define CARDFLAG_ASYNC_BLIT 32 /* the firmware draws after the acknowledge */
+#define CARDFLAG_BATCH_BLIT 64 /* and takes queued operations from card memory */
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -224,6 +226,7 @@ static struct StagedColours staged_colours;
 /* Operations sent to the board that draws after the acknowledge. One board
  * only, so that a wait on another board cannot mark them drawn. */
 static struct ZZBlitterQueue zz_blit_queue;
+static struct ZZBlitterBatch zz_blit_batch;
 static struct BoardInfo *zz_async_board;
 enum GFXDataByteCacheSlot {
 	GFXDATA_BYTE_U8_0,
@@ -263,13 +266,6 @@ static inline void zz_wait_before_reading(struct BoardInfo *b, const void *sourc
 	if (zz_card_window_holds(&b->ChipData[ZZ_CHIP_DATA_CARD_WINDOW],
 			(ULONG)b->MemoryBase, (ULONG)source))
 		WaitBlitter(b);
-}
-
-/* Write an operation the firmware may draw after the acknowledge. */
-static inline void zz_submit_blit(struct BoardInfo *b, uint16_t op) {
-	zz_blitter_async_submit(&zz_blit_queue,
-		(b->CardFlags & CARDFLAG_ASYNC_BLIT) != 0,
-		&((MNTZZ9KRegs *)b->RegisterBase)->blitter_dma_op, op);
 }
 
 static inline BOOL zz_z2_layout_active(struct BoardInfo *b) {
@@ -542,6 +538,17 @@ _Static_assert(offsetof(struct GFXData, x) % 4 == 0 &&
 	offsetof(struct GFXData, user) % 4 == 0 &&
 	offsetof(struct GFXData, pitch) % 4 == 0,
 	"Z3 descriptor pairs must be longword-aligned");
+_Static_assert(OP_DRAWLINE == 1 && OP_FILLRECT == 2 && OP_COPYRECT == 3 &&
+	OP_COPYRECT_NOMASK == 4 && OP_INVERTRECT == 9,
+	"Z3 batch tag opcode assignments");
+_Static_assert(MNTVA_COLOR_8BIT == 0 && MNTVA_COLOR_16BIT565 == 1 &&
+	MNTVA_COLOR_32BIT == 2 && MNTVA_COLOR_15BIT == 3,
+	"Z3 batch tag colour mode assignments");
+_Static_assert(ZZ_BLITTER_BATCH_RING >= sizeof(struct GFXData) &&
+	ZZ_BLITTER_BATCH_RING +
+		ZZ_BLITTER_BATCH_SLOTS * sizeof(struct ZZBlitterSlot) <=
+		Z3_COLOURS_ADDR - Z3_GFXDATA_ADDR,
+	"the ring lies between the descriptor and the staging area");
 
 static inline void writeGfxDataRect(volatile struct GFXData *data,
 	WORD x, WORD y, WORD w, WORD h) {
@@ -586,6 +593,46 @@ static inline void writeGfxDataMask(volatile struct GFXData *gfxdata,
 static inline void writeGfxDataMinterm(volatile struct GFXData *gfxdata,
 	uint8 value) {
 	writeGfxDataByte(gfxdata, &gfxdata->minterm, GFXDATA_BYTE_MINTERM, value);
+}
+
+/* Destination of an operation sent through the mailbox. The ARM may byte-swap
+ * it in place and other operations share it, so it is written every time. */
+static inline volatile struct GFXData *zz_blit_descriptor(struct BoardInfo *b,
+	const struct RenderInfo *dst, const struct RenderInfo *src) {
+	volatile struct GFXData *desc = zz_gfxdata(b);
+	uint16_t pitch = dst->BytesPerRow >> 2;
+
+	_Static_assert(GFXDATA_DST == 0 && GFXDATA_SRC == 1, "Z3 pitch pair order");
+	if (src)
+		blitter_write_descriptor_pair(desc->pitch, pitch, src->BytesPerRow >> 2);
+	else
+		desc->pitch[GFXDATA_DST] = pitch;
+	desc->offset[GFXDATA_DST] = (uint32_t)dst->Memory - (uint32_t)b->MemoryBase;
+	return desc;
+}
+
+/* The same for the next ring slot. Returns the tag bits of what was written. */
+static inline uint32_t zz_batch_target(struct BoardInfo *b,
+	const struct RenderInfo *dst, const struct RenderInfo *src) {
+	return zz_blitter_batch_target(&zz_blit_batch,
+		(uint32_t)dst->Memory - (uint32_t)b->MemoryBase,
+		dst->BytesPerRow >> 2, src ? src->BytesPerRow >> 2 : 0);
+}
+
+/* Submit a mailbox operation the firmware may draw after the acknowledge.
+ * operand is the minterm of OP_COPYRECT_NOMASK and the mask of the others. */
+static inline void zz_submit_blit(struct BoardInfo *b, uint8 op,
+	uint16_t colormode, uint8 operand) {
+	volatile struct GFXData *data = zz_gfxdata(b);
+
+	writeGfxDataU8(data, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
+	if (op == OP_COPYRECT_NOMASK)
+		writeGfxDataMinterm(data, operand);
+	else
+		writeGfxDataMask(data, operand);
+	zz_blitter_async_submit(&zz_blit_queue,
+		(b->CardFlags & CARDFLAG_ASYNC_BLIT) != 0,
+		&((MNTZZ9KRegs *)b->RegisterBase)->blitter_dma_op, op);
 }
 
 /* Zorro II register writes are slow, so these helpers skip a value the card
@@ -1299,10 +1346,9 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 
 	apply_card_settings(b, tool_types);
 
-	/* Drawing after the acknowledge. Only operations written to
-	 * REG_ZZ_DMA_OP are queued, and only Zorro III uses it. The firmware
-	 * has it off after power-up and after an Amiga reset. */
-	b->CardFlags &= ~CARDFLAG_ASYNC_BLIT;
+	/* Only one Zorro III board can own the shared wait counters and ring.
+	 * The firmware starts with both features off after an Amiga reset. */
+	b->CardFlags &= ~(CARDFLAG_ASYNC_BLIT | CARDFLAG_BATCH_BLIT);
 	if ((b->CardFlags & CARDFLAG_ZORRO_3) &&
 	    (!zz_async_board || zz_async_board == b) &&
 	    zz_blitter_async_wanted(tool_types,
@@ -1313,6 +1359,11 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 		if (zz_blitter_async_confirmed(*(volatile uint32_t *)reg)) {
 			b->CardFlags |= CARDFLAG_ASYNC_BLIT;
 			zz_async_board = b;
+			if (zz_blitter_batch_enable(&zz_blit_batch,
+					(volatile uint16_t *)((UBYTE *)b->RegisterBase +
+						REG_ZZ_BLITTER_BATCH),
+					(volatile UBYTE *)zz_gfxdata(b) + ZZ_BLITTER_BATCH_RING))
+				b->CardFlags |= CARDFLAG_BATCH_BLIT;
 		}
 	}
 
@@ -1797,16 +1848,23 @@ static inline void fill_rect_accel(struct BoardInfo *b, struct RenderInfo *r,
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
 		dmy_cache
-		gfxdata->offset[GFXDATA_DST] = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
+		if (b->CardFlags & CARDFLAG_BATCH_BLIT) {
+			volatile struct ZZBlitterSlot *slot =
+				zz_blitter_batch_slot(&zz_blit_batch);
+			uint32_t bits = zz_batch_target(b, r, NULL);
 
-		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
-		writeGfxDataMask(gfxdata, mask);
+			bits |= zz_blitter_batch_xy(slot, x, w, y, h);
+			bits |= zz_blitter_batch_word(slot, 2, color);
+			zz_blitter_batch_submit(&zz_blit_queue, &zz_blit_batch, bits,
+				OP_FILLRECT, colormode, mask);
+		} else {
+			volatile struct GFXData *desc = zz_blit_descriptor(b, r, NULL);
 
-		gfxdata->rgb[0] = color;
-		writeGfxDataRect(gfxdata, x, y, w, h);
+			desc->rgb[0] = color;
+			writeGfxDataRect(desc, x, y, w, h);
 
-		zz_submit_blit(b, OP_FILLRECT);
+			zz_submit_blit(b, OP_FILLRECT, colormode, mask);
+		}
 	} else {
 		// Don't waste ~11 ZorroII write cycles to draw a very small rectangle.
 		// Use min dimension so that thin lines (w=1 or h=1) always use the
@@ -1865,15 +1923,21 @@ void InvertRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __R
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
 		dmy_cache
-		gfxdata->offset[GFXDATA_DST] = (uint32_t)r->Memory - (uint32_t)b->MemoryBase;
-		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
+		if (b->CardFlags & CARDFLAG_BATCH_BLIT) {
+			volatile struct ZZBlitterSlot *slot =
+				zz_blitter_batch_slot(&zz_blit_batch);
+			uint32_t bits = zz_batch_target(b, r, NULL);
 
-		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
-		writeGfxDataMask(gfxdata, mask);
+			bits |= zz_blitter_batch_xy(slot, x, w, y, h);
+			zz_blitter_batch_submit(&zz_blit_queue, &zz_blit_batch, bits,
+				OP_INVERTRECT, colormode, mask);
+		} else {
+			volatile struct GFXData *desc = zz_blit_descriptor(b, r, NULL);
 
-		writeGfxDataRect(gfxdata, x, y, w, h);
+			writeGfxDataRect(desc, x, y, w, h);
 
-		zz_submit_blit(b, OP_INVERTRECT);
+			zz_submit_blit(b, OP_INVERTRECT, colormode, mask);
+		}
 	} else {
 		// Don't waste ~9 ZorroII write cycles to invert a very small rectangle.
 		WORD min_dim = (w < h) ? w : h;
@@ -1905,7 +1969,35 @@ static void wait_visible_scroll(struct BoardInfo *b, struct RenderInfo *r,
 		zz_beam_scroll(b, r, x, y, dx, dy, w, h, zz_rgbformat_bytes_per_pixel(format));
 }
 
-// This function shall copy a rectangular image region in the video RAM.
+/* BlitRect copies within dst with a mask. BlitRectNoMaskComplete supplies
+ * a source (possibly the same bitmap) with its own pitch and a minterm. */
+static inline void zz_copy_rect_z3(struct BoardInfo *b,
+	const struct RenderInfo *dst, const struct RenderInfo *src,
+	WORD x, WORD y, WORD dx, WORD dy, WORD w, WORD h,
+	uint8_t colormode, uint8_t operand) {
+	uint8_t op = src ? OP_COPYRECT_NOMASK : OP_COPYRECT;
+	uint32_t src_offset = (uint32_t)(src ? src : dst)->Memory - (uint32_t)b->MemoryBase;
+
+	if (b->CardFlags & CARDFLAG_BATCH_BLIT) {
+		volatile struct ZZBlitterSlot *slot = zz_blitter_batch_slot(&zz_blit_batch);
+		uint32_t bits = zz_batch_target(b, dst, src);
+
+		bits |= zz_blitter_batch_xy(slot, dx, w, dy, h);
+		bits |= zz_blitter_batch_word(slot, 2, zz_blitter_pair(x, y));
+		bits |= zz_blitter_batch_word(slot, 3, src_offset);
+		zz_blitter_batch_submit(&zz_blit_queue, &zz_blit_batch, bits,
+			op, colormode, operand);
+	} else {
+		volatile struct GFXData *desc = zz_blit_descriptor(b, dst, src);
+
+		desc->offset[GFXDATA_SRC] = src_offset;
+		desc->x[2] = x;
+		desc->y[2] = y;
+		writeGfxDataRect(desc, dx, dy, w, h);
+		zz_submit_blit(b, op, colormode, operand);
+	}
+}
+
 void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REGD0(WORD x), __REGD1(WORD y), __REGD2(WORD dx), __REGD3(WORD dy), __REGD4(WORD w), __REGD5(WORD h), __REGD6(UBYTE mask), __REGD7(RGBFTYPE format)) {
 	if (w<1 || h<1) return;
 	if (!b || !r) return;
@@ -1925,26 +2017,7 @@ void BlitRect(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		    (mask == 0xff || colormode != MNTVA_COLOR_8BIT))
 			wait_visible_scroll(b, r, x, y, dx, dy, w, h, format);
 		dmy_cache
-
-		// RenderInfo describes the video RAM containing the source and target rectangle,
-		gfxdata->offset[GFXDATA_DST] = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->offset[GFXDATA_SRC] = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
-
-		// x/y are the top-left edge of the source rectangle,
-		gfxdata->x[2] = x;
-		gfxdata->y[2] = y;
-
-		writeGfxDataRect(gfxdata, dx, dy, w, h);
-
-		// RGBFormat is the format of the source (and destination); this format shall not be taken from the RenderInfo.
-		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
-
-		// Mask is a bitmask that defines which (logical) planes are affected by the copy for planar or chunky bitmaps. It can be ignored for direct color modes.
-		writeGfxDataMask(gfxdata, mask);
-
-		// Source and destination rectangle may be overlapping, a proper copy operation shall be performed in either case.
-		zz_submit_blit(b, OP_COPYRECT);
+		zz_copy_rect_z3(b, r, NULL, x, y, dx, dy, w, h, colormode, mask);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -1989,23 +2062,7 @@ void BlitRectNoMaskComplete(__REGA0(struct BoardInfo *b), __REGA1(struct RenderI
 		    rs->Memory == rt->Memory && rs->BytesPerRow == rt->BytesPerRow)
 			wait_visible_scroll(b, rt, x, y, dx, dy, w, h, format);
 		dmy_cache
-
-		// The source region in video RAM is given by the source RenderInfo in a1 and a position within it in x and y.
-		gfxdata->x[2] = x;
-		gfxdata->y[2] = y;
-		gfxdata->offset[GFXDATA_SRC] = ((uint32_t)rs->Memory - (uint32_t)b->MemoryBase);
-		gfxdata->offset[GFXDATA_DST] = ((uint32_t)rt->Memory - (uint32_t)b->MemoryBase);
-		_Static_assert(GFXDATA_DST == 0 && GFXDATA_SRC == 1, "Z3 pitch pair order");
-		blitter_write_descriptor_pair(gfxdata->pitch, rt->BytesPerRow >> 2, rs->BytesPerRow >> 2);
-		writeGfxDataRect(gfxdata, dx, dy, w, h);
-
-		// The mode is in register d6, it uses the Amiga Blitter MinTerms encoding of the graphics.library.
-		writeGfxDataMinterm(gfxdata, minterm);
-
-		// The common RGBFormat of source and destination is in register d7, it shall not be taken from the source or destination RenderInfo.
-		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
-
-		zz_submit_blit(b, OP_COPYRECT_NOMASK);
+		zz_copy_rect_z3(b, rt, rs, x, y, dx, dy, w, h, colormode, minterm);
 	} else {
 		writeBlitterY1(registers, dy);
 		writeBlitterY2(registers, h);
@@ -2321,10 +2378,6 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 
 	if (b->CardFlags & CARDFLAG_ZORRO_3) {
 		dmy_cache
-		gfxdata->offset[GFXDATA_DST] = (uint32_t)r->Memory - (uint32_t)b->MemoryBase;
-		gfxdata->pitch[GFXDATA_DST] = (r->BytesPerRow >> 2);
-
-		writeGfxDataU8(gfxdata, GFXDATA_U8_COLORMODE, (uint8_t)colormode);
 		/* With a full pattern and mask, JAM1 and JAM2 both write only
 		 * FgPen. Keep inversion and complement on the mode-aware path;
 		 * high DrawMode bits are ignored by the current line renderer. */
@@ -2332,22 +2385,44 @@ void DrawLine(__REGA0(struct BoardInfo *b), __REGA1(struct RenderInfo *r), __REG
 		if (l->LinePtrn == 0xFFFF && mask == 0xFF &&
 		    !(submitted_mode & (COMPLEMENT | INVERSVID)))
 			submitted_mode = 0;
-		writeGfxDataU8(gfxdata, GFXDATA_U8_DRAWMODE, submitted_mode);
-		gfxdata->u8_user[GFXDATA_U8_LINE_PATTERN_OFFSET] = line_pat_off;
-		gfxdata->u8_user[GFXDATA_U8_LINE_PADDING] = l->pad;
 
-		gfxdata->rgb[0] = l->FgPen;
-		gfxdata->rgb[1] = l->BgPen;
+		if (b->CardFlags & CARDFLAG_BATCH_BLIT) {
+			volatile struct ZZBlitterSlot *slot =
+				zz_blitter_batch_slot(&zz_blit_batch);
+			uint32_t bits = zz_batch_target(b, r, NULL);
 
-		blitter_write_descriptor_pair(gfxdata->x, l->X, l->dX);
-		blitter_write_descriptor_pair(gfxdata->y, l->Y, l->dY);
-		blitter_write_descriptor_pair(gfxdata->user, l->Length, l->LinePtrn);
-		blitter_write_descriptor_pair(gfxdata->user + 2,
-			(line_pat_off << 8) | l->pad, err_seed);
+			bits |= zz_blitter_batch_xy(slot, l->X, l->dX, l->Y, l->dY);
+			bits |= zz_blitter_batch_word(slot, 2, l->FgPen);
+			bits |= zz_blitter_batch_word(slot, 3, l->BgPen);
+			bits |= zz_blitter_batch_word(slot, 4,
+				zz_blitter_pair(l->Length, l->LinePtrn));
+			bits |= zz_blitter_batch_word(slot, 5,
+				zz_blitter_pair((line_pat_off << 8) | l->pad, err_seed));
+			/* u8_user[0..3]: the colormode byte, which the tag
+			 * replaces, DrawMode, pattern offset and pad. */
+			bits |= zz_blitter_batch_word(slot, 6,
+				((uint32_t)submitted_mode << 16) |
+				((uint32_t)line_pat_off << 8) | (UBYTE)l->pad);
+			zz_blitter_batch_submit(&zz_blit_queue, &zz_blit_batch, bits,
+				OP_DRAWLINE, colormode, mask);
+		} else {
+			volatile struct GFXData *desc = zz_blit_descriptor(b, r, NULL);
 
-		writeGfxDataMask(gfxdata, mask);
+			writeGfxDataU8(desc, GFXDATA_U8_DRAWMODE, submitted_mode);
+			desc->u8_user[GFXDATA_U8_LINE_PATTERN_OFFSET] = line_pat_off;
+			desc->u8_user[GFXDATA_U8_LINE_PADDING] = l->pad;
 
-		zz_submit_blit(b, OP_DRAWLINE);
+			desc->rgb[0] = l->FgPen;
+			desc->rgb[1] = l->BgPen;
+
+			blitter_write_descriptor_pair(desc->x, l->X, l->dX);
+			blitter_write_descriptor_pair(desc->y, l->Y, l->dY);
+			blitter_write_descriptor_pair(desc->user, l->Length, l->LinePtrn);
+			blitter_write_descriptor_pair(desc->user + 2,
+				(line_pat_off << 8) | l->pad, err_seed);
+
+			zz_submit_blit(b, OP_DRAWLINE, colormode, mask);
+		}
 	} else {
 		uint32_t offset = ((uint32_t)r->Memory - (uint32_t)b->MemoryBase);
 		/* Solid lines (LinePtrn 0xFFFF, full mask, JAM1) dispatch to the

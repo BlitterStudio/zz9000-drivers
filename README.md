@@ -182,7 +182,7 @@ GitHub for a newer firmware release and install the complete bundle.
 |---|---|
 | Base platform | `m68k-amigaos`, an MNT ZZ9000 Zorro II or Zorro III card, and Picasso96 for RTG graphics. |
 | RTG driver | `ZZ9000.card` 2.16 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
-| Drawing behind the CPU | On Zorro III, `ZZ9000.card` 2.16 turns this on when the firmware has register `0x144`. With other firmware it draws as before. The [installer manual](installer/README.md#picasso96-drawing-behind-the-cpu) has the details and the off switch. |
+| Drawing behind the CPU | On Zorro III, the driver uses the card's drawing queue and batches commands when the firmware supports it. The [installer manual](installer/README.md#picasso96-drawing-behind-the-cpu) covers compatibility and how to turn it off. |
 | Zorro II warm reset | `ZZ9000.card` 2.16 writes each blitter register at least once after a reset. Earlier versions could skip a write of 0 and leave a value from before the reset on the card. The fix is in the driver and needs no particular firmware. |
 | Zorro III writes | The **Safe**, **Fast** and **Fastest** choice in ZZTop 3.3 needs a Zorro III card whose firmware and bitstream have the `zorro3_write` setting. A bitstream that cannot run **Fastest** selects **Fast**, and firmware that does not know **Fastest** keeps its current level. See [Zorro III writes](ZZTop/README.md#zorro-iii-writes). |
 | Newer `ZZ9000.CFG` lines | ZZTop 3.3 keeps `zorro3_write`, `cpu_clock` and `rasterix_clock`. The ZZTop in 3.0.0-rc2 and earlier releases removes them when it saves. |
