@@ -66,20 +66,20 @@ cp "$pkg/Classes/DataTypes/zz9k-picture.datatype" "$out/Classes/DataTypes/"
 cp "$pkg/Classes/DataTypes/zz9k-sound.datatype"   "$out/Classes/DataTypes/"
 cp -R "$pkg/Storage/DataTypes/."                  "$out/Storage/DataTypes/"
 # End-user CLI tools: runtime diagnostics plus the tools that exercise the
-# ZZ9000's accelerated features (image/video viewers, MP3, crypto bench,
-# archive), and the block-store tool that manages the disk images ARM apps
+# ZZ9000's accelerated features (MP3, crypto bench, archive), and the
+# block-store tool that manages the disk images ARM apps
 # open through the AAR block storage calls.
 # The remaining SDK C/ tools are developer-oriented and ship with the SDK
 # package instead.
-for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
+for tool in zz9k-info zz9k-services zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
     cp "$pkg/C/$tool" "$out/C/"
 done
 # zz9k-blockstore's manual. The SDK builds it from sdk/docs/zz9k-blockstore.md.
 cp "$pkg/Docs/zz9k-blockstore.guide" "$out/Docs/"
-# ZZPlay is a Workbench application, not a CLI tool: it ships capitalised and
-# with an icon, and the installer puts it in SYS:Utilities rather than C:.
-cp "$pkg/C/ZZPlay"      "$out/C/"
-cp "$pkg/C/ZZPlay.info" "$out/C/"
+# Workbench programs go in the ZZ9000 drawer with their icons.
+for tool in ZZPlay ZZView; do
+    cp "$pkg/C/$tool" "$pkg/C/$tool.info" "$out/C/"
+done
 # ZZPlay's manual, and the project icon the manual tells people to copy next
 # to a media file. The SDK stages several developer references into Docs/ too;
 # only these two are end-user material and belong in the installer.

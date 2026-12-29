@@ -27,7 +27,7 @@ the card's shared-memory layout before SDK services start.
 | [Poseidon USB](usb-poseidon/README.md) | `zzusbhw.device` for the external Poseidon 4.5 USB stack. |
 | [SD-card boot](sd-boot/README.md) | `zzsd.device` in `BOOT.bin`, which boots an HDF file from the FAT-formatted microSD card. |
 | [ZZTop](ZZTop/README.md) | The `ZZTop` control panel. |
-| [SDK runtime payloads](sdk/README.md) | SDK-built `zz9k.library`, `aar.library`, `mpega.library`, `zz9k-picture.datatype`, `zz9k-sound.datatype`, SDK tools, ZZPlay, and aar-run. |
+| [SDK runtime payloads](sdk/README.md) | SDK-built `zz9k.library`, `aar.library`, `mpega.library`, `zz9k-picture.datatype`, `zz9k-sound.datatype`, SDK tools, ZZPlay, ZZView, and aar-run. |
 | [AmiSSL provider](amissl/README.md) | CPU-specific `amissl_v362.library` (AmiSSL 5.27) and `amissl_v41x.library` (AmiSSL 6.2) builds that offload supported TLS crypto to the ZZ9000. |
 
 ## Install from a release
@@ -46,13 +46,15 @@ The installer places the drivers, tools, icons, optional Picasso96 settings,
 and optional DHCP template. It also installs the SDK runtime. When AmiSSL
 5.27 or 6 is installed, it offers the AmiSSL builds for the detected CPU. The
 AmiSSL 6 core in the package is built on 6.2 and replaces any installed AmiSSL
-6 core. The AmigaGuide manuals go next to ZZTop and ZZPlay, or into the
-manuals drawer chosen during installation.
+6 core. The installer puts the AmigaGuide manuals in the `Docs` drawer
+inside `SYS:Utilities/ZZ9000` by default.
 
-ZZTop and ZZPlay install in `SYS:Utilities/ZZ9000/`; at the Expert user level
-the installer asks for a different parent drawer. Its last question offers to
-add that drawer to the command path with a `;BEGIN ZZ9000` block in
-`S:User-Startup`. On an upgrade it deletes the old `SYS:Tools/ZZTop`.
+ZZTop, ZZPlay and ZZView install in `SYS:Utilities/ZZ9000/`. Each has a
+GlowIcon with a four-colour image for older Workbench versions. At the Expert
+user level the installer asks for a different parent drawer. Its last question offers
+to add that drawer to the command path with a `;BEGIN ZZ9000` block in
+`S:User-Startup`. On an upgrade it deletes the old `SYS:Tools/ZZTop` and, after
+installing ZZView, removes `C:zz9k-view`.
 
 `ZZTop` runs on AmigaOS 3.0 or newer. It fits screens down to NTSC HighRes
 640x200 with an 8-pixel screen font, and PAL HighRes 640x256 with fonts up to

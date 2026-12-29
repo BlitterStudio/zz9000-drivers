@@ -82,12 +82,18 @@ install -Dm644 sdk/out/Classes/DataTypes/zz9k-sound.datatype \
 mkdir -p "$inst/Storage/DataTypes"
 cp -R sdk/out/Storage/DataTypes/.               "$inst/Storage/DataTypes/"
 # End-user CLI tools collected by sdk/build.sh (diagnostics + feature tools).
-for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
+# Drop the old viewer command an earlier packaging run may have staged; the
+# installer's zz9k-#? pattern would still put it in C:.
+rm -f "$inst/Tools/zz9k-view"
+for tool in zz9k-info zz9k-services zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
     install -Dm755 "sdk/out/C/$tool" "$inst/Tools/$tool"
 done
-# ZZPlay ships with its icon; the installer puts both in SYS:Utilities.
+# ZZPlay and ZZView ship with their icons; the installer puts them in the
+# ZZ9000 drawer.
 install -Dm755 sdk/out/C/ZZPlay      "$inst/Tools/ZZPlay"
 install -Dm644 sdk/out/C/ZZPlay.info "$inst/Tools/ZZPlay.info"
+install -Dm755 sdk/out/C/ZZView      "$inst/Tools/ZZView"
+install -Dm644 sdk/out/C/ZZView.info "$inst/Tools/ZZView.info"
 make_guide sdk/README.md sdk
 # ZZPlay ships an end-user manual; the manual also tells people to copy
 # the project icon out of Docs/.
