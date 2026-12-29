@@ -10,7 +10,7 @@ TARGETS := $(TARGET) $(BUILD_DIR)/p96_settings_test \
 	$(BUILD_DIR)/vblank_irq_test $(BUILD_DIR)/beam_scroll_test \
 	$(BUILD_DIR)/staging_test $(BUILD_DIR)/blitter_async_test
 
-.PHONY: test clean
+.PHONY: test zzpattern clean
 
 test: $(TARGETS)
 	$(TARGET)
@@ -77,6 +77,12 @@ $(BUILD_DIR)/blitter_async_test: blitter_async_test.c ../blitter_async.h \
 $(BUILD_DIR)/staging_test: staging_test.c ../staging.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Wall -Wextra $(CFLAGS) -I.. -o $@ staging_test.c
+
+# Run on an Amiga, not as part of the host tests.
+zzpattern:
+	@mkdir -p $(BUILD_DIR)/zzpattern
+	m68k-amigaos-gcc -O2 -m68020 -noixemul -Wall -o $(BUILD_DIR)/zzpattern/zzpattern zzpattern/zzpattern.c
+	cp zzpattern/LICENSE $(BUILD_DIR)/zzpattern/
 
 clean:
 	rm -rf $(BUILD_DIR)
