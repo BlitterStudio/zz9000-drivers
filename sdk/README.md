@@ -53,6 +53,11 @@ aar's `client/src/` and its own `sdk/amiga/src/aar_zz9000.c`, and packages it
 with `aar-run`. The library claims an app, loads and starts it and keeps its
 lease alive; `aar-run` serves its requests.
 
+On slow launches, `aar-run` shows how much of the ELF it has read. Install
+the supplied `aar.library` (revision 4) or later for this progress bar.
+With an older library, the bar shows activity only. The `SPLASH` option in
+`aar-run.guide` controls when the window opens.
+
 The ZZ9000 app runtime requires:
 
 - a Zorro III board with firmware that has the AAR queue transport;
