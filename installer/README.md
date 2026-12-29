@@ -36,8 +36,8 @@ ZZTop use `zz9k-archive` for future updates without a separate copy of LhA.
 
 At the Expert user level, the script asks where to create the `ZZ9000`
 program drawer and where to put the general manuals. The defaults are
-`SYS:Utilities/ZZ9000` for both. `ZZTop`, `ZZPlay`, and their manuals always
-go in the program drawer.
+`SYS:Utilities/ZZ9000` for both. `ZZTop`, `ZZPlay`, `ZZView`, and the `ZZTop`
+and `ZZPlay` manuals always go in the program drawer.
 
 ## What the script installs
 
@@ -48,14 +48,14 @@ go in the program drawer.
 | Poseidon USB | `Devs/USBHardware/zzusbhw.device` | Optional. Installs to `Devs:USBHardware/`; if that drawer is absent, offers to create it. |
 | Network | `Devs/Networks/ZZ9000Net.device`; `Devs/NetInterfaces/ZZ9000Net` | Saves the entered MAC address in `ENVARC:ZZ9K_MAC` and installs the SANA-II driver in `Devs:Networks/`. Offers a [DHCP template for Roadshow and AmiNetXDuo](#network-and-audio). |
 | AHI and MHI audio | `Devs/AHI/zz9000ax.audio`; `Devs/AudioModes/ZZ9000AX`; `Libs/MHI/mhizz9000.library` | Installs the AHI subdriver in `Devs:AHI/`, its AudioMode in `Devs:AudioModes/`, and the MHI library in `LIBS:MHI/`. The AudioMode lists three hardware mixing modes, which need the matched firmware and the `LIBS:zz9k.library` from the SDK runtime row; see [AHI hardware mixing](../ahi/README.md#hardware-mixing-modes). |
-| SDK runtime | `Libs/zz9k.library`; `Libs/mpega.library`; `Classes/DataTypes/zz9k-picture.datatype`; `Classes/DataTypes/zz9k-sound.datatype`; `Storage/DataTypes/`; `Tools/zz9k-#?`; `Tools/ZZPlay#?`; `Docs/zz9k-blockstore.guide` | Offered only when `zz9k.library` is in the release drawer. Installs `zz9k.library` and optional `mpega.library` in `LIBS:`, the picture and sound datatype classes in `SYS:Classes/DataTypes/`, the JPEG, PNG, WebP, MP3, FLAC, and Ogg Vorbis descriptors switched off in `SYS:Storage/DataTypes/`, the `zz9k-*` commands in `C:`, `zz9k-blockstore.guide` in the manuals drawer, and `ZZPlay` in the program drawer. Before it replaces a software `mpega.library` (one without "ZZ9000 SDK" in its version string), it copies that file to `LIBS:mpega-software.library`, unless that file already exists. The ZZ9000 `mpega.library` decodes through the saved library when the card cannot. |
+| SDK runtime | `Libs/zz9k.library`; `Libs/mpega.library`; `Classes/DataTypes/zz9k-picture.datatype`; `Classes/DataTypes/zz9k-sound.datatype`; `Storage/DataTypes/`; `Tools/zz9k-#?`; `Tools/ZZPlay#?`; `Tools/ZZView` and its icon; `Docs/zz9k-blockstore.guide` | Offered only when `zz9k.library` is in the release drawer. Installs `zz9k.library` and optional `mpega.library` in `LIBS:`, the picture and sound datatype classes in `SYS:Classes/DataTypes/`, the JPEG, PNG, WebP, MP3, FLAC, and Ogg Vorbis descriptors switched off in `SYS:Storage/DataTypes/`, the `zz9k-*` commands in `C:`, `zz9k-blockstore.guide` in the manuals drawer, and `ZZPlay` and `ZZView` in the program drawer. `ZZView` replaces `zz9k-view`: after copying it, the script deletes the old `C:zz9k-view`. Before it replaces a software `mpega.library` (one without "ZZ9000 SDK" in its version string), it copies that file to `LIBS:mpega-software.library`, unless that file already exists. The ZZ9000 `mpega.library` decodes through the saved library when the card cannot. |
 | Accelerated AmiSSL | `Libs/AmiSSL/68020-40/amissl_v362.library`; `Libs/AmiSSL/68060/amissl_v362.library`; `Libs/AmiSSL/68020-40/amissl_v41x.library`; `Libs/AmiSSL/68060/amissl_v41x.library` | Offered only when the release drawer has a build and `LIBS:AmiSSL/amissl_v362.library` (AmiSSL 5.27) or `LIBS:AmiSSL/amissl_v41x.library` (AmiSSL 6) already exists. Replaces only the installed libraries: backs up each one once, then installs the chosen CPU build in `LIBS:AmiSSL/`. |
 | Control panel | `Tools/ZZTop` | Installs in the program drawer. |
 | Command-line tools | `Tools/ZZScanlines`; `Tools/ZZGamma`; `Tools/ZZFwUpdate`; `Tools/ZZNetStats`; `Tools/ZZDiag`; `Tools/ZZNetReady` | Installs each command in `C:`. |
 | Native capture diagnostic | `Tools/ZZCapture` | Optional. Installs in `C:` when selected. |
 | Trusted app launcher | `Libs/aar.library`; `Tools/aar-run`; `Tools/aar-run.info`; `Docs/aar-run.guide` | Launches trusted ARM apps. Installs `aar.library` in `LIBS:` first and asks before replacing an existing copy. It then installs `aar-run` and its icon in `C:`. The firmware SDK package supplies all four files. See the [SDK manual](../sdk/README.md#app-runtime) for app-runtime requirements and `aar-run.guide` for launcher behaviour. |
 
-When `ZZTop` or `ZZPlay` is installed, the last question offers, with Yes as
+When a program goes into the program drawer, the last question offers, with Yes as
 the default, to add the program drawer to `S:User-Startup`. It writes a
 replaceable `;BEGIN ZZ9000` / `;END ZZ9000` block containing
 `Path <drawer> ADD`, so Shells opened after the next reboot find those

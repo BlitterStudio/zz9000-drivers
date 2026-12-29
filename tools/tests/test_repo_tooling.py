@@ -791,9 +791,10 @@ class RepoToolingTests(unittest.TestCase):
             "aar-run.info",
             "zz9k-info",
             "zz9k-services",
-            "zz9k-view",
             "ZZPlay",
             "ZZPlay.info",
+            "ZZView",
+            "ZZView.info",
             "zz9k-mp3",
             "zz9k-cryptobench",
             "zz9k-archive",
@@ -893,16 +894,16 @@ class RepoToolingTests(unittest.TestCase):
         _tool, manual = self.BLOCKSTORE_PAYLOADS
         for rel in self.BLOCKSTORE_PAYLOADS:
             self.assertIn("check_file sdk/out/%s" % rel, gate)
-        self.assertIn('for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 '
+        self.assertIn('for tool in zz9k-info zz9k-services zz9k-mp3 '
                       'zz9k-cryptobench zz9k-archive zz9k-blockstore; do',
                       sdk_build)
         self.assertIn('cp "$pkg/C/$tool" "$out/C/"', sdk_build)
         self.assertIn('cp "$pkg/%s" "$out/Docs/"' % manual, sdk_build)
         for source, root, out in ((package, "$inst", "sdk/out"),
                                   (ci, "$INST", "artifacts/sdk-payloads")):
-            self.assertIn('for tool in zz9k-info zz9k-services zz9k-view '
-                          'zz9k-mp3 zz9k-cryptobench zz9k-archive '
-                          'zz9k-blockstore; do', source)
+            self.assertIn('for tool in zz9k-info zz9k-services zz9k-mp3 '
+                          'zz9k-cryptobench zz9k-archive zz9k-blockstore; do',
+                          source)
             self.assertIn('install -Dm755 "%s/C/$tool" "%s/Tools/$tool"'
                           % (out, root), source)
             self.assertIn(
@@ -915,6 +916,8 @@ class RepoToolingTests(unittest.TestCase):
         self.assertIn("zz9k-blockstore manages the disk images ARM apps open "
                       "as block stores", installer)
         self.assertIn('(source "Docs/zz9k-blockstore.guide")', installer)
+
+    VIEW_PAYLOADS = ("C/ZZView", "C/ZZView.info")
 
     def test_ci_smokes_aar_run_from_the_sdk_payload(self):
         ci = self.read(".github/workflows/ci.yml")
@@ -1710,7 +1713,8 @@ class RepoToolingTests(unittest.TestCase):
             "Storage/DataTypes/ZZ9000-JPEG",
             "C/zz9k-info",
             "C/zz9k-services",
-            "C/zz9k-view",
+            "C/ZZView",
+            "C/ZZView.info",
             "C/zz9k-mp3",
             "C/zz9k-cryptobench",
             "C/zz9k-archive",
@@ -1754,19 +1758,20 @@ class RepoToolingTests(unittest.TestCase):
         )
         return result, drivers / "sdk" / "out"
 
-    def test_sdk_build_collects_aar_run_with_its_icon_and_manual(self):
+    def test_sdk_build_collects_programs_with_icons_and_manuals(self):
         with tempfile.TemporaryDirectory() as tmp:
             result, out = self._run_sdk_build(pathlib.Path(tmp))
             self.assertEqual(0, result.returncode, result.stdout)
-            for rel in self.AAR_RUN_PAYLOADS + self.BLOCKSTORE_PAYLOADS:
+            for rel in (self.AAR_RUN_PAYLOADS + self.BLOCKSTORE_PAYLOADS
+                        + self.VIEW_PAYLOADS):
                 self.assertEqual(rel.encode("ascii"),
                                  (out / rel).read_bytes(), rel)
             # The static library is for developers and stays in the SDK
             # package; the installer drawer does not carry it.
             self.assertFalse((out / "Developer").exists())
 
-    def test_sdk_build_refuses_a_package_without_aar_run(self):
-        for rel in self.AAR_RUN_PAYLOADS:
+    def test_sdk_build_refuses_incomplete_programs(self):
+        for rel in self.AAR_RUN_PAYLOADS + self.VIEW_PAYLOADS:
             with self.subTest(missing=rel):
                 with tempfile.TemporaryDirectory() as tmp:
                     result, _out = self._run_sdk_build(

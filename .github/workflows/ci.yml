@@ -612,13 +612,15 @@ jobs:
           mkdir -p "$INST/Storage/DataTypes"
           cp -R artifacts/sdk-payloads/Storage/DataTypes/.             "$INST/Storage/DataTypes/"
           # End-user CLI tools (diagnostics + feature tools) from sdk/build.sh.
-          for tool in zz9k-info zz9k-services zz9k-view zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
+          for tool in zz9k-info zz9k-services zz9k-mp3 zz9k-cryptobench zz9k-archive zz9k-blockstore; do
             install -Dm755 "artifacts/sdk-payloads/C/$tool" "$INST/Tools/$tool"
           done
-          # ZZPlay is a Workbench application: capitalised, icon included, and
-          # installed to SYS:Utilities rather than C:.
+          # ZZPlay and ZZView are Workbench applications: capitalised, icons
+          # included, and installed to the ZZ9000 drawer rather than C:.
           install -Dm755 artifacts/sdk-payloads/C/ZZPlay      "$INST/Tools/ZZPlay"
           install -Dm644 artifacts/sdk-payloads/C/ZZPlay.info "$INST/Tools/ZZPlay.info"
+          install -Dm755 artifacts/sdk-payloads/C/ZZView      "$INST/Tools/ZZView"
+          install -Dm644 artifacts/sdk-payloads/C/ZZView.info "$INST/Tools/ZZView.info"
           # zz9k-blockstore's manual comes ready-made from the SDK package.
           install -Dm644 artifacts/sdk-payloads/Docs/zz9k-blockstore.guide "$INST/Docs/zz9k-blockstore.guide"
           make_guide sdk/README.md sdk

@@ -11,7 +11,7 @@ The drivers release includes selected end-user components built from the [`sdk/`
 | `zz9k-sound.datatype` | `SYS:Classes/DataTypes/` | Sound DataType that decodes MP3, FLAC, and Ogg Vorbis on the card and plays them through the system `sound.datatype`. |
 | `ZZ9000-JPEG`, `ZZ9000-PNG`, `ZZ9000-WebP`, `ZZ9000-MP3`, `ZZ9000-FLAC`, and `ZZ9000-OggVorbis` descriptors | `SYS:Storage/DataTypes/` | Inactive DataType descriptors for explicit installation. |
 | `zz9k-info`, `zz9k-services` | `C:` | Board and service diagnostics. `zz9k-info --boards` lists every ZZ9000 in the machine with its bus, AutoConfig address and aperture size. `zz9k-services --check-release` runs the SDK release check. |
-| `zz9k-view` | `C:` | Picture viewer. The ZZ9000 decodes JPEG, PNG and WebP. The viewer tries installed picture DataTypes for other files or when the card cannot display a picture. |
+| `ZZView` and `ZZView.info` | `SYS:Utilities/ZZ9000/` by default | Workbench picture viewer. The ZZ9000 decodes JPEG, PNG and WebP. The viewer tries installed picture DataTypes for other files or when the card cannot display a picture. |
 | `zz9k-mp3` | `C:` | Low-level MP3 decode and transport diagnostic. |
 | `zz9k-cryptobench` | `C:` | Crypto-offload benchmark. |
 | `zz9k-archive` | `C:` | Lists, tests and extracts archives. [ZZTop](../ZZTop/README.md#updating-online) uses it to unpack driver updates. It sends supported LHA files to the card for decompression and decodes the rest on the Amiga CPU. |
@@ -19,7 +19,11 @@ The drivers release includes selected end-user components built from the [`sdk/`
 | `aar-run` and `aar-run.info` | `C:` | Reference launcher for trusted ARM apps: it serves an app's files, console, display, audio and input. Its manual installs as `aar-run.guide`. |
 | `ZZPlay` and `ZZPlay.info` | `SYS:Utilities/ZZ9000/` by default | Workbench media player for MPEG-1/2 (Program and Transport Streams), WebM and animated WebP video and MP3, FLAC and Ogg Vorbis audio, with an ARexx port for scripts. The installer lets you select the parent drawer. |
 
-Run `zz9k-view` to choose pictures or give it one or more filenames.
+The installer removes `C:zz9k-view` after installing `ZZView`. Update any
+scripts or picture icons that used the old name. The default path for a
+picture icon's Default Tool is `SYS:Utilities/ZZ9000/ZZView`.
+
+Double-click `ZZView` to choose pictures or give it filenames from the Shell.
 Project > Open (`O`) loads a new selection. View > Actual Size (`1`)
 shows the original pixels. Roll the wheel to zoom around the pointer or
 use `+` and `-` to zoom around the center. Uncheck View > Wheel Zoom to
@@ -129,7 +133,7 @@ Current generation-2 2 MiB and 4 MiB Zorro II layouts provide a shared 16 KiB CP
 | `mpega.library` | No | No | Its compact PCM ring is 32 KiB, followed by 16 KiB of feed staging. Neither current layout has a 32 KiB host window, so streams decode through `LIBS:mpega-software.library` when it exists. |
 | ZZPlay with AHI | No | No | The compact AHI path requires a 32 KiB PCM ring and 16 KiB staging buffer. |
 | ZZPlay card-local streaming | Limited | Limited | Card-local PCM and compressed rings use up to 16 KiB of host-window staging and require an otherwise free window. |
-| `zz9k-view` direct JPEG, PNG and WebP decoding | No | No | The direct decoders need a 32 KiB host-window buffer. Picture DataTypes can still work. |
+| `ZZView` direct JPEG, PNG and WebP decoding | No | No | The direct decoders need a 32 KiB host-window buffer. Picture DataTypes can still work. |
 | `zz9k-picture.datatype` | Limited | Limited | Input staging is capped at 24 KiB and output tiles at 32 KiB. The accelerated path requires allocations that fit the remaining window. |
 | `zz9k-archive` streamed decode, test, and extract | Yes | Yes | Input and output share `min(48 KiB, host window)`. A 16 KiB profile starts with 8 KiB chunks and retries a failed pair allocation down to 4 KiB. |
 | Accelerated `amissl.library` | Yes | Yes | Hardware algorithms need a 32-byte host-window probe. Scratch buffers are 16-byte aligned and grow to the requested size. |

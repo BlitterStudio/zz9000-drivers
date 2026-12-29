@@ -174,10 +174,10 @@
 ; Where the ZZ9000 Workbench tools live
 ; --------------------------------------------------------------------
 ;
-; ZZTop and ZZPlay are the two ZZ9000 tools with a Workbench interface, so
-; they share one drawer instead of being scattered between SYS:Tools and
-; SYS:Utilities. Asked once here because either of the two sections below
-; can be chosen on its own, and both need the answer.
+; ZZTop, ZZPlay and ZZView are the ZZ9000 tools with a Workbench interface,
+; so they share one drawer instead of being scattered between SYS:Tools and
+; SYS:Utilities. Asked once here because the SDK runtime section (ZZPlay,
+; ZZView) and the ZZTop section below both need the answer.
 
 (set #zz-drawer-parent "SYS:Utilities")
 
@@ -185,7 +185,7 @@
     (set #zz-drawer-parent
        (askdir
           (prompt "Where should the ZZ9000 drawer be created?")
-          (help "The installer creates a drawer named ZZ9000 in the place you pick and puts ZZTop and ZZPlay in it. Pick the parent drawer, not the ZZ9000 drawer itself: picking SYS:Utilities creates SYS:Utilities/ZZ9000.\n\nThe default is SYS:Utilities, where Workbench programs usually go.")
+          (help "The installer creates a drawer named ZZ9000 in the place you pick and puts ZZTop, ZZPlay and ZZView in it. Pick the parent drawer, not the ZZ9000 drawer itself: picking SYS:Utilities creates SYS:Utilities/ZZ9000.\n\nThe default is SYS:Utilities, where Workbench programs usually go.")
           (default #zz-drawer-parent))))
 
 (set #zz-drawer (tackon #zz-drawer-parent "ZZ9000"))
@@ -442,7 +442,7 @@
 ; --------------------------------------------------------------------
 
 (if (exists "Libs/zz9k.library")
-   (if (askbool (prompt "Install the ZZ9000 SDK runtime?\n\nThese libraries let Amiga programs use the ZZ9000's ARM processor, for example to play MP3 files and to decode pictures and sound files on the card. ZZPlay, the zz9k tools and the ZZ9000AX hardware mixing modes need them.\n\nThey need up-to-date ZZ9000 firmware.")
+   (if (askbool (prompt "Install the ZZ9000 SDK runtime?\n\nThese libraries let Amiga programs use the ZZ9000's ARM processor, for example to play MP3 files and to decode pictures and sound files on the card. ZZPlay, the zz9k tools and the ZZ9000AX hardware mixing modes need them. This also installs ZZView in place of C:zz9k-view.\n\nThey need up-to-date ZZ9000 firmware.")
                 (help "zz9k.library connects Amiga programs to the ZZ9000. mpega.library plays MP3 files with the card's help. The picture and sound datatypes decode JPEG, PNG, WebP, MP3, FLAC and Ogg Vorbis files on the card; they stay switched off until you copy their descriptors from SYS:Storage/DataTypes to Devs:DataTypes.\n\nOn a Zorro II Amiga, programs that use the card at the same time share a small transfer area and can slow each other down.\n\nsdk.guide describes the details and limits."))
       (
          (set #newver   (getversion "Libs/zz9k.library"))
@@ -512,7 +512,7 @@
 
          (copyfiles
             (prompt "Install the ZZ9000 SDK commands into C:")
-            (help "zz9k-info shows card and firmware details. zz9k-services lists services. Use --check-release to check the release. zz9k-view zooms pictures and plays slideshows. It uses the card for JPEG, PNG and WebP and falls back to picture DataTypes. zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives. zz9k-blockstore manages the disk images ARM apps open as block stores. Card services need zz9k.library and matching firmware.")
+            (help "zz9k-info shows card and firmware details. zz9k-services lists services. Use --check-release to check the release. zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives. zz9k-blockstore manages the disk images ARM apps open as block stores. Card services need zz9k.library and matching firmware.")
             (source "Tools")
             (pattern "zz9k-#?")
             (dest "C:")
@@ -530,7 +530,6 @@
             (pattern "ZZPlay#?")
             (dest #zz-drawer))
          (set #zz-drawer-used 1)
-         (set #zz-drawer-used 1)
 
          ; The manual goes on the machine next to the player, not just in
          ; the installer drawer people unpack and then delete.
@@ -540,6 +539,20 @@
             (source "Docs/ZZPlay.guide")
             (infos)
             (dest #zz-drawer))
+
+         (copyfiles
+            (prompt ("Install ZZView into %s/" #zz-drawer))
+            (help "Double-click ZZView to choose pictures or give it filenames from the Shell. It uses the card for JPEG, PNG and WebP and falls back to picture DataTypes. It replaces C:zz9k-view.")
+            (source "Tools/ZZView")
+            (infos)
+            (dest #zz-drawer))
+
+         ; Keep the old command until its replacement is in place.
+         (if (and (= (exists (tackon #zz-drawer "ZZView")) 1)
+                  (= (exists "C:zz9k-view") 1))
+             (delete "C:zz9k-view"
+                (prompt ("Remove the old C:zz9k-view. ZZView is now in %s/." #zz-drawer))
+                (help "Update scripts and picture icons that used C:zz9k-view to use ZZView instead.")))
 
          ; The SDK payload manual follows the runtime it documents.
          (makedir #docs-dest (infos))
@@ -835,14 +848,15 @@
 ; The default AmigaOS path covers SYS:Utilities and SYS:Tools, but path
 ; entries are not recursive, so a drawer inside them is not searched.
 ; ZZTop used to be reachable from a Shell and ZZPlay has a real CLI
-; (ZZPlay --fps file.mpg), so offer to put the drawer back on the path.
+; (ZZPlay --fps file.mpg), as does ZZView (filenames), so offer to put the
+; drawer back on the path.
 ; (startup) writes a named ;BEGIN/;END ZZ9000 block into S:User-Startup,
 ; which re-running the installer replaces instead of duplicating.
 
 (if #zz-drawer-used
     (if (askbool
            (prompt ("Add %s to the command path?" #zz-drawer))
-           (help ("ZZTop and ZZPlay are in %s. Workbench starts them by double-click either way, but the Shell finds them by name only when that drawer is on the command path. Drawers inside a path drawer are not searched.\n\nYes adds a Path command to S:User-Startup. It works in Shells opened after the next restart.\n\nAnswer No if you manage the path yourself or only start them from Workbench." #zz-drawer))
+           (help ("ZZTop and the other ZZ9000 programs are in %s. Workbench starts them by double-click either way, but the Shell finds them by name only when that drawer is on the command path. Drawers inside a path drawer are not searched.\n\nYes adds a Path command to S:User-Startup. It works in Shells opened after the next restart.\n\nAnswer No if you manage the path yourself or only start them from Workbench." #zz-drawer))
            (default 1))
         (startup "ZZ9000"
            (prompt ("Add %s to the command path in S:User-Startup" #zz-drawer))
