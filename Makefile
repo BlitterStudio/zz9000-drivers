@@ -2,7 +2,7 @@
 AMIGA_IMAGE ?=
 AMIGA_DOCKER = ./tools/amiga-docker.sh
 
-.PHONY: all build-all package-local check-release quality rtg-tests mhi-tests \
+.PHONY: all build-all package-local check-release quality rtg-tests zzpattern mhi-tests \
 	net-tests ahi-voice-tests ahi-lifecycle-test rtg zztop zzscanlines zzgamma zzdebugout zzfwupdate \
 	usb-poseidon sd-boot net ZZNetStats mhi ahi ahi-duplextest ahi-voicetest ZZDiag ZZCapture sdk \
 	amissl whdload-audio whdload-audio-tests
@@ -23,6 +23,11 @@ quality:
 
 rtg-tests:
 	$(MAKE) -C rtg/tests test
+
+zzpattern:
+	# Keep the shared test build directory writable by the host user.
+	@mkdir -p rtg/tests/build/zzpattern
+	AMIGA_IMAGE="$(AMIGA_IMAGE)" $(AMIGA_DOCKER) rtg/tests make zzpattern
 
 net-tests:
 	$(MAKE) -C net/tests test

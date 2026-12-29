@@ -17,6 +17,7 @@ the card's shared-memory layout before SDK services start.
 |---|---|
 | [Installer](installer/README.md) | The Commodore Installer drawer, release layout, and end-user installation flow. |
 | [Picasso96 graphics](#picasso96-graphics) | `ZZ9000.card`, monitor settings, acceleration, hardware VBlank, DPMS, P96 video overlay, and custom modelines. |
+| [zzpattern](#testing-pattern-fills) | AmigaOS test for missing or incorrect pattern fills. Available as a separate CI artifact. |
 | [Networking](#networking-and-diagnostics) | `ZZ9000Net.device`, the optional `ZZ9000Net` template for Roadshow and AmiNetXDuo, `ZZNetReady`, and `ZZNetStats`. |
 | [Board and command-line tools](docs/cli-tools.md) | `ZZDiag`, `ZZFwUpdate`, `ZZScanlines`, `ZZGamma`, and their command-line reference. |
 | [ZZCapture](ZZCapture/README.md) | Native-video timing observation and experimental A4000/C28 capture diagnostics. |
@@ -222,6 +223,25 @@ with compression support. CI uses the `lha` in the compiler image. Release
 binaries come from CI; the [binary policy](docs/BINARY_POLICY.md) describes
 the source-tree exceptions.
 
+### Testing pattern fills
+
+Download the `zzpattern` artifact from a CI run or run `make zzpattern`
+and copy `rtg/tests/build/zzpattern/` to the Amiga. The test needs a
+68020 or later, AmigaOS 3.0 or later and Picasso96 or CyberGraphX.
+It is not part of the installer.
+
+Run `zzpattern` from a Shell in a writable directory. It draws 8, 128,
+256 and 512-row patterns with `RectFill()` in JAM1, JAM2 and COMPLEMENT
+modes, then compares the pixels with the pattern. On Zorro II, drivers
+through 3.0.0-rc2 could leave the area blank for 256 and 512 rows.
+
+`zzpattern WB` tests only the default public screen (normally Workbench,
+12 cases). Without `WB` it also tries 640x480 screens at 8, 16 and
+24/32 bits, for up to 48 cases.
+Check the output for skipped screens. The program prints the results
+and overwrites `zzpattern.txt` in the current directory. It returns 5
+on errors or if no tests ran, otherwise 0.
+
 ## Provenance and license
 
 This independent fork is maintained by Dimitris Panokostas for BlitterStudio
@@ -236,6 +256,9 @@ settings work, USB, SD boot, firmware update and restore, network diagnostics,
 SDK and AmiSSL packaging, CI, releases, and installer updates. Xanxi created
 the V1 and V2 scanline bitstreams. Henryk Richter wrote the network-driver
 base in 2018.
+
+Thomas Suess contributed [zzpattern](https://github.com/BlitterStudio/zz9000-drivers/issues/323#issuecomment-8161511272)
+under the [MIT licence](rtg/tests/zzpattern/LICENSE).
 
 SPDX-License-Identifier: `GPL-3.0-or-later`. See
 <https://spdx.org/licenses/GPL-3.0-or-later.html>.

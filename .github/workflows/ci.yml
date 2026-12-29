@@ -129,6 +129,13 @@ jobs:
           name: ZZ9000-debug.card
           path: rtg/ZZ9000-debug.card
           if-no-files-found: error
+      - name: Build zzpattern for AmigaOS
+        run: make zzpattern
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zzpattern
+          path: rtg/tests/build/zzpattern/
+          if-no-files-found: error
 
   whdload-audio:
     name: whdload-audio — WHDLoad.Audio with the ZZ9000AX driver
