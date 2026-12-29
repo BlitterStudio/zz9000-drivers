@@ -2,7 +2,8 @@
 /*
  * Host coverage for the RX slot model against a model of the firmware
  * backlog ring (zz9000-firmware ethernet.c) in each generation the driver
- * meets. Build/run:
+ * meets, and for the SMB TCP probe on a received frame (ackprobe.h).
+ * Build/run:
  * make -C net/tests test
  */
 
@@ -11,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ackprobe.h"
 #include "rx.h"
 
 #define CHECK(expr) do { \
@@ -554,8 +556,35 @@ static int test_burst_within_budget_never_yields(void)
 	return EXIT_SUCCESS;
 }
 
+/* IPv4/TCP, DF set, port 445 to port 0x8123, no payload. */
+static const uint8_t server_ack[40] = {
+	0x45, 0, 0, 40, 0, 0, 0x40, 0, 64, 6, 0, 0,
+	192, 168, 1, 2, 192, 168, 1, 3,
+	0x01, 0xbd, 0x81, 0x23,
+	0x01, 0x02, 0x03, 0x04,         /* seq */
+	0x89, 0xab, 0xcd, 0xef,         /* ack */
+	0x50, 0x10, 0x20, 0, 0, 0, 0, 0,
+};
+
+/* A server ACK as it lies in a slot, the IP header at byte ip_at:
+ * zznet_rx_frame() has to find the Ethernet header 14 bytes before it. */
+static int check_slot_layout(int offset2, unsigned ip_at)
+{
+	uint8_t slot[64] = { 0 };
+	volatile uint8_t *eth;
+	uint32_t ack = 0;
+
+	memcpy(slot + ip_at, server_ack, sizeof(server_ack));
+	eth = zznet_rx_frame(slot, offset2);
+	CHECK(eth == slot + ip_at - 14);
+	CHECK(zznet_smb_ack(eth + 14, sizeof(server_ack), &ack));
+	CHECK(ack == 0x89abcdef);
+	return EXIT_SUCCESS;
+}
+
 /* An offset-2 frame: the length word carries the flag, the decision
- * carries the plain size and the offset. */
+ * carries the plain size and the offset.  In both layouts the frame is
+ * where zznet_rx_frame() says. */
 static int test_offset2_flag_is_masked_from_size(void)
 {
 	struct fw f;
@@ -570,11 +599,110 @@ static int test_offset2_flag_is_masked_from_size(void)
 	d = zznet_rx_next(&fr.state, &fr.io);
 	CHECK(d.action == ZZNET_RX_DELIVER && d.size == FRAME && d.offset2 == 1);
 	CHECK(d.bad_data == 0);
+	CHECK(check_slot_layout(d.offset2, 20) == EXIT_SUCCESS);
 	fw_ack(&f, d.serial);
 	fw_receive(&f);
 	f.reads = 0;
 	d = zznet_rx_next(&fr.state, &fr.io);
 	CHECK(d.action == ZZNET_RX_DELIVER && d.size == FRAME && d.offset2 == 0);
+	CHECK(check_slot_layout(d.offset2, 18) == EXIT_SUCCESS);
+	return EXIT_SUCCESS;
+}
+
+/* The client direction of server_ack: port 0x8123 to port 445. */
+static void client_packet(uint8_t *p)
+{
+	static const uint8_t ports[4] = { 0x81, 0x23, 0x01, 0xbd };
+
+	memcpy(p, server_ack, sizeof(server_ack));
+	memcpy(p + 20, ports, sizeof(ports));
+}
+
+static int test_smb_probe_rejects_other_packets(void)
+{
+	static const struct { uint8_t off, val; } bad[] = {
+		{ 0, 0x65 },    /* not IPv4 */
+		{ 9, 17 },      /* UDP */
+		{ 3, 39 },      /* total length cuts the TCP header */
+		{ 6, 0x01 },    /* non-initial fragment, offset high bits */
+		{ 7, 0x01 },    /* non-initial fragment, offset low byte */
+	};
+	static const uint32_t short_len[] = { 0, 19, 39 };
+	uint8_t in[40], out[40];
+	uint32_t ack, seq, end;
+	unsigned i;
+
+	client_packet(out);
+	/* each direction only matches its own port */
+	CHECK(!zznet_smb_ack(out, sizeof(out), &ack));
+	CHECK(!zznet_smb_upload(server_ack, sizeof(server_ack), &seq, &end));
+	for (i = 0; i < sizeof(short_len) / sizeof(short_len[0]); i++) {
+		CHECK(!zznet_smb_ack(server_ack, short_len[i], &ack));
+		CHECK(!zznet_smb_upload(out, short_len[i], &seq, &end));
+	}
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		memcpy(in, server_ack, sizeof(in));
+		client_packet(out);
+		in[bad[i].off] = out[bad[i].off] = bad[i].val;
+		CHECK(!zznet_smb_ack(in, sizeof(in), &ack));
+		CHECK(!zznet_smb_upload(out, sizeof(out), &seq, &end));
+	}
+	/* Put a plausible server port at each invalid header boundary.
+	 * Neither the port check nor the IP total length should mask a
+	 * missing check against the minimum IHL or the received length. */
+	{
+		uint8_t p[80] = { 0 };
+		memcpy(p, server_ack, sizeof(server_ack));
+		p[0] = 0x44;
+		p[16] = 1;
+		p[17] = 0xbd;
+		CHECK(!zznet_smb_ack(p, 40, &ack));
+		p[0] = 0x4f;
+		p[3] = 80;
+		p[60] = 1;
+		p[61] = 0xbd;
+		CHECK(!zznet_smb_ack(p, 40, &ack));
+	}
+	/* the first fragment has the TCP header */
+	memcpy(in, server_ack, sizeof(in));
+	in[6] = 0x20;
+	CHECK(zznet_smb_ack(in, sizeof(in), &ack) && ack == 0x89abcdef);
+	client_packet(out);
+	in[21] = out[23] = 0xbc; /* port 444 */
+	CHECK(!zznet_smb_ack(in, sizeof(in), &ack));
+	CHECK(!zznet_smb_upload(out, sizeof(out), &seq, &end));
+	return EXIT_SUCCESS;
+}
+
+static int test_smb_upload_sequence_range(void)
+{
+	/* 4 bytes of IP options, 12 of TCP options, 100 of payload, and a
+	 * sequence number that wraps inside it. */
+	static const uint8_t head[56] = {
+		0x46, 0, 0, 156, 0, 0, 0x40, 0, 64, 6, 0, 0,
+		192, 168, 1, 3, 192, 168, 1, 2, 1, 1, 1, 0,
+		0x81, 0x23, 0x01, 0xbd,
+		0xff, 0xff, 0xff, 0xf0,         /* seq */
+		0x89, 0xab, 0xcd, 0xef,
+		0x80, 0x18, 0x20, 0, 0, 0, 0, 0,
+	};
+	uint8_t p[160] = { 0 }, pad[46] = { 0 };
+	uint32_t seq = 0, end = 0;
+
+	memcpy(p, head, sizeof(head));
+	CHECK(zznet_smb_upload(p, 156, &seq, &end));
+	CHECK(seq == 0xfffffff0 && end == 0x54);
+	/* bytes past the total length are not payload */
+	CHECK(zznet_smb_upload(p, sizeof(p), &seq, &end) && end == 0x54);
+	/* a total length past the available bytes is clamped */
+	CHECK(zznet_smb_upload(p, 66, &seq, &end) && end == 0xfffffffa);
+	/* a TCP data offset below 20 counts as 20 */
+	p[36] = 0;
+	CHECK(zznet_smb_upload(p, 156, &seq, &end) && end == 0x60);
+	/* a padded minimum frame with no payload */
+	client_packet(pad);
+	CHECK(zznet_smb_upload(pad, sizeof(pad), &seq, &end));
+	CHECK(seq == 0x01020304 && end == seq);
 	return EXIT_SUCCESS;
 }
 
@@ -660,6 +788,8 @@ int main(void)
 		test_flood_drain_yields_after_budget,
 		test_burst_within_budget_never_yields,
 		test_offset2_flag_is_masked_from_size,
+		test_smb_probe_rejects_other_packets,
+		test_smb_upload_sequence_range,
 	};
 	unsigned i;
 

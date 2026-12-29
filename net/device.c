@@ -76,6 +76,7 @@ const struct NSDeviceQueryResult NSDQueryAnswer = {
 #include "rx.h"
 #include "tx.h"
 #include "readers.h"
+#include "ackprobe.h"
 
 #if ZZNET_S2ERR_NO_RESOURCES != S2ERR_NO_RESOURCES || \
     ZZNET_S2ERR_BAD_STATE != S2ERR_BAD_STATE || \
@@ -133,7 +134,7 @@ ULONG rxv_empty_slot = 0;
  * bytes on each side of the SANA-II boundary:
  *   - inbound (server -> Amiga, src port 445): the server's cumulative ACK
  *     = how far the server has received the Amiga's upload. Parsed from the
- *     staged copy handed to the stack in read_frame.
+ *     source handed to the stack in read_frame, before RX accept.
  *   - outbound (Amiga -> server, dst port 445): the Amiga's own send seq,
  *     parsed from the staged TX-window frame in write_frame.
  *
@@ -156,68 +157,8 @@ volatile ULONG rxv_p445_out    = 0;   /* outbound TCP frames parsed (dst 445)   
 #define ZZSS_RX_TX_SEQ_MAX   0x5A5A0026UL
 #define ZZSS_RX_P445_OUT     0x5A5A0027UL
 
-/* Minimal, bounds-checked IPv4/TCP header parse over `ip` (the IP header),
- * `len` bytes available. Reads byte-wise through a volatile pointer so it is
- * safe on both RAM (db_RxStage) and MMIO (FPGA TX/RX window) sources and the
- * compiler cannot coalesce a byte-combine into an unaligned wide load (the
- * documented Cortex-A9 strongly-ordered fault applies firmware-side; byte
- * reads are the portable rule for slot memory on both ends). Returns 1 and
- * fills the requested out-params for an IPv4/TCP packet, else 0. */
-static int zznet_parse_ip_tcp(volatile const UBYTE *ip, ULONG len,
-                              USHORT *sport, USHORT *dport,
-                              ULONG *seq, ULONG *ack, ULONG *paylen)
-{
-	UBYTE  ihl;
-	ULONG  ip_hl, tcp_off, total_len, hdrs;
-	volatile const UBYTE *tcp;
-
-	if (len < 20)              return 0;   /* room for a min IPv4 header  */
-	if ((ip[0] >> 4) != 4)     return 0;   /* IPv4                        */
-	ihl   = ip[0] & 0x0f;
-	ip_hl = (ULONG)ihl * 4;
-	if (ip_hl < 20 || ip_hl > len) return 0;
-	if (ip[9] != 6)            return 0;   /* TCP                         */
-
-	total_len = ((ULONG)ip[2] << 8) | ip[3];
-	if (total_len > len) total_len = len;  /* clamp to what we actually have */
-	if (total_len < ip_hl + 20) return 0;  /* room for a min TCP header   */
-
-	tcp = ip + ip_hl;
-	if (sport) *sport = ((USHORT)tcp[0] << 8) | tcp[1];
-	if (dport) *dport = ((USHORT)tcp[2] << 8) | tcp[3];
-	if (seq)   *seq   = ((ULONG)tcp[4] << 24) | ((ULONG)tcp[5] << 16) |
-	                    ((ULONG)tcp[6] << 8)  |  (ULONG)tcp[7];
-	if (ack)   *ack   = ((ULONG)tcp[8] << 24) | ((ULONG)tcp[9] << 16) |
-	                    ((ULONG)tcp[10] << 8) |  (ULONG)tcp[11];
-	tcp_off = (ULONG)(tcp[12] >> 4) * 4;
-	if (tcp_off < 20) tcp_off = 20;
-	if (paylen) {
-		hdrs = ip_hl + tcp_off;
-		*paylen = (total_len > hdrs) ? (total_len - hdrs) : 0;
-	}
-	return 1;
-}
-
-/* Staging buffer for RX payload copies.
- *
- * Roadshow's BufferManagement bm_CopyToBuffer is a generic memcpy. When
- * we hand it `frame + 18` (the non-RAW payload offset inside the FPGA
- * RX window), the source is only word-aligned (18 mod 4 == 2), so its
- * memcpy falls back to move.w at best. Every RX frame then burns
- * ~750 word-sized Zorro bus cycles instead of ~375 longword cycles.
- *
- * Staging the payload through a driver-owned RAM buffer lets us issue
- * the MMIO reads ourselves as longwords (one Z3 bus cycle per 4 bytes)
- * and then hand Roadshow a RAM source, where its generic memcpy is
- * essentially free relative to the MMIO read cost.
- *
- * frame_proc stages each accepted frame once, whole (up to
- * HW_ETH_MAX_RAW = 1518 bytes, plus a 2-byte alignment offset: 1536 is
- * enough), and every reader of that frame copies its part from RAM. The
- * buffer is single-use per frame and only touched from frame_proc
- * (single worker process per devbase, serialized by AmigaOS Forbid()
- * semantics on OpenDevice/CloseDevice), so no locking is needed. The
- * pointer lives on the devbase — see `struct devbase::db_RxStage`. */
+/* One Fast RAM buffer per device, reused by the single frame_proc.
+ * Room for HW_ETH_MAX_RAW (1518) and the two-byte alignment offset. */
 #define RX_STAGE_SIZE 1536
 
 SAVEDS void frame_proc();
@@ -1004,14 +945,8 @@ void DevTermIO( DEVBASEP, struct IORequest *ioreq )
   }
 }
 
-/* Frame header layout in the ZZ9000 RX window (MMIO-backed):
- *   +0..+1   USHORT  total size
- *   +2..+3   USHORT  serial (increments each new frame)
- *   +4..+9   UBYTE[] destination MAC
- *   +10..+15 UBYTE[] source MAC
- *   +16..+17 USHORT  ethertype
- *   +18..    payload
- */
+/* Slot header in the ZZ9000 RX window: size with the OFFSET2 flag,
+ * then serial. zznet_rx_frame locates the Ethernet header after it. */
 
 static uint16_t zznet_rx_hw_word(void *ctx, unsigned off)
 {
@@ -1044,17 +979,8 @@ static const struct zznet_rx_io zznet_rx_hw = {
 	0
 };
 
-/* Bulk MMIO→RAM copy for an RX payload.
- *
- * Source is the FPGA RX window (word-aligned for non-RAW at frame+18,
- * longword-aligned for RAW at frame+4). We place the destination
- * inside `base` at the same 2-byte phase as the source so the body of
- * the copy can be done in aligned longword reads on both sides — the
- * expensive side (MMIO) drops to 1 bus cycle per 4 bytes instead of 2.
- *
- * Returns the start of the valid bytes inside `base`, which the caller
- * then passes to Roadshow's CopyToBuffer as a RAM source.
- */
+/* Stage a full Ethernet frame. Match the source's two-byte phase in
+ * Fast RAM so the bulk of the copy uses aligned longwords on both sides. */
 /* 32 bytes per block, eight registers in and out: on a 68060 reading the
  * Zorro III RX window the per-longword loop spends as much on instructions
  * as on the bus.  `blocks` is at least 1. */
@@ -1077,9 +1003,8 @@ static void zznet_copy_blocks(ULONG *dst, volatile ULONG *src, ULONG blocks)
 
 static inline UBYTE* zznet_mmio_read_block(volatile UBYTE *src, UBYTE *base, ULONG n) {
 	/* Caller contract: `base` is longword-aligned (enforced at AllocVec
-	 * time in DevOpen). `src` is word-aligned and its 2-byte phase
-	 * picks whether the body of the copy starts at `base` (RAW, src
-	 * 4-aligned) or `base + 2` (non-RAW, src at frame+18). After the
+	 * time in DevOpen). The frame starts at slot+4 or slot+6, so
+	 * the copy starts at `base` or `base + 2` respectively. After the
 	 * leading-word branch fires (if any), both src and dst are
 	 * longword-aligned, and they stay that way through the longword
 	 * loop — so every typed wide access in this function lands on an
@@ -1129,13 +1054,9 @@ static inline UBYTE* zznet_mmio_read_block(volatile UBYTE *src, UBYTE *base, ULO
 	return dst_start;
 }
 
-/* Deliver one received frame to one read request. frame_proc has already
- * staged the frame: `eth` is its first byte, in db_RxStage (RAM), or in
- * the RX window itself when no staging buffer could be allocated. `hdr`
- * is the frame's header as frame_proc read it (zznet_rx_hdr). When
- * several openers read the same packet type, frame_proc calls this once
- * per opener on the same staged frame, so the frame crosses the Zorro bus
- * only once. */
+/* Deliver to one opener. `eth` points at the Ethernet header in the RX
+ * window or in the shared staging buffer. `hdr` is the header snapshot
+ * frame_proc already took to select readers. */
 ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, USHORT sz, USHORT tp)
 {
 	struct BufferManagement *bm;
@@ -1148,8 +1069,8 @@ ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, 
 	 *   - non-RAW : accept up to HW_ETH_MAX_STD (1514, untagged), since
 	 *               we advertise MTU = 1500 to the SANA-II client.
 	 *
-	 * frame_proc already drops wire-level garbage (sz < 18 or sz >
-	 * HW_ETH_MAX_RAW) before matching a listener, so these checks only
+	 * frame_proc already drops sizes outside HW_ETH_HDR_SIZE through
+	 * HW_ETH_MAX_RAW before matching a listener, so these checks only
 	 * fire for frames that are protocol-shaped but don't fit the
 	 * listener's contract — e.g. a VLAN-tagged frame delivered to a
 	 * non-RAW listener. In that case returning an error is correct:
@@ -1259,13 +1180,8 @@ ULONG write_frame(DEVBASETYPE *db, struct IOSana2Req *req, UBYTE *frame, int slo
 	 * the stall: rxv_tx_seq < rxv_srv_ack ⇒ resending already-acked data. */
 	if (!(req->ios2_Req.io_Flags & SANA2IOF_RAW) &&
 	    (USHORT)req->ios2_PacketType == 0x0800) {
-		USHORT sp = 0, dp = 0;
-		ULONG  seq = 0, paylen = 0;
-		if (zznet_parse_ip_tcp((volatile const UBYTE *)frame,
-		                       req->ios2_DataLength, &sp, &dp,
-		                       &seq, NULL, &paylen) &&
-		    dp == 445) {
-			ULONG end = seq + paylen;
+		uint32_t seq, end;
+		if (zznet_smb_upload(frame, req->ios2_DataLength, &seq, &end)) {
 			rxv_p445_out++;
 			rxv_tx_seq = seq;
 			if ((LONG)(end - rxv_tx_seq_max) > 0)
@@ -1393,8 +1309,8 @@ SAVEDS void frame_proc() {
   zznet_rx_reset(&rx_state, fw_version);
   zznet_rx_split = zznet_z2 && zznet_rx_serial_first(fw_version);
   zznet_rx_drain_reset(&drain);
-  /* Ask for the payload longword aligned in the window when the firmware
-   * can do it: the staging copy then reads the window aligned. The
+  /* Ask for a longword-aligned payload when the firmware supports it.
+   * This also aligns the source for a direct non-RAW copy. The
    * firmware flags each frame written that way, so a frame queued before
    * the switch is still read correctly. */
   BOOL rx_offset2 = (*(volatile USHORT *)(ZZ9K_REGS + ZZNET_ETH_CONFIG) &
@@ -1416,8 +1332,6 @@ SAVEDS void frame_proc() {
 
     struct zznet_rx_decision d = zznet_rx_next(&rx_state, &zznet_rx_hw);
     USHORT sz = d.size, serial = d.serial;
-    /* frm + 4 is the frame's first byte; 2 later on an offset-2 frame. */
-    volatile UBYTE* frm = frm_base + (d.offset2 ? 2 : 0);
 
     if (d.empty)
       rxv_empty_slot++;
@@ -1454,10 +1368,11 @@ SAVEDS void frame_proc() {
       continue;
     }
 
-    zznet_rx_hdr[0] = *(volatile ULONG*)(frm + 4);
-    zznet_rx_hdr[1] = *(volatile ULONG*)(frm + 8);
-    zznet_rx_hdr[2] = *(volatile ULONG*)(frm + 12);
-    zznet_rx_hdr[3] = (ULONG)*(volatile USHORT*)(frm + 16) << 16;
+    volatile UBYTE *eth = zznet_rx_frame(frm_base, d.offset2);
+    zznet_rx_hdr[0] = *(volatile ULONG*)eth;
+    zznet_rx_hdr[1] = *(volatile ULONG*)(eth + 4);
+    zznet_rx_hdr[2] = *(volatile ULONG*)(eth + 8);
+    zznet_rx_hdr[3] = (ULONG)*(volatile USHORT*)(eth + 12) << 16;
     USHORT packet_type = (USHORT)(zznet_rx_hdr[3] >> 16);
     struct IOSana2Req *matches[ZZNET_MAX_FRAME_READERS];
     UWORD nmatch, m, limit;
@@ -1499,20 +1414,15 @@ SAVEDS void frame_proc() {
     ReleaseSemaphore(&db->db_ReadListSem);
 
     if (nmatch) {
-      /* Stage step: read the whole frame out of the RX window once, into
-       * Fast RAM, so that every reader's bm_CopyToBuffer (Roadshow's
-       * generic memcpy) sees a RAM source and copies at memory speed
-       * instead of stalling the Zorro bus word by word, and so that a
-       * second reader does not cross the bus again. The copy keeps the
-       * window's 2-byte phase (zznet_mmio_read_block), so a non-RAW
-       * reader's IP header lands just as it did before. Without a
-       * staging buffer (the Fast RAM allocation failed at open time)
-       * every reader copies from the window: slower, same result. */
-      volatile UBYTE *eth = frm + 4;
+      /* Count actual recipients, not openers. ZZNetStats opens the
+       * device but never reads a frame. Without Fast RAM every reader
+       * still copies directly from the window. */
+      BOOL direct = zznet_reader_direct(zznet_z2, nmatch,
+          (matches[0]->ios2_Req.io_Flags & SANA2IOF_RAW) != 0);
       BOOL delivered = FALSE, failed = FALSE;
 
-      if (db->db_RxStage && (ULONG)sz + 2 <= RX_STAGE_SIZE)
-        eth = zznet_mmio_read_block(frm + 4, db->db_RxStage, sz);
+      if (!direct && db->db_RxStage && (ULONG)sz + 2 <= RX_STAGE_SIZE)
+        eth = zznet_mmio_read_block(eth, db->db_RxStage, sz);
 
       /* Deliver step: one read_frame per opener. Statistics count the
        * frame, not the copies: one PacketsReceived however many readers
@@ -1536,16 +1446,11 @@ SAVEDS void frame_proc() {
       if (failed || !typed)
         global_stats.UnknownTypesReceived++;
 
-      /* issue #29 ACK probe, once per frame: for the SMB (445)
-       * connection, record the server's cumulative ack from the same
-       * bytes the stack received (the staged IP packet). src port 445 =
-       * server -> Amiga. */
-      if (delivered && packet_type == 0x0800 && sz > HW_ETH_HDR_SIZE) {
-        USHORT sp = 0, dp = 0;
-        ULONG  ack = 0;
-        if (zznet_parse_ip_tcp(eth + HW_ETH_HDR_SIZE, (ULONG)sz - HW_ETH_HDR_SIZE,
-                               &sp, &dp, NULL, &ack, NULL) &&
-            sp == 445) {
+      /* Probe once per delivered frame. For direct reads the RX slot
+       * still belongs to the host until the serial write below. */
+      if (delivered && packet_type == 0x0800) {
+        uint32_t ack;
+        if (zznet_smb_ack(eth + HW_ETH_HDR_SIZE, sz - HW_ETH_HDR_SIZE, &ack)) {
           rxv_p445_in++;
           if (ack != rxv_srv_ack) {
             if ((LONG)(ack - rxv_srv_ack) > 0)

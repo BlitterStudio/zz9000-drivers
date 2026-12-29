@@ -16,7 +16,7 @@ $(BUILD_DIR)/mcast_test: mcast_test.c ../mcast.c ../mcast.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -I.. -o $@ mcast_test.c ../mcast.c
 
-$(BUILD_DIR)/rx_test: rx_test.c ../rx.c ../rx.h
+$(BUILD_DIR)/rx_test: rx_test.c ../rx.c ../rx.h ../ackprobe.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -I.. -o $@ rx_test.c ../rx.c
 
