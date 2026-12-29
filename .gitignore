@@ -33,6 +33,7 @@ net/ZZ9000Net.device.map
 usb-poseidon/zzusbhw.device.map
 rtg/ZZ9000.card.map
 rtg/ZZ9000-debug.card.map
+rtg/ZZMigrateIcon
 mhi/mhizz9000.library.map
 ahi/driver/zz9000ax.audio.map
 ahi/driver/voice-test-stage/
@@ -53,6 +54,7 @@ installer/ZZ9000Installer/Tools/ZZNetStats
 installer/ZZ9000Installer/Tools/ZZDiag
 installer/ZZ9000Installer/Tools/ZZNetReady
 installer/ZZ9000Installer/Tools/ZZCapture
+installer/ZZ9000Installer/Tools/ZZMigrateIcon
 installer/ZZ9000Installer/Tools/aar-run
 installer/ZZ9000Installer/Tools/aar-run.info
 installer/ZZ9000Installer/Tools/zz9k-info

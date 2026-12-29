@@ -123,6 +123,55 @@ page, select **Output** and **Refresh**, then save the setting. Enable
 manages native output, remove any `ENVARC:ZZ9000-VCAP-800x600`,
 `ENVARC:ZZ9000-NS-VSYNC`, and `ENVARC:ZZ9000-NS-VSYNC-NTSC` overrides.
 
+### Picasso96 monitor ToolTypes
+
+With Picasso96 3.7 and P96Prefs 47.22 or newer, expand the ZZ9000 board
+to see the options in `ZZ9000.card` 2.17 or newer. Select a row to see
+its description under **Adjust Item**. On older versions, open Information on
+`Devs:Monitors/ZZ9000` in Workbench and edit the ToolTypes there.
+Save and reboot to apply changes.
+
+Leave an option unset to keep the driver's usual settings, including any
+`ENV:` or `ZZ9000.CFG` settings. The installer adds no new overrides.
+
+When you install the driver over an existing monitor, the installer runs
+`Tools/ZZMigrateIcon` to shorten three active ToolTypes for P96Prefs:
+
+| Old name | New name |
+| --- | --- |
+| `OFFSCREENBITMAPS` | `OFFSCREEN` |
+| `ZZ9000-NS-VSYNC-NTSC` | `ZZ9000-NS-NTSC` |
+| `ZZ9000-VCAP-800x600` | `ZZ9000-800x600` |
+
+The installer keeps the value, writing `YES` for a bare flag. If both
+names are active, it keeps the short one and removes the old one.
+Disabled entries in parentheses and `ENV:` names stay unchanged.
+If you copy the driver by hand, it reads both names with the same
+precedence. Rename old entries in Workbench before editing them in
+P96Prefs, which lists only the short names.
+
+| ToolType | What it controls |
+| --- | --- |
+| `ASYNCBLIT` | [Drawing behind the CPU](#picasso96-drawing-behind-the-cpu) on Zorro III. |
+| `OFFSCREEN` | Off-screen bitmaps in card memory on Zorro III. |
+| `VIDEOPIP` | Picture in picture. On Zorro III this needs off-screen bitmaps. |
+| `ZZ9000-BEAMSYNC` | [Scroll timing](#picasso96-scrolling) on Zorro III. Off by default. |
+| `ZZ9000-VBLANK` | [Hardware VBlank](#picasso96-hardware-vblank). Off by default. Check jumper J4 before enabling it. |
+| `VCAP` | Native video mode. Choose `720x576`, `CENTERED_1080P_60`, `CENTERED_1080P_50` or `CENTERED_1080P_MATCH`. |
+| `NSVSYNC` | Native video sync: `NO`, `PAL` or `NTSC`. |
+| `ZZ9000-800x600` | Legacy choice of `800x600` (yes) or `720x576` (no). `VCAP` takes precedence. |
+| `ZZ9000-NS-VSYNC` | Legacy PAL sync. |
+| `ZZ9000-NS-NTSC` | Legacy NTSC sync. Takes precedence over the PAL switch. `NSVSYNC` overrides both. |
+
+P96Prefs allows four choices for `VCAP`. When you save, it can remove
+a value that isn't on the list, even if you changed another option.
+If your icon uses `VCAP=800x600`, set `VCAP` to **Use default** and
+`ZZ9000-800x600` to **On** before saving. For other hand-entered
+`VCAP` or `NSVSYNC` values, select the matching option first.
+
+For a centered `VCAP` mode, remove all three sync ToolTypes. Even an
+explicit `NO` switches the driver out of centered mode.
+
 ### Picasso96 drawing behind the CPU
 
 On Zorro III, the card can answer a fill, copy, inversion or line before it has
