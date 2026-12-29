@@ -392,10 +392,9 @@ microSD card in another computer.
 
 The firmware download needs up to 4 MB free in `T:`. GitHub limits anonymous release
 queries to 60 per hour from one address; ZZTop reports when the limit is hit.
-After an online install ZZTop stores the release tag in
-`ENVARC:ZZTopFirmware`. ZZTop uses a saved stable tag to supply the patch
-level for old firmware that cannot report it. Installing a chosen file or
-restoring the previous firmware deletes the tag.
+On older cards that cannot report a patch level, **Latest** can still say
+`may be newer` after an update. The version installed on the SD card does
+not tell ZZTop which patch is running.
 
 ### Installing a file
 
@@ -466,6 +465,8 @@ Choose a file for a plain-text copy of the ZZTop version, running firmware
 and build, bus, Advanced controls setting, card features and module states.
 The report leaves out the MAC address and local paths. ZZTop does not send
 it anywhere. Copy the file to disk before rebooting if you save it in `RAM:`.
+If you replace a file, ZZTop writes the new report in the same drawer
+before moving the old file. Allow enough space for both.
 
 ## Settings file fields
 

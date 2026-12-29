@@ -10,6 +10,7 @@
 #include <proto/dos.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "board.h"
 #include "modules.h"
@@ -180,23 +181,52 @@ static BOOL write_report(BPTR out)
 	return write_modules(out);
 }
 
-void gt_save_report(void)
+/* AmigaDOS Rename cannot replace a file. Keep both versions on the
+ * destination volume until the new report has closed and moved into place. */
+static BOOL save_report(const char *path, BOOL replace)
 {
-	char path[256];
-	BPTR out;
+	char drawer[280], tmp[288], old[288];
+	BPTR lock, out;
 	BOOL ok = FALSE;
 
-	if (!gt_pick_save_path("Save report", path, sizeof(path)))
-		return;
-	gt_busy(TRUE);
-	out = Open((CONST_STRPTR)path, MODE_NEWFILE);
+	strcpy(drawer, path);
+	sprintf((char *)FilePart((CONST_STRPTR)drawer), "ZZTop-%08lx", (ULONG)path);
+	lock = CreateDir((CONST_STRPTR)drawer);
+	if (!lock)
+		return FALSE;
+	UnLock(lock);
+	sprintf(tmp, "%s/new", drawer);
+	sprintf(old, "%s/old", drawer);
+	out = Open((CONST_STRPTR)tmp, MODE_NEWFILE);
 	if (out) {
 		ok = write_report(out);
 		if (!Close(out))
 			ok = FALSE;
-		if (!ok)
-			DeleteFile((CONST_STRPTR)path);
 	}
+	if (ok && replace)
+		ok = Rename((CONST_STRPTR)path, (CONST_STRPTR)old);
+	if (ok) {
+		ok = Rename((CONST_STRPTR)tmp, (CONST_STRPTR)path);
+		if (replace && ok && !DeleteFile((CONST_STRPTR)old))
+			gt_ask("OK", "Report saved. Previous file kept at:\n%s", old);
+		if (replace && !ok && !Rename((CONST_STRPTR)old, (CONST_STRPTR)path))
+			gt_ask("OK", "Could not restore the previous file.\nIt is at:\n%s", old);
+	}
+	if (!ok)
+		DeleteFile((CONST_STRPTR)tmp);
+	DeleteFile((CONST_STRPTR)drawer);
+	return ok;
+}
+
+void gt_save_report(void)
+{
+	char path[256];
+	BOOL replace, ok;
+
+	if (!gt_pick_save_path("Save report", path, sizeof(path), &replace))
+		return;
+	gt_busy(TRUE);
+	ok = save_report(path, replace);
 	gt_busy(FALSE);
 	gt_status("%s", ok ? "Report saved." : "Could not write the report.");
 }

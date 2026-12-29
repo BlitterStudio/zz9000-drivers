@@ -267,13 +267,12 @@ static void download_progress(void *ctx, ULONG done, LONG total)
 }
 
 /* Report a completed BOOT.bin change and only then offer to restart. */
-static void finish_boot_change(enum boot_change change, const char *tag)
+static void finish_boot_change(enum boot_change change)
 {
 	const char *summary;
 
 	if (change == BOOT_UNCHANGED)
 		return;
-	fwonline_record_install(tag);
 	if (change != BOOT_RESTORED)
 		set_progress("Installed");
 
@@ -390,7 +389,7 @@ static void install(void)
 	if (gt_ask("Install|Cancel", "%s\nCurrent image kept as BOOT.bak.",
 		message) != 1)
 		return;
-	finish_boot_change(install_bundle(&bundle), NULL);
+	finish_boot_change(install_bundle(&bundle));
 }
 
 static int wait_keep_running(void *ctx)
@@ -642,7 +641,7 @@ static void update_online(void)
 	fwonline_remove_bundle(image);
 	if (choice == UPDATE_BOTH && change != BOOT_UNCHANGED)
 		run_installer(&pkg);
-	finish_boot_change(change, release.tag);
+	finish_boot_change(change);
 }
 
 /* Restore the card's backup firmware after user confirmation. */
@@ -667,7 +666,7 @@ static void restore(void)
 	update_gate();
 	forget_next_start();
 	if (st == FWUP_OK) {
-		finish_boot_change(BOOT_RESTORED, NULL);
+		finish_boot_change(BOOT_RESTORED);
 	} else {
 		snprintf(message, sizeof(message), "Firmware restore failed: %s (0x%04x)",
 			fwup_strerror(st), (unsigned)st);

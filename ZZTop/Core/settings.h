@@ -74,6 +74,7 @@ struct settings_state {
 	ULONG restart;           /* saved this session, awaiting restart */
 	BOOL live_capture;
 	BOOL sample_live;        /* edited sampling mode was acknowledged */
+	BOOL crop_live;          /* edited crop (both axes) was acknowledged */
 	UWORD env;               /* CFG_ENV_* currently present */
 	char env_mac[ZZCFG_MAC_CHARS + 3];  /* valid when CFG_ENV_MAC */
 	UWORD env_profile;       /* profile the native ENV switches select */

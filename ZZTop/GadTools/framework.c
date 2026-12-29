@@ -770,9 +770,13 @@ BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	return pick_path(title, pattern, path, path_size, FALSE);
 }
 
-BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size)
+BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size, BOOL *replace)
 {
+	struct FileInfoBlock *info;
 	BPTR lock;
+	BOOL file;
+
+	*replace = FALSE;
 
 	if (!pick_path(title, NULL, path, path_size, TRUE))
 		return FALSE;
@@ -783,8 +787,18 @@ BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size)
 		gt_ask("OK", "Cannot check the destination. Choose another file.");
 		return FALSE;
 	}
+	info = AllocDosObject(DOS_FIB, NULL);
+	file = info && Examine(lock, info) && info->fib_DirEntryType < 0 &&
+		!(info->fib_Protection & (FIBF_WRITE | FIBF_DELETE));
+	if (info)
+		FreeDosObject(DOS_FIB, info);
 	UnLock(lock);
-	return gt_ask("Replace|Cancel", "Replace the existing file?\n%s", path) == 1;
+	if (!file) {
+		gt_ask("OK", "Choose a file that can be replaced.");
+		return FALSE;
+	}
+	*replace = gt_ask("Replace|Cancel", "Replace the existing file?\n%s", path) == 1;
+	return *replace;
 }
 
 /* Nest an input-blocking requester and a V39 busy pointer. */

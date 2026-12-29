@@ -129,7 +129,7 @@ LONG gt_ask(const char *gadgets, const char *fmt, ...);
 /* A NULL pattern selects a drawer rather than a file. */
 BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	UWORD path_size);
-BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size);
+BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size, BOOL *replace);
 void gt_save_report(void);
 void gt_system_focus(BOOL mac);
 void gt_busy(BOOL busy);

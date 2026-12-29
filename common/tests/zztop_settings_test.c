@@ -238,8 +238,10 @@ static void test_capture_restart(void)
 		"framing without live controls needs a cold start");
 	cfg.live_capture = TRUE;
 	settings_set(CFG_SAMPLE, 1);
-	check(settings_restart_fields() == CFG_BIT(CFG_SAMPLE),
-		"staged sampling still needs a cold start");
+	check(settings_restart_fields() ==
+		(CFG_BIT(CFG_SAMPLE) | CFG_BIT(CFG_CROP_H)),
+		"live support alone applies neither sampling nor framing");
+	cfg.crop_live = TRUE;
 	cfg.sample_live = TRUE;
 	check(settings_restart_fields() == 0,
 		"confirmed sampling and live framing need no restart");
@@ -251,6 +253,67 @@ static void test_capture_restart(void)
 	card_status = ZZ_CFG_FILE_OK;
 	settings_load();
 	check(settings_restart_fields() == 0, "failed save leaves no reminder");
+}
+
+/* A profile path change clears a saved custom crop in the model only, even
+ * on a card with live controls; the card keeps it until a cold start. */
+static void test_staged_crop_reset_restart(void)
+{
+	const ULONG crop = CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V);
+
+	reset("videocap_crop_h = 10\nvideocap_crop_v = 20\n");
+	cfg.live_capture = TRUE;
+	settings_clear(CFG_CROP_H);
+	settings_clear(CFG_CROP_V);
+	check(settings_restart_fields() == crop,
+		"a staged crop reset needs a cold start");
+	check(settings_save() == FWUP_OK, "save the staged reset");
+	check(settings_restart_fields() == crop &&
+		strstr(settings_saved_message(), "off and on") != NULL,
+		"the saved reset still needs a cold start");
+
+	cfg.crop_live = TRUE;   /* Reset picture, acknowledged */
+	check(settings_restart_fields() == 0,
+		"a card running the saved framing owes no restart");
+	settings_reset(CFG_CROP_H);
+	check(settings_restart_fields() == crop,
+		"dropping an edit drops its acknowledgement");
+
+	settings_set(CFG_CROP_H, 30);
+	cfg.crop_live = TRUE;   /* acknowledged, V stays Automatic */
+	check(settings_save() == FWUP_OK, "save live framing");
+	check(settings_restart_fields() == 0,
+		"saving live framing ends the reminder on both axes");
+
+	settings_set(CFG_CROP_H, 40);
+	check(settings_save() == FWUP_OK, "save staged framing");
+	settings_set(CFG_CROP_H, 30);
+	check(settings_save() == FWUP_OK, "save the running value again");
+	check(settings_restart_fields() == 0,
+		"restoring the saved framing cancels its reminder");
+}
+
+/* Off is the default, so On then Off over an absent key owes no reboot,
+ * although the file now carries the key. */
+static void test_fast_ram_default_off_restart(void)
+{
+	reset("int2 = off\n");
+	settings_set(CFG_FAST_RAM, 1);
+	check(settings_save() == FWUP_OK, "save Fast RAM on");
+	check(settings_restart_fields() == CFG_BIT(CFG_FAST_RAM),
+		"enabling Fast RAM needs a reboot");
+	settings_set(CFG_FAST_RAM, 0);
+	check(settings_save() == FWUP_OK, "save Fast RAM off");
+	check(has_line(card, "fast_ram = off"), "Off stays explicit");
+	check(settings_restart_fields() == 0,
+		"back to the default cancels the reboot reminder");
+
+	reset("int2 = off\n");
+	settings_set(CFG_FAST_RAM, 0);
+	check(settings_dirty_count() == 1, "explicit Off over absent is dirty");
+	check(settings_save() == FWUP_OK, "save explicit Off");
+	check(settings_restart_fields() == 0,
+		"writing the default needs no reboot");
 }
 
 static void test_invalid_system_fields(void)
@@ -738,6 +801,8 @@ int main(void)
 {
 	test_dirty_tracks_value_not_touch();
 	test_capture_restart();
+	test_staged_crop_reset_restart();
+	test_fast_ram_default_off_restart();
 	test_invalid_system_fields();
 	test_save_merges_over_fresh_card();
 	test_untouched_absent_native_key_stays_absent();

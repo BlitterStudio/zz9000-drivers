@@ -57,8 +57,4 @@ BOOL fwonline_drivers(const char *tag, BPTR file,
 	const struct fwonline_hooks *hooks, BOOL *cancelled, char *msg,
 	ULONG size);
 
-/* Remember the release ZZTop just installed (ENV: and ENVARC:), or forget
- * it after a manual install or restore (tag NULL). */
-void fwonline_record_install(const char *tag);
-
 #endif /* ZZTOP_FWONLINE_H */

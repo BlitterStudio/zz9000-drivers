@@ -291,11 +291,13 @@ static BOOL geometry_apply(UWORD width, UWORD height, BOOL restoring,
 	return TRUE;
 }
 
-/* The card left the staged sample mode when a restore put another back. */
-static void note_sample_restored(ULONG raw)
+/* A restore put earlier framing back on the card, and maybe another sample
+ * mode than the staged one. */
+static void note_restored(ULONG raw)
 {
 	struct zz_vcap_control control;
 
+	cfg.crop_live = FALSE;
 	if (!zz_vcap_control_unpack(raw, &control) ||
 		control.sample != cfg.edit.videocap_sample)
 		cfg.sample_live = FALSE;
@@ -421,6 +423,7 @@ BOOL video_set_crop(UWORD h, BOOL hp, UWORD v, BOOL vp, char *msg, UWORD size)
 	control.crop_v_present = vp ? 1 : 0;
 	live.crop_touched = TRUE;
 	live.crop_confirmed = FALSE;
+	cfg.crop_live = FALSE;
 	live.crop_target = zz_vcap_control_pack(&control);
 	live.crop_target_valid = TRUE;
 	fe_wait_begin(&wait, &cancel);
@@ -437,6 +440,7 @@ BOOL video_set_crop(UWORD h, BOOL hp, UWORD v, BOOL vp, char *msg, UWORD size)
 	live.current = applied;
 	live.crop_confirmed = TRUE;
 	stage_crop(h, hp, v, vp);
+	cfg.crop_live = TRUE;
 	live.sweep_valid = FALSE;
 	write_live(msg, size, "Framing",
 		CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V));
@@ -590,7 +594,7 @@ BOOL video_set_profile(UWORD profile, char *msg, UWORD size)
 		}
 		live.current = applied;
 		live.crop_touched = FALSE;
-		note_sample_restored(applied.raw);
+		note_restored(applied.raw);
 	}
 	settings_set(CFG_PROFILE, profile);
 	/* Crop offsets belong to the capture grid they were measured on:
@@ -604,7 +608,10 @@ BOOL video_set_profile(UWORD profile, char *msg, UWORD size)
 		write_message(msg, size,
 			"Framing reset. Save, power off and on, then align.");
 	} else {
-		write_cold(msg, size, "Output", CFG_BIT(CFG_PROFILE));
+		/* An earlier path change may have left a crop reset staged. */
+		write_cold(msg, size, "Output", CFG_BIT(CFG_PROFILE) |
+			(cfg.crop_live ? 0 :
+			CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V)));
 	}
 	return TRUE;
 }
@@ -644,6 +651,7 @@ BOOL video_reset_automatic(char *msg, UWORD size)
 	control.crop_v_present = 0;
 	live.crop_touched = TRUE;
 	live.crop_confirmed = FALSE;
+	cfg.crop_live = FALSE;
 	live.crop_target = zz_vcap_control_pack(&control);
 	live.crop_target_valid = TRUE;
 	fe_wait_begin(&wait, &cancel);
@@ -679,6 +687,7 @@ BOOL video_reset_automatic(char *msg, UWORD size)
 	settings_clear(CFG_CROP_V);
 	settings_clear(CFG_WIDTH);
 	settings_clear(CFG_HEIGHT);
+	cfg.crop_live = TRUE;
 	if (live.domain != ZZ_VCAP_PHASE_NONE)
 		settings_clear(field);
 	live.sweep_valid = FALSE;
@@ -743,6 +752,7 @@ BOOL video_align(char *msg, UWORD size)
 			live.crop_touched = TRUE;
 			live.crop_confirmed = FALSE;
 			live.crop_target_valid = FALSE;
+			cfg.crop_live = FALSE;
 		}
 		return FALSE;
 	}
@@ -754,6 +764,7 @@ BOOL video_align(char *msg, UWORD size)
 	(void)video_snapshot(&live.current);
 	stage_crop(control.crop_h, control.crop_h_present, control.crop_v,
 		control.crop_v_present);
+	cfg.crop_live = TRUE;
 	live.sweep_valid = FALSE;
 	write_live(msg, size, "Alignment",
 		CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V));
@@ -919,7 +930,7 @@ BOOL video_revert(char *msg, UWORD size)
 			return FALSE;
 		}
 		live.current = applied;
-		note_sample_restored(applied.raw);
+		note_restored(applied.raw);
 	}
 	if (live.phase_touched && (!live.phase_anchor_valid ||
 		!phase_apply(live.phase_anchor, TRUE, msg, size)))
