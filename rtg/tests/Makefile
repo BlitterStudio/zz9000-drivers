@@ -70,7 +70,7 @@ $(BUILD_DIR)/beam_scroll_test: beam_scroll_test.c ../beam_scroll.h ../mode_timin
 	$(CC) -Wall -Wextra $(CFLAGS) -I.. -o $@ beam_scroll_test.c
 
 $(BUILD_DIR)/blitter_async_test: blitter_async_test.c ../blitter_async.h \
-		../tooltypes.h
+		../blitter_batch.h ../tooltypes.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Wall -Wextra -std=c99 $(CFLAGS) -I.. -o $@ blitter_async_test.c
 

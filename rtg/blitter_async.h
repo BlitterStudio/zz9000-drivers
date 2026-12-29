@@ -29,7 +29,8 @@
  *
  * sent goes up once before the register write and once after it, so an odd
  * sent means a submission is in progress and the write may still be to come.
- * drawn only ever holds an even value of sent.
+ * drawn only ever holds an even value of sent. For an operation sent through
+ * the ring (blitter_batch.h) the tag is the write meant here.
  *
  * A wait takes sent before it reads. An odd value differs from drawn, so it
  * reads every time, and it stores nothing: the write can follow its read. An
