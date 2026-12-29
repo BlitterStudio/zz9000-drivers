@@ -33,6 +33,12 @@ stops a slideshow in either view. Choose the delay in the Slideshow menu
 (default 5 seconds). Esc leaves fullscreen or closes the normal window.
 `Q` quits in either view.
 
+`DataType` in the title tells you how the viewer opened the file. On
+Zorro III, the ZZ9000 can still zoom and pan an opaque DataType picture
+if the DataType supplies RGB pixels and the Picasso96 screen matches the
+card's framebuffer. Masked and transparent pictures stay in software.
+The viewer also keeps the software bitmap in case a card draw fails.
+
 ## Build and package
 
 `sdk/build.sh` reads `SDK_REF` and uses `ZZ9000_SDK`, a sibling `zz9000-firmware/sdk` checkout, or a clone in `sdk/work/zz9000-firmware`. Unless `SDK_SKIP_BUILD=1`, it runs the SDK's `scripts/build-m68k-amigaos.sh` and `scripts/package-m68k-amigaos.sh --skip-build`, then copies the selected payloads to `sdk/out/` in installer layout. `SDK_REF` holds the pinned firmware commit.
