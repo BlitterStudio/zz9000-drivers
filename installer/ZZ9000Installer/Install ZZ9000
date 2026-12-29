@@ -512,7 +512,7 @@
 
          (copyfiles
             (prompt "Install the ZZ9000 SDK commands into C:")
-            (help "zz9k-info shows card and firmware details. zz9k-services lists the firmware services; zz9k-services --check-release runs the release check. zz9k-view shows JPEG, PNG and WebP pictures, zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives, all with help from the card. zz9k-blockstore manages the disk images ARM apps open as block stores. They need zz9k.library and firmware with SDK services.")
+            (help "zz9k-info shows card and firmware details. zz9k-services lists services. Use --check-release to check the release. zz9k-view zooms pictures and plays slideshows. It uses the card for JPEG, PNG and WebP and falls back to picture DataTypes. zz9k-mp3 tests MP3 decoding, zz9k-cryptobench measures encryption speed and zz9k-archive lists, tests and unpacks archives. zz9k-blockstore manages the disk images ARM apps open as block stores. Card services need zz9k.library and matching firmware.")
             (source "Tools")
             (pattern "zz9k-#?")
             (dest "C:")
