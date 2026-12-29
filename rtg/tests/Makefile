@@ -8,7 +8,8 @@ TARGETS := $(TARGET) $(BUILD_DIR)/p96_settings_test \
 	$(BUILD_DIR)/memory_layout_test $(BUILD_DIR)/videocap_mode_test \
 	$(BUILD_DIR)/mode_timing_test $(BUILD_DIR)/custom_modeline_test \
 	$(BUILD_DIR)/vblank_irq_test $(BUILD_DIR)/beam_scroll_test \
-	$(BUILD_DIR)/staging_test $(BUILD_DIR)/blitter_async_test
+	$(BUILD_DIR)/staging_test $(BUILD_DIR)/blitter_async_test \
+	$(BUILD_DIR)/tooltypes_test
 
 .PHONY: test zzpattern clean
 
@@ -25,6 +26,7 @@ test: $(TARGETS)
 	$(BUILD_DIR)/beam_scroll_test
 	$(BUILD_DIR)/staging_test
 	$(BUILD_DIR)/blitter_async_test
+	$(BUILD_DIR)/tooltypes_test
 
 $(TARGET): register_cache_test.c ../blitter_cache.h
 	@mkdir -p $(BUILD_DIR)
@@ -73,6 +75,10 @@ $(BUILD_DIR)/blitter_async_test: blitter_async_test.c ../blitter_async.h \
 		../blitter_batch.h ../tooltypes.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Wall -Wextra -std=c99 $(CFLAGS) -I.. -o $@ blitter_async_test.c
+
+$(BUILD_DIR)/tooltypes_test: tooltypes_test.c ../tooltypes.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -Wall -Wextra -std=c99 $(CFLAGS) -I.. -o $@ tooltypes_test.c
 
 $(BUILD_DIR)/staging_test: staging_test.c ../staging.h
 	@mkdir -p $(BUILD_DIR)

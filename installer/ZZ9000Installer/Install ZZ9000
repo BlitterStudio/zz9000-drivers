@@ -47,21 +47,20 @@
              (set #oldmajor (/ #oldver 65536))
              (set #oldminor (- #oldver (* #oldmajor 65536)))
 
-             (if (askbool (prompt "Replace the installed ZZ9000 graphics driver (ZZ9000.card)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
-                          (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer."))
-                 (copyfiles
-                    (prompt "Install ZZ9000.card into Libs:Picasso96")
-                    (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer.")
-                    (source "Libs/Picasso96/ZZ9000.card")
-                    (dest "Libs:Picasso96")))
+             (set #copycard
+                (askbool (prompt "Replace the installed ZZ9000 graphics driver (ZZ9000.card)?\n\nInstalled version: " #oldmajor "." #oldminor "\nNew version: " #newmajor "." #newminor)
+                         (help "ZZ9000.card needs firmware 2.9.0 or newer. Replacing it also updates three monitor ToolType names for P96Prefs, keeping your settings.")))
           )
-          (if (askbool (prompt "Install the ZZ9000 graphics driver (ZZ9000.card)?\n\nVersion: " #newmajor "." #newminor)
-                       (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer."))
-              (copyfiles
-                 (prompt "Install ZZ9000.card into Libs:Picasso96")
-                 (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer.")
-                 (source "Libs/Picasso96/ZZ9000.card")
-                 (dest "Libs:Picasso96"))))
+          (set #copycard
+             (askbool (prompt "Install the ZZ9000 graphics driver (ZZ9000.card)?\n\nVersion: " #newmajor "." #newminor)
+                      (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer."))))
+
+      (if #copycard
+          (copyfiles
+             (prompt "Install ZZ9000.card into Libs:Picasso96")
+             (help "ZZ9000.card is the Picasso96 driver for the ZZ9000. This version needs ZZ9000 firmware 2.9.0 or newer.")
+             (source "Libs/Picasso96/ZZ9000.card")
+             (dest "Libs:Picasso96")))
 
       (complete 10)
 
@@ -96,6 +95,13 @@
                (settooltype "BOARDTYPE"       "ZZ9000")
                (settooltype "FAKENATIVEMODES" "No")
                (settooltype "DISPLAYCHAIN"    "Yes"))
+
+            ; A retained older driver only understands the long names.
+            (if (and (and #zzmonexists #copycard)
+                     (and (not @pretend)
+                          (>= (getversion "Libs:Picasso96/ZZ9000.card") (+ (* 2 65536) 17))))
+                (if (<> 0 (run "Tools/ZZMigrateIcon Devs:Monitors/ZZ9000"))
+                    (message "Could not update the monitor ToolTypes for P96Prefs. ZZ9000.card still reads the old names. Check that Devs:Monitors/ZZ9000.info is writable and run the installer again.")))
          )
          (message "No ZZ9000 monitor file yet\n\nDevs:Monitors has no Altais or ZZ9000 monitor file, so Picasso96 cannot use the ZZ9000 driver yet. The installer carries on with the screen mode settings and the other drivers.\n\nTo finish the Picasso96 setup, run the Picasso96 installer and pick *Altais* as the graphics card. Then run this installer again: it turns the Altais monitor file into the ZZ9000 one and sets it up."))
 

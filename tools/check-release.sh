@@ -69,6 +69,7 @@ if [ "$quick" -eq 0 ]; then
     check_exec ZZDiag/ZZDiag
     check_exec ZZNetReady/ZZNetReady
     check_exec ZZCapture/ZZCapture
+    check_exec rtg/ZZMigrateIcon
 
     # SDK runtime payloads (sdk/build.sh).
     check_file sdk/out/Libs/zz9k.library
@@ -122,6 +123,7 @@ fi
 tracked_artifacts=$(
     for path in \
         rtg/ZZ9000.card \
+        rtg/ZZMigrateIcon \
         usb-poseidon/zzusbhw.device \
         net/ZZ9000Net.device \
         net/ZZ9000Net.device.68000 \

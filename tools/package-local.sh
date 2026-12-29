@@ -58,6 +58,8 @@ install -Dm755 net/ZZNetStats/ZZNetStats        "$inst/Tools/ZZNetStats"
 install -Dm755 ZZDiag/ZZDiag                    "$inst/Tools/ZZDiag"
 install -Dm755 ZZNetReady/ZZNetReady              "$inst/Tools/ZZNetReady"
 install -Dm755 ZZCapture/ZZCapture              "$inst/Tools/ZZCapture"
+# Run by the installer from its own drawer; never installed on the Amiga.
+install -Dm755 rtg/ZZMigrateIcon                "$inst/Tools/ZZMigrateIcon"
 make_guide ahi/README.md ahi
 make_guide usb-poseidon/README.md usb-poseidon
 make_guide ZZCapture/README.md ZZCapture

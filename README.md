@@ -63,7 +63,7 @@ and feature requirements.
 
 ## Matched firmware
 
-`ZZ9000.card` 2.16 needs firmware (`BOOT.bin`) 2.9.0 or newer. With older
+`ZZ9000.card` 2.17 needs firmware (`BOOT.bin`) 2.9.0 or newer. With older
 firmware it shows an alert and does not start. Install the firmware, its
 bitstream, `ZZ9000.card`, and the SDK payloads from the same release: the
 driver and the firmware must agree on where Picasso96 VRAM ends and
@@ -78,6 +78,9 @@ as PrismRTG, come with their own ZZ9000 driver. For Picasso96, the installer
 configures `Devs:Monitors/ZZ9000` with `BOARDTYPE=ZZ9000`,
 `FAKENATIVEMODES=No`, and `DISPLAYCHAIN=Yes`. Keep `DISPLAYCHAIN` enabled so
 the ZZ9000 can switch the native Amiga signal through its flicker fixer.
+
+With Picasso96 3.7 or newer, use P96Prefs to edit the
+[ZZ9000 monitor ToolTypes](installer/README.md#picasso96-monitor-tooltypes).
 
 Set `MASKEDBLITS=On` and `PLANAR2CHUNKY=On` in the P96 Preferences Editor for
 hardware-accelerated masked blits and planar conversion. Keep `BLITTER` on and
@@ -188,7 +191,7 @@ GitHub for a newer firmware release and install the complete bundle.
 | Area | Requirement or status |
 |---|---|
 | Base platform | `m68k-amigaos`, an MNT ZZ9000 Zorro II or Zorro III card, and Picasso96 for RTG graphics. |
-| RTG driver | `ZZ9000.card` 2.16 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
+| RTG driver | `ZZ9000.card` 2.17 needs firmware 2.9.0 or newer; see [Matched firmware](#matched-firmware). |
 | Drawing behind the CPU | On Zorro III, the driver uses the card's drawing queue and batches commands when the firmware supports it. The [installer manual](installer/README.md#picasso96-drawing-behind-the-cpu) covers compatibility and how to turn it off. |
 | Zorro II warm reset | `ZZ9000.card` 2.16 writes each blitter register at least once after a reset. Earlier versions could skip a write of 0 and leave a value from before the reset on the card. The fix is in the driver and needs no particular firmware. |
 | Zorro III writes | The **Safe**, **Fast** and **Fastest** choice in ZZTop 3.3 needs a Zorro III card whose firmware and bitstream have the `zorro3_write` setting. A bitstream that cannot run **Fastest** selects **Fast**, and firmware that does not know **Fastest** keeps its current level. See [Zorro III writes](ZZTop/README.md#zorro-iii-writes). |

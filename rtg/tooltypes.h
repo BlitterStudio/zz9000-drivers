@@ -5,6 +5,15 @@
 
 #include <stddef.h>
 
+/* ToolTypes with a shorter name since ZZ9000.card 2.17, and the names they had
+ * before, which monitor icons may still carry. */
+#define ZZ_TT_OFFSCREEN     "OFFSCREEN"
+#define ZZ_TT_OFFSCREEN_OLD "OFFSCREENBITMAPS"
+#define ZZ_TT_NTSC          "ZZ9000-NS-NTSC"
+#define ZZ_TT_NTSC_OLD      "ZZ9000-NS-VSYNC-NTSC"
+#define ZZ_TT_800           "ZZ9000-800x600"
+#define ZZ_TT_800_OLD       "ZZ9000-VCAP-800x600"
+
 /* No "inline": GCC would then copy the matching into InitCard once for every
  * ToolType it looks up. */
 #define ZZ_TOOLTYPE_FN static __attribute__((unused))
@@ -63,6 +72,15 @@ ZZ_TOOLTYPE_FN const char *tooltype_value(char **tool_types, const char *name) {
 	}
 
 	return NULL;
+}
+
+/* The value of a renamed ToolType. The new name wins wherever it stands in the
+ * icon, also without a value. */
+ZZ_TOOLTYPE_FN const char *tooltype_value_renamed(char **tool_types,
+		const char *name, const char *old_name) {
+	const char *value = tooltype_value(tool_types, name);
+
+	return value ? value : tooltype_value(tool_types, old_name);
 }
 
 ZZ_TOOLTYPE_FN int value_is_false(const char *value) {

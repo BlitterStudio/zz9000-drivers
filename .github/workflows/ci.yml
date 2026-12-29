@@ -115,6 +115,12 @@ jobs:
           name: ZZ9000.card
           path: rtg/ZZ9000.card
           if-no-files-found: error
+      # rtg/build.sh builds it with the card; the installer runs it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ZZMigrateIcon
+          path: rtg/ZZMigrateIcon
+          if-no-files-found: error
       - name: Build ZZ9000.card (debug/probe, KPrintF via Sashimi)
         run: |
           tools/amiga-docker.sh rtg sh -c '
@@ -581,6 +587,7 @@ jobs:
           install -Dm755 artifacts/ZZDiag/ZZDiag                       "$INST/Tools/ZZDiag"
           install -Dm755 artifacts/ZZNetReady/ZZNetReady               "$INST/Tools/ZZNetReady"
           install -Dm755 artifacts/ZZCapture/ZZCapture                 "$INST/Tools/ZZCapture"
+          install -Dm755 artifacts/ZZMigrateIcon/ZZMigrateIcon         "$INST/Tools/ZZMigrateIcon"
           # Amiga-side manuals ship as AmiGuide databases generated from
           # the canonical Markdown sources — raw .md has no Amiga reader.
           # Sibling names must cover the full drawer doc set so

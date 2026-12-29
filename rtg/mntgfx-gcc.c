@@ -30,6 +30,7 @@
 #include <clib/debug_protos.h>
 #include <devices/inputevent.h>
 #include <hardware/intbits.h>
+#include <utility/tagitem.h>
 #include <string.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -94,13 +95,13 @@ struct Library *UtilityBase = NULL;
 #define __saveds__
 
 #define DEVICE_VERSION 2
-#define DEVICE_REVISION 16
+#define DEVICE_REVISION 17
 #define REQUIRED_FW_VERSION_MAJOR 2
 #define REQUIRED_FW_VERSION_MINOR 9
 #define DEVICE_PRIORITY 0
 #define DEVICE_ID_STRING "$VER: ZZ9000.card+blitter " XSTR(DEVICE_VERSION) "." XSTR(DEVICE_REVISION) " " DEVICE_DATE
 #define DEVICE_NAME "ZZ9000.card"
-#define DEVICE_DATE "(27.12.2026)"
+#define DEVICE_DATE "(30.12.2026)"
 
 int __attribute__((no_reorder)) _start()
 {
@@ -182,6 +183,78 @@ char dummies[128];
  * never against b->MemorySize. */
 #define ZZ_CHIP_DATA_CARD_WINDOW 0
 #define MNT_MANUFACTURER 0x6d6e
+
+/* P96CardDevelop 3.7, PrivateInclude/gestalt.h (Individual Computers).
+ * rtg.library scans the loaded driver for "$InfoTags:" followed by a NUL
+ * and padding to the next even address. Each TTNAME starts a new option.
+ * Keep the cookie and relocatable tags together even without a C caller. */
+#define TAG_GESTALT_LOCALE            (TAG_USER + 0x300)
+#define TAG_GESTALT_LOCALE_VERSION    (TAG_USER + 0x301)
+#define TAG_GESTALT_TTNAME_ID         (TAG_USER + 0x420)
+#define TAG_GESTALT_TT_SELECTION0_ID  (TAG_USER + 0x430)
+#define TAG_GESTALT_AUTOCONF_ID       (TAG_USER + 0x260)
+#define TAG_GESTALT_TTNAME            (TAG_USER + 0x220)
+#define TAG_GESTALT_TTNAME_DESCRIPTION (TAG_USER + 0x320)
+#define TAG_GESTALT_TTTYPE            (TAG_USER + 0x221)
+#define TAG_GESTALT_TT_BOOL_DEFAULT   (TAG_USER + 0x250)
+#define TAG_GESTALT_TT_SELECTION0     (TAG_USER + 0x230)
+#define TAG_GESTALT_TT_SELECTION0_DESCRIPTION (TAG_USER + 0x330)
+#define GESTALT_TT_BOOLEAN   0
+#define GESTALT_TT_SELECTION 1
+
+#define TT_OPTION(id, key, label, type) \
+	{ TAG_GESTALT_TTNAME, (ULONG)(key) }, \
+	{ TAG_GESTALT_TTNAME_ID, (id) }, \
+	{ TAG_GESTALT_TTNAME_DESCRIPTION, (ULONG)(label) }, \
+	{ TAG_GESTALT_TTTYPE, (type) }
+#define TT_BOOL(id, key, label, value) \
+	TT_OPTION(id, key, label, GESTALT_TT_BOOLEAN), \
+	{ TAG_GESTALT_TT_BOOL_DEFAULT, (value) }
+#define TT_CHOICE(id, index, value, label) \
+	{ TAG_GESTALT_TT_SELECTION0 + (index), (ULONG)(value) }, \
+	{ TAG_GESTALT_TT_SELECTION0_ID + (index), (id) }, \
+	{ TAG_GESTALT_TT_SELECTION0_DESCRIPTION + (index), (ULONG)(label) }
+
+static const struct {
+	char cookie[12];
+	struct TagItem tags[];
+} zz_info_tags __attribute__((used, no_reorder)) = {
+	"$InfoTags:",
+	{
+		/* Without distinct message IDs, P96Prefs 47.22 shows blank
+		 * labels instead of the English descriptions. */
+		{ TAG_GESTALT_LOCALE, (ULONG)"ZZ9000.card.catalog" },
+		{ TAG_GESTALT_LOCALE_VERSION, 1 },
+		{ TAG_GESTALT_AUTOCONF_ID, (MNT_MANUFACTURER << 16) | ZZ9000_PRODUCT_Z3 },
+		{ TAG_GESTALT_AUTOCONF_ID, (MNT_MANUFACTURER << 16) | ZZ9000_PRODUCT_Z2 },
+		TT_BOOL(1, "ASYNCBLIT", "Async blits (Z3)", TRUE),
+		TT_BOOL(2, ZZ_TT_OFFSCREEN, "Off-screen bitmaps (Z3)", TRUE),
+		TT_BOOL(3, "VIDEOPIP", "Picture in picture", TRUE),
+		TT_BOOL(4, "ZZ9000-BEAMSYNC", "Reduce scroll tearing (Z3)", FALSE),
+		TT_BOOL(5, "ZZ9000-VBLANK", "VBlank IRQ: check J4 first", FALSE),
+
+		/* P96Prefs 47.22 treats STRING as monitor placement and shows
+		 * the fourth choice verbatim. The legacy switch covers 800x600. */
+		TT_OPTION(6, "VCAP", "Native video mode", GESTALT_TT_SELECTION),
+		TT_CHOICE(7, 0, "CENTERED_1080P_60", "Centered 60 Hz"),
+		TT_CHOICE(8, 1, "CENTERED_1080P_50", "Centered 50 Hz"),
+		TT_CHOICE(9, 2, "CENTERED_1080P_MATCH", "Centered source sync"),
+		TT_CHOICE(10, 3, "720x576", "720x576"),
+		TT_OPTION(11, "NSVSYNC", "Native video sync", GESTALT_TT_SELECTION),
+		TT_CHOICE(12, 0, "NO", "Off"),
+		TT_CHOICE(13, 1, "PAL", "PAL"),
+		TT_CHOICE(14, 2, "NTSC", "NTSC"),
+		TT_BOOL(15, ZZ_TT_800, "Legacy 800x600 capture", TRUE),
+		TT_BOOL(16, "ZZ9000-NS-VSYNC", "Legacy PAL sync", FALSE),
+		TT_BOOL(17, ZZ_TT_NTSC, "Legacy NTSC sync", FALSE),
+		{ TAG_DONE, 0 }
+	}
+};
+
+#undef TT_CHOICE
+#undef TT_BOOL
+#undef TT_OPTION
+
 #define RGBFMT_BIT(format) (1UL << (format))
 #define ZZ_RGBFMT_NONE     0
 #define ZZ_RGBFMT_CLUT     1
@@ -361,7 +434,8 @@ static BOOL env_flag_exists(struct DOSBase *DOSBase, const char *name) {
 }
 
 static LONG tooltype_vcap_mode(char **tool_types, LONG current) {
-	const char *value = tooltype_value(tool_types, "ZZ9000-VCAP-800x600");
+	const char *value = tooltype_value_renamed(tool_types,
+		ZZ_TT_800, ZZ_TT_800_OLD);
 	if (value)
 		current = value_is_false(value) ? ZZ_VMODE_720x576 : ZZ_VMODE_800x600;
 
@@ -399,7 +473,7 @@ static LONG tooltype_nonstandard_vsync(char **tool_types, LONG current) {
 	if (value)
 		current = value_is_false(value) ? 0 : 1;
 
-	value = tooltype_value(tool_types, "ZZ9000-NS-VSYNC-NTSC");
+	value = tooltype_value_renamed(tool_types, ZZ_TT_NTSC, ZZ_TT_NTSC_OLD);
 	if (value)
 		current = value_is_false(value) ? 0 : 2;
 
@@ -471,7 +545,7 @@ static void apply_card_settings(struct BoardInfo *b, char **tool_types) {
 	if (zz_vcap_mode_is_centered(
 			(UWORD)b->CardData[ZZ_CARD_DATA_VCAP_MODE]) &&
 		(tooltype_value(tool_types, "ZZ9000-NS-VSYNC") ||
-		 tooltype_value(tool_types, "ZZ9000-NS-VSYNC-NTSC") ||
+		 tooltype_value_renamed(tool_types, ZZ_TT_NTSC, ZZ_TT_NTSC_OLD) ||
 		 tooltype_value(tool_types, "NSVSYNC")))
 		b->CardData[ZZ_CARD_DATA_VCAP_MODE] = ZZ_VMODE_800x600;
 	b->CardData[ZZ_CARD_DATA_NSVSYNC] = tooltype_nonstandard_vsync(
@@ -1268,11 +1342,12 @@ int __attribute__((used)) InitCard(__REGA0(struct BoardInfo* b), __REGA1(char **
 	 * would leak VRAM on every bitmap free. Kill switch on capable
 	 * firmware: ENV:ZZ9000-NO-OFFSCREEN, the ZZ9000.CFG
 	 * offscreen_bitmaps key (both read in FindCard), or the
-	 * OFFSCREENBITMAPS tooltype, which wins over both. */
+	 * OFFSCREEN tooltype, which wins over both. */
 	{
 		UWORD fwrev = ((volatile uint16_t*)b->RegisterBase)[0xC0/2];
 		BOOL offscreen = (BOOL)b->CardData[ZZ_CARD_DATA_OFFSCREEN_BITMAPS];
-		const char *value = tooltype_value(tool_types, "OFFSCREENBITMAPS");
+		const char *value = tooltype_value_renamed(tool_types,
+			ZZ_TT_OFFSCREEN, ZZ_TT_OFFSCREEN_OLD);
 		if (value)
 			offscreen = !value_is_false(value);
 		Forbid();
