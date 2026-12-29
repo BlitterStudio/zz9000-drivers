@@ -68,7 +68,8 @@ ZZTOP_LAYOUT_TARGET := $(BUILD_DIR)/zztop_layout_test
 FW_RELEASE_TARGET := $(BUILD_DIR)/fw_release_test
 FW_RELEASE_SOURCES := fw_release_test.c $(COMMON_DIR)/fw_release.c \
 	$(COMMON_DIR)/miniz/miniz_tinfl.c
-FW_RELEASE_DEPS := $(COMMON_DIR)/fw_release.h $(COMMON_DIR)/miniz/miniz.h \
+FW_RELEASE_DEPS := $(COMMON_DIR)/fw_release.h $(COMMON_DIR)/fw_identity.h \
+	$(COMMON_DIR)/miniz/miniz.h \
 	$(COMMON_DIR)/../include/zz9000_capture_calibration.h
 
 .PHONY: test clean

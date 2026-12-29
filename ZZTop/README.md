@@ -19,7 +19,7 @@ When it does not fit below the screen's title bar, it opens over the lower
 part of that bar and ends on the last line of the screen. On a screen too
 short for its font, ZZTop does not open and says how many lines are missing.
 
-`asl.library` is needed only when choosing a firmware file. **Check online**
+`asl.library` opens the firmware file and driver drawer requesters. **Check online**
 needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
 without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
 `zz9k.library` is optional, but the audio controls need its advertised audio
@@ -137,8 +137,7 @@ The page also provides these live controls:
 
 | Control | Action |
 |---|---|
-| **Scanlines** | Selects `Off`, `Classic`, `Soft`, or `Gradient`. |
-| **Darken** | Selects `Odd lines` or `Even lines`. |
+| **Scanlines** | Choose `Off`, `Classic`, `Soft`, or `Gradient` on the left. On the right, choose `Darken odd lines` or `Darken even lines` for the selected style. |
 | **Gamma** | Sets the output gamma `0.20`–`5.00` in `0.05` steps while you drag; the readout shows the value, or `Off` at `1.00`. Save writes `gamma = x.xx`, including an explicit `1.00` once you have moved it. The slider is disabled and reads `Not available` when the firmware or the loaded bitstream has no gamma LUT. |
 | **Picture** | Reports the current framing and sampling state. |
 | **Align picture...** | Opens a native PAL or NTSC Hires calibration screen. Arrow keys move one step, Shift plus an arrow moves 16 steps, Enter keeps the position, and Escape restores the position from before the screen opened. |
@@ -274,9 +273,17 @@ The Firmware page shows the installed firmware version and update-protocol
 status. Firmware that reports its patch level shows three numbers, such as
 `2.8.1`; older firmware shows `2.8`. When the firmware reports a build id, the
 12 hex digits of the source revision it was built from, the id follows the
-version, as in `3.0.0, build e584154ba767`. ` (modified)` after the id means
-the firmware was built from a source tree with local changes. The Status page
-shows the same text.
+version. For a known release candidate both **Status** and **Installed** show
+the RC number, for example `3.0.0-rc2, build 3712cca5d9d7`. This is the
+image running on the card. Installing another image does not change it until
+the card restarts. A warm Amiga reset leaves the card running.
+
+ZZTop recognises candidates by their exact build id, starting with 3.0.0-rc2.
+RC1 did not report an id. For a newer RC downloaded by ZZTop, it remembers
+the tag under `ENVARC:ZZTopRC-<build id>` after verifying the bundle. This
+lets ZZTop identify that RC even before you update the drivers. An unknown
+build shows no RC number. ` (modified)` means the firmware was built with
+local changes.
 
 The support line reads `Firmware accepts and verifies updates.` when the
 firmware checks transfer CRCs, and `Firmware accepts updates; no CRC check.`
@@ -291,23 +298,56 @@ with nothing installed. The checks and limits are described under
    build the card is running when the firmware identifies it (2.8 or later);
    otherwise it selects the plain Zorro II or Zorro III build. The A500 and
    A500+ builds are interchangeable.
-2. Select **Check online**. ZZTop reads the latest firmware release from
-   GitHub and shows it under **Latest**.
-3. Select **Download and install** and confirm. ZZTop downloads the release
-   archive, extracts `BOOT.bin` and direct `ZZ9K/*.ZZM` entries to a bounded
-   temporary drawer in `T:`, and verifies `BOOT.bin` plus each module header
-   and image SHA-256. It uploads modules first and `BOOT.bin` last, then
-   removes the temporary drawer. Escape or the close gadget cancels the
-   download.
-4. Follow [Restarting after a firmware update](#restarting-after-a-firmware-update).
-5. If the previous firmware lacked `ZZ_FW_CAP_FWUP_MODULE_DIR`, run the
-   install again after restarting to add the optional modules.
+2. Tick **Include Release Candidates** to check for test releases as well as
+   stable releases. The box is off by default. ZZTop remembers your choice
+   in `ENVARC:ZZTopIncludeRC`.
+3. Select **Check online**. **Latest** shows the GitHub release tag.
+   For the same version, RC3 follows RC2 and the final release follows all
+   candidates. Changing **Board** or **Include Release Candidates** clears
+   the result.
+4. Select **Download and install**. Choose **Both** for firmware and drivers,
+   **Firmware only** to keep your current drivers, or **Drivers only** if you
+   already updated the card. Only the drivers are offered if the card cannot
+   update from AmigaOS or the release has no image for the selected board.
+5. For drivers, choose where to unpack the package. Allow space for both the
+   archive and its contents (about 26 MB for 3.0.0-rc3). ZZTop starts the
+   normal [Installer](../installer/README.md) so you can choose components.
+   After installing drivers, reboot the Amiga.
+6. If you also updated firmware, follow
+   [Restarting after a firmware update](#restarting-after-a-firmware-update)
+   instead of a normal reboot. If the previous firmware could not install
+   modules, repeat **Firmware only** after restarting.
+
+ZZTop uses `C:zz9k-archive` from the [SDK tools](../sdk/README.md) to
+unpack drivers. It uses the ZZ9000's LHA decoder when available and the
+Amiga CPU for files the card cannot decode. If you skipped the SDK tools,
+ZZTop can use `C:LhA` instead. You need only one of these commands, plus
+AmigaOS Installer in `SYS:System`, `C:` or `SYS:Utilities`.
+
+ZZTop downloads the drivers with the exact firmware release
+tag, including the candidate number. It checks the archive's size and
+SHA-256 against GitHub before unpacking it in a new `ZZTop-<tag>-<number>`
+drawer. It removes the archive but keeps the unpacked files. To run Installer
+again, open `zz9000-drivers-<tag>/ZZ9000Installer/Install ZZ9000` inside
+that drawer. Delete the drawer when you no longer need it.
+
+With **Both**, ZZTop prepares both packages before writing to the card.
+Escape or the close gadget cancels a download. If a download or extraction
+fails, ZZTop does not flash the card. If the firmware install fails, ZZTop
+does not start Installer. Once Installer opens, cancelling it will not undo
+the firmware update. ZZTop waits for Installer to close before offering a
+restart.
+
+For firmware, ZZTop extracts `BOOT.bin` and direct `ZZ9K/*.ZZM` entries
+into a temporary drawer in `T:` and verifies `BOOT.bin` plus each module
+header and image SHA-256. It uploads modules first and `BOOT.bin` last,
+then removes the temporary drawer.
 
 ZZTop looks for AmiSSL when the Firmware page is first shown. It opens
 `amisslmaster.library` version 6, which AmiSSL 6.1 and later provide and
 AmiSSL 5 does not, and closes it again. If it is missing, **Check online** is
 disabled and **Latest** reads `Needs AmiSSL 6.1 or later`. **Download and
-install** needs a successful check, so it stays disabled too. Choosing a file
+install** stays disabled until a successful check. Choosing a file
 and restoring the previous firmware do not use AmiSSL. A missing TCP/IP stack
 is not detected in advance, because one can start after ZZTop; **Check
 online** then fails with `No TCP/IP stack is running`.
@@ -319,10 +359,12 @@ online** then fails with `No TCP/IP stack is running`.
 | `update available` | The release is newer than the installed firmware. |
 | `installed` | The installed firmware is the latest release. |
 | `may be newer` | The card cannot report its patch level and the release is a patch release of the same `major.minor`. |
-| `older than installed` | The card runs a newer development build. |
+| `older than installed` | The card runs a newer version, for example an RC of the next release when checking stable releases only. |
+| `running RC unknown` | The version numbers match the RC, but ZZTop does not recognise the running build id. It cannot tell which is newer. |
 | `pre-release build installed` | The latest release is 3.0.0 or later and has the installed version number, but the card reports no build id. The card runs a pre-release build of that version, and **Download and install** installs the release. |
 
-Pre-releases are never offered. The archive's `ZZ9000.CFG` is not installed;
+An RC needs the matching drivers. ZZTop skips other kinds of pre-release.
+The archive's `ZZ9000.CFG` is not installed;
 the card keeps its own settings file. ZZTop refuses an image for the other
 Zorro bus and asks again before installing a build other than the running
 one. Firmware older than 2.8 cannot report its build, so ZZTop then asks
@@ -330,12 +372,12 @@ before installing anything other than the plain Zorro II or Zorro III build.
 A build for the wrong machine may not start, and recovery then needs the
 microSD card in another computer.
 
-The download needs up to 4 MB free in `T:`. GitHub limits anonymous release
+The firmware download needs up to 4 MB free in `T:`. GitHub limits anonymous release
 queries to 60 per hour from one address; ZZTop reports when the limit is hit.
 After an online install ZZTop stores the release tag in
-`ENVARC:ZZTopFirmware`, so firmware that cannot report its patch level still
-compares exactly after the next boot. Installing a chosen file or restoring
-the previous firmware deletes it.
+`ENVARC:ZZTopFirmware`. ZZTop uses a saved stable tag to supply the patch
+level for old firmware that cannot report it. Installing a chosen file or
+restoring the previous firmware deletes the tag.
 
 ### Installing a file
 

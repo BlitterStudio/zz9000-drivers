@@ -31,6 +31,10 @@ the card's shared-memory layout before SDK services start.
 
 ## Install from a release
 
+If you already have ZZTop 3.4 or newer, [update online](ZZTop/README.md#updating-online)
+to get firmware and matching drivers together or just the drivers.
+For a first installation or a manual update:
+
 1. Download `zz9000-drivers-<tag>.lha` from
    [Releases](https://github.com/BlitterStudio/zz9000-drivers/releases).
 2. Unpack it on the Amiga.

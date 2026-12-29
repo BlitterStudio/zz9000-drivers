@@ -19,8 +19,8 @@
 
 #include <exec/types.h>
 
-#define ZZTOP_RELEASE "3.3"
-#define ZZTOP_DATE    "27.12.2026"
+#define ZZTOP_RELEASE "3.4"
+#define ZZTOP_DATE    "29.12.2026"
 
 /* Pending-change summary across every model, for the status bar, the
  * Save/Revert buttons and the Quit decision. */

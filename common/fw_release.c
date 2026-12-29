@@ -15,8 +15,8 @@
 
 /* --- Versions ----------------------------------------------------------- */
 
-/* Parse one decimal component 0..255 ending at `end` ('.' or NUL). */
-static const char *parse_part(const char *s, char end, unsigned *out)
+/* Parse one decimal component 0..255; returns the first byte after it. */
+static const char *parse_part(const char *s, unsigned *out)
 {
     unsigned value = 0;
     int digits = 0;
@@ -27,10 +27,10 @@ static const char *parse_part(const char *s, char end, unsigned *out)
             return NULL;
         s++;
     }
-    if (!digits || *s != end)
+    if (!digits)
         return NULL;
     *out = value;
-    return end ? s + 1 : s;
+    return s;
 }
 
 int fwrel_parse_tag(const char *tag, struct fwrel_version *out)
@@ -39,11 +39,23 @@ int fwrel_parse_tag(const char *tag, struct fwrel_version *out)
 
     if (!tag || tag[0] != 'v')
         return 0;
-    tag = parse_part(tag + 1, '.', &v.major);
-    if (tag) tag = parse_part(tag, '.', &v.minor);
-    if (tag) tag = parse_part(tag, '\0', &v.patch);
+    tag = parse_part(tag + 1, &v.major);
+    if (!tag || *tag != '.')
+        return 0;
+    tag = parse_part(tag + 1, &v.minor);
+    if (!tag || *tag != '.')
+        return 0;
+    tag = parse_part(tag + 1, &v.patch);
     if (!tag)
         return 0;
+    v.rc = 0;
+    if (*tag) {
+        if (strncmp(tag, "-rc", 3) != 0)
+            return 0;
+        tag = parse_part(tag + 3, &v.rc);
+        if (!tag || *tag || !v.rc)
+            return 0;
+    }
     *out = v;
     return 1;
 }
@@ -67,9 +79,14 @@ enum fwrel_compare fwrel_compare(const struct fwrel_version *installed,
     } else if (latest->patch < installed->patch) {
         return FWREL_INSTALLED_NEWER;
     }
+    if (installed->rc && latest->rc != installed->rc)
+        return !latest->rc || latest->rc > installed->rc ?
+            FWREL_NEWER : FWREL_INSTALLED_NEWER;
     if (!build_id_known && latest->major >= 3)
         return FWREL_PRERELEASE;
-    return FWREL_UP_TO_DATE;
+    /* An installed release is ahead of its candidates. */
+    return latest->rc != installed->rc ?
+        FWREL_INSTALLED_NEWER : FWREL_UP_TO_DATE;
 }
 
 /* --- Board variants ------------------------------------------------------ */
@@ -171,6 +188,8 @@ static int scan_string(const char *json, size_t len, size_t *pos,
 
     while (i < len) {
         char c = json[i++];
+        if ((unsigned char)c < ' ')
+            return 0;
         if (c == '"') {
             if (out) {
                 if (n < size) out[n] = '\0';
@@ -194,8 +213,17 @@ static int scan_string(const char *json, size_t len, size_t *pos,
     return 0;
 }
 
-int fwrel_json_top_string(const char *json, size_t len, const char *key,
-                          char *out, size_t size)
+static size_t skip_blanks(const char *json, size_t len, size_t i)
+{
+    while (i < len && (json[i] == ' ' || json[i] == '\t' ||
+                       json[i] == '\r' || json[i] == '\n'))
+        i++;
+    return i;
+}
+
+/* Offset of the value of top-level `key` in a JSON object; `len` when the
+ * stored text does not hold it. */
+static size_t top_value(const char *json, size_t len, const char *key)
 {
     size_t i = 0;
     int depth = 0;
@@ -212,34 +240,45 @@ int fwrel_json_top_string(const char *json, size_t len, const char *key,
         } else if (c == '"') {
             size_t start = i + 1;
             int ok = 1;
-            int is_key;
             size_t j;
 
             if (!scan_string(json, len, &i, NULL, 0, &ok))
-                return 0;
+                return len;
             /* A string followed by ':' is a key. */
-            j = i;
-            while (j < len && (json[j] == ' ' || json[j] == '\t' ||
-                               json[j] == '\r' || json[j] == '\n'))
-                j++;
-            is_key = j < len && json[j] == ':';
-            if (!is_key || depth != 1 || i - start - 1 != key_len ||
+            j = skip_blanks(json, len, i);
+            if (j >= len || json[j] != ':' || depth != 1 ||
+                i - start - 1 != key_len ||
                 memcmp(json + start, key, key_len) != 0)
                 continue;
-            j++;
-            while (j < len && (json[j] == ' ' || json[j] == '\t' ||
-                               json[j] == '\r' || json[j] == '\n'))
-                j++;
-            if (j >= len || json[j] != '"')
-                return 0;
-            if (!scan_string(json, len, &j, out, size, &ok))
-                return 0;
-            return ok;
+            return skip_blanks(json, len, j + 1);
         } else {
             i++;
         }
     }
-    return 0;
+    return len;
+}
+
+int fwrel_json_top_string(const char *json, size_t len, const char *key,
+                          char *out, size_t size)
+{
+    size_t i = top_value(json, len, key);
+    int ok = 1;
+
+    if (i >= len || json[i] != '"')
+        return 0;
+    return scan_string(json, len, &i, out, size, &ok) && ok;
+}
+
+/* The boolean value of top-level `key`: 1, 0, or -1 when not stored. */
+static int top_bool(const char *json, size_t len, const char *key)
+{
+    size_t i = top_value(json, len, key);
+
+    if (len - i >= 4 && memcmp(json + i, "true", 4) == 0)
+        return 1;
+    if (len - i >= 5 && memcmp(json + i, "false", 5) == 0)
+        return 0;
+    return -1;
 }
 
 int fwrel_json_has_string(const char *json, size_t len, const char *value)
@@ -276,22 +315,157 @@ void fwrel_json_buf_add(struct fwrel_json_buf *b, const uint8_t *data,
     b->len += len;
 }
 
+static int release_has_asset(const struct fwrel_json_buf *b, const char *tag,
+                             int variant)
+{
+    char asset[96];
+
+    return fwrel_asset_name(tag, variant, asset, sizeof(asset)) &&
+           fwrel_json_has_string(b->data, b->len, asset);
+}
+
 enum fwrel_release_result fwrel_release_read(const struct fwrel_json_buf *b,
                                              int variant, char *tag,
                                              size_t tag_size,
                                              struct fwrel_version *version,
                                              int *asset_listed)
 {
-    char asset[96];
-
     *asset_listed = 0;
     if (!fwrel_json_top_string(b->data, b->len, "tag_name", tag, tag_size))
         return b->cut ? FWREL_RELEASE_TOO_LARGE : FWREL_RELEASE_NO_TAG;
-    if (!fwrel_parse_tag(tag, version))
+    if (!fwrel_parse_tag(tag, version) || version->rc)
         return FWREL_RELEASE_BAD_TAG;
-    *asset_listed = fwrel_asset_name(tag, variant, asset, sizeof(asset)) &&
-                    fwrel_json_has_string(b->data, b->len, asset);
+    *asset_listed = release_has_asset(b, tag, variant);
     if (b->cut && !*asset_listed)
+        return FWREL_RELEASE_TOO_LARGE;
+    return FWREL_RELEASE_OK;
+}
+
+enum {
+    LIST_OPEN,    /* before the array */
+    LIST_ITEM,    /* an object or the end of the array */
+    LIST_NEXT,    /* a comma or the end of the array */
+    LIST_OBJECT,
+    LIST_END,
+    LIST_BAD
+};
+
+void fwrel_list_init(struct fwrel_list *list, char *storage, size_t size,
+                     int variant)
+{
+    memset(list, 0, sizeof(*list));
+    list->object.data = storage;
+    list->object.size = size;
+    list->variant = variant;
+}
+
+/* One release object is stored: keep it if it is the highest so far. */
+static void list_take(struct fwrel_list *list)
+{
+    const char *json = list->object.data;
+    size_t len = list->object.len;
+    char tag[sizeof(list->tag)];
+    struct fwrel_version version;
+    int draft, prerelease;
+
+    list->count++;
+    if (!fwrel_json_top_string(json, len, "tag_name", tag, sizeof(tag))) {
+        list->unreadable |= list->object.cut;
+        return;
+    }
+    if (!fwrel_parse_tag(tag, &version))
+        return;
+    draft = top_bool(json, len, "draft");
+    prerelease = top_bool(json, len, "prerelease");
+    if (draft < 0 || prerelease < 0) {
+        list->unreadable |= list->object.cut;
+        return;
+    }
+    if (draft || prerelease != (version.rc != 0))
+        return;
+    list->has_stable |= !version.rc;
+    if (list->tag[0] &&
+        fwrel_compare(&list->version, 1, 1, &version) != FWREL_NEWER)
+        return;
+    strcpy(list->tag, tag);
+    list->version = version;
+    list->asset_listed = release_has_asset(&list->object, tag, list->variant);
+    list->cut = list->object.cut;
+}
+
+void fwrel_list_feed(struct fwrel_list *list, const uint8_t *data, size_t len)
+{
+    size_t i = 0;
+
+    while (i < len && list->state != LIST_BAD) {
+        if (list->state == LIST_OBJECT) {
+            size_t start = i;
+
+            while (i < len && list->depth) {
+                uint8_t c = data[i++];
+
+                if (list->escaped)
+                    list->escaped = 0;
+                else if (list->in_string) {
+                    if (c == '\\')
+                        list->escaped = 1;
+                    else if (c == '"')
+                        list->in_string = 0;
+                } else if (c == '"')
+                    list->in_string = 1;
+                else if (c == '{' || c == '[')
+                    list->depth++;
+                else if (c == '}' || c == ']')
+                    list->depth--;
+            }
+            fwrel_json_buf_add(&list->object, data + start, i - start);
+            if (!list->depth) {
+                list_take(list);
+                list->state = LIST_NEXT;
+            }
+        } else {
+            uint8_t c = data[i++];
+
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+                continue;
+            if (list->state == LIST_OPEN && c == '[') {
+                list->state = LIST_ITEM;
+            } else if (list->state == LIST_ITEM && c == '{') {
+                list->object.len = 0;
+                list->object.cut = 0;
+                fwrel_json_buf_add(&list->object, &c, 1);
+                list->depth = 1;
+                list->state = LIST_OBJECT;
+            } else if (list->state == LIST_NEXT && c == ',') {
+                list->state = LIST_ITEM;
+            } else if ((list->state == LIST_ITEM ||
+                        list->state == LIST_NEXT) && c == ']') {
+                list->state = LIST_END;
+            } else {
+                list->state = LIST_BAD;
+            }
+        }
+    }
+}
+
+enum fwrel_release_result fwrel_list_finish(const struct fwrel_list *list,
+                                            char *tag, size_t tag_size,
+                                            struct fwrel_version *version,
+                                            int *asset_listed)
+{
+    size_t n = strlen(list->tag);
+
+    *asset_listed = 0;
+    if (list->state != LIST_END || list->unreadable)
+        return FWREL_RELEASE_TOO_LARGE;
+    if (!n)
+        return FWREL_RELEASE_NO_TAG;
+    if (n >= tag_size)
+        return FWREL_RELEASE_TOO_LARGE;
+    memcpy(tag, list->tag, n + 1);
+    *version = list->version;
+    *asset_listed = list->asset_listed;
+    if (list->cut && !list->asset_listed)
         return FWREL_RELEASE_TOO_LARGE;
     return FWREL_RELEASE_OK;
 }
@@ -437,6 +611,243 @@ int fwrel_http_parse_head(const char *head, size_t len,
     return !first;
 }
 
+static int hex_value(uint8_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    c = (uint8_t)lower(c);
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+/* --- Driver package ------------------------------------------------------ */
+
+/* Deeper than any release response. */
+#define JSON_MAX_DEPTH 16
+
+/* Step to the next member of a container, from just past its opening
+ * bracket (`first`) or its previous value. Returns 1 with *pos at the
+ * member, 0 past the closing bracket, -1 when malformed. */
+static int next_member(const char *json, size_t len, size_t *pos, char close,
+                       int first)
+{
+    size_t i = skip_blanks(json, len, *pos);
+
+    if (i >= len)
+        return -1;
+    if (json[i] == close) {
+        *pos = i + 1;
+        return 0;
+    }
+    if (!first) {
+        if (json[i] != ',')
+            return -1;
+        i = skip_blanks(json, len, i + 1);
+        if (i >= len || json[i] == close)
+            return -1;
+    }
+    *pos = i;
+    return 1;
+}
+
+/* Read an object member's key, leaving *pos at its value. A key that does
+ * not fit `key` or needs unsupported escapes is stored empty. */
+static int member_key(const char *json, size_t len, size_t *pos, char *key,
+                      size_t size)
+{
+    int ok = 1;
+    size_t i;
+
+    if (json[*pos] != '"' || !scan_string(json, len, pos, key, size, &ok))
+        return 0;
+    if (!ok && size)
+        key[0] = '\0';
+    i = skip_blanks(json, len, *pos);
+    if (i >= len || json[i] != ':')
+        return 0;
+    *pos = skip_blanks(json, len, i + 1);
+    return 1;
+}
+
+/* Skip one complete value; returns 0 when it is cut or malformed. */
+static int skip_value(const char *json, size_t len, size_t *pos, int depth)
+{
+    static const char *const literals[] = { "true", "false", "null" };
+    size_t i = *pos;
+    int ok = 1;
+    unsigned n;
+
+    if (i >= len)
+        return 0;
+    if (json[i] == '"')
+        return scan_string(json, len, pos, NULL, 0, &ok);
+    if (json[i] == '{' || json[i] == '[') {
+        char close = json[i] == '{' ? '}' : ']';
+        int first = 1, more;
+
+        if (!depth)
+            return 0;
+        (*pos)++;
+        while ((more = next_member(json, len, pos, close, first)) > 0) {
+            if (close == '}' && !member_key(json, len, pos, NULL, 0))
+                return 0;
+            if (!skip_value(json, len, pos, depth - 1))
+                return 0;
+            first = 0;
+        }
+        return more == 0;
+    }
+    for (n = 0; n < sizeof(literals) / sizeof(literals[0]); n++) {
+        size_t size = strlen(literals[n]);
+
+        if (len - i >= size && memcmp(json + i, literals[n], size) == 0) {
+            *pos = i + size;
+            return 1;
+        }
+    }
+    if (json[i] != '-' && (json[i] < '0' || json[i] > '9'))
+        return 0;
+    while (++i < len && ((json[i] >= '0' && json[i] <= '9') || json[i] == '.' ||
+                         json[i] == 'e' || json[i] == 'E' ||
+                         json[i] == '+' || json[i] == '-'))
+        ;
+    *pos = i;
+    return 1;
+}
+
+/* Walk the object at *pos, noting where the value of each of `keys` starts
+ * (0 when absent). Returns 0 when malformed or one of them is repeated. */
+static int object_values(const char *json, size_t len, size_t *pos,
+                         const char *const *keys, size_t *at, int count)
+{
+    char key[16];
+    int first = 1, more, k;
+
+    for (k = 0; k < count; k++)
+        at[k] = 0;
+    if (*pos >= len || json[*pos] != '{')
+        return 0;
+    (*pos)++;
+    while ((more = next_member(json, len, pos, '}', first)) > 0) {
+        if (!member_key(json, len, pos, key, sizeof(key)))
+            return 0;
+        for (k = 0; k < count; k++) {
+            if (strcmp(key, keys[k]) != 0)
+                continue;
+            if (at[k])
+                return 0;
+            at[k] = *pos;
+        }
+        if (!skip_value(json, len, pos, JSON_MAX_DEPTH))
+            return 0;
+        first = 0;
+    }
+    return more == 0;
+}
+
+/* Copy the string value at `at`; 0 when absent, not a string or too long. */
+static int string_at(const char *json, size_t len, size_t at, char *out,
+                     size_t size)
+{
+    int ok = 1;
+
+    return at && json[at] == '"' &&
+           scan_string(json, len, &at, out, size, &ok) && ok;
+}
+
+/* A plain positive integer up to FWREL_DRIVER_MAX_BYTES, else 0. */
+static uint32_t size_at(const char *json, size_t len, size_t at)
+{
+    size_t end = at;
+    uint32_t value = 0;
+
+    if (!at || !skip_value(json, len, &end, 0) || json[at] == '0')
+        return 0;
+    for (; at < end; at++) {
+        if (json[at] < '0' || json[at] > '9')
+            return 0;
+        value = value * 10u + (uint32_t)(json[at] - '0');
+        if (value > FWREL_DRIVER_MAX_BYTES)
+            return 0;
+    }
+    return value;
+}
+
+static int digest_at(const char *json, size_t len, size_t at, uint8_t out[32])
+{
+    char text[sizeof("sha256:") + 64];
+    const char *hex = text + 7;
+    unsigned i;
+
+    if (!string_at(json, len, at, text, sizeof(text)) ||
+        strlen(text) != sizeof(text) - 1 || memcmp(text, "sha256:", 7) != 0)
+        return 0;
+    for (i = 0; i < 32; i++) {
+        int high = hex_value((uint8_t)hex[i * 2]);
+        int low = hex_value((uint8_t)hex[i * 2 + 1]);
+
+        if (high < 0 || low < 0)
+            return 0;
+        out[i] = (uint8_t)(high << 4 | low);
+    }
+    return 1;
+}
+
+int fwrel_driver_asset_read(const struct fwrel_json_buf *b, const char *tag,
+                            struct fwrel_driver_asset *out)
+{
+    static const char *const release_keys[] = {
+        "tag_name", "draft", "prerelease", "assets"
+    };
+    static const char *const asset_keys[] = {
+        "name", "state", "size", "digest"
+    };
+    const char *json = b->data;
+    size_t len = b->len;
+    size_t release[4], asset[4];
+    size_t pos = skip_blanks(json, len, 0);
+    struct fwrel_driver_asset found;
+    struct fwrel_version version;
+    char text[sizeof(found.name)];
+    char name[sizeof(found.name)];
+    int first = 1, matches = 0, more, n;
+
+    if (b->cut || !fwrel_parse_tag(tag, &version))
+        return 0;
+    n = snprintf(name, sizeof(name), "zz9000-drivers-%s.lha", tag);
+    if (n <= 0 || (size_t)n >= sizeof(name) ||
+        !object_values(json, len, &pos, release_keys, release, 4) ||
+        skip_blanks(json, len, pos) != len)
+        return 0;
+    if (!string_at(json, len, release[0], text, sizeof(text)) ||
+        strcmp(text, tag) != 0 ||
+        !release[1] || json[release[1]] != 'f' ||
+        !release[2] || json[release[2]] != (version.rc ? 't' : 'f') ||
+        !release[3] || json[release[3]] != '[')
+        return 0;
+
+    pos = release[3] + 1;
+    while ((more = next_member(json, len, &pos, ']', first)) > 0) {
+        first = 0;
+        if (!object_values(json, len, &pos, asset_keys, asset, 4))
+            return 0;
+        if (!string_at(json, len, asset[0], text, sizeof(text)) ||
+            strcmp(text, name) != 0)
+            continue;
+        if (++matches > 1 ||
+            !string_at(json, len, asset[1], text, sizeof(text)) ||
+            strcmp(text, "uploaded") != 0)
+            return 0;
+        found.size = size_at(json, len, asset[2]);
+        if (!found.size || !digest_at(json, len, asset[3], found.digest))
+            return 0;
+    }
+    if (more < 0 || matches != 1)
+        return 0;
+    strcpy(found.name, name);
+    *out = found;
+    return 1;
+}
+
 enum {
     CH_SIZE,      /* hex digits */
     CH_EXT,       /* chunk extension until CR */
@@ -456,14 +867,6 @@ void fwrel_chunked_init(struct fwrel_chunked *c)
     c->state = CH_SIZE;
     c->remaining = 0;
     c->digits = 0;
-}
-
-static int hex_value(uint8_t c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    c = (uint8_t)lower(c);
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
 }
 
 int fwrel_chunked_feed(struct fwrel_chunked *c, const uint8_t *data,
@@ -588,13 +991,6 @@ int fwrel_boot_header_ok(const uint8_t *head, size_t len)
            memcmp(head + 0x24, magic, 4) == 0;
 }
 
-struct fwrel_sha256 {
-    uint32_t state[8];
-    uint64_t bits;
-    uint8_t block[64];
-    size_t used;
-};
-
 struct fwrel_zip {
     int state;
     int result;
@@ -711,7 +1107,7 @@ static void sha256_block(struct fwrel_sha256 *sha, const uint8_t *data)
     sha->state[4] += e; sha->state[5] += f; sha->state[6] += g; sha->state[7] += h;
 }
 
-static void sha256_init(struct fwrel_sha256 *sha)
+void fwrel_sha256_init(struct fwrel_sha256 *sha)
 {
     static const uint32_t initial[8] = {
         0x6a09e667UL, 0xbb67ae85UL, 0x3c6ef372UL, 0xa54ff53aUL,
@@ -723,7 +1119,8 @@ static void sha256_init(struct fwrel_sha256 *sha)
     sha->used = 0;
 }
 
-static void sha256_update(struct fwrel_sha256 *sha, const uint8_t *data, size_t len)
+void fwrel_sha256_update(struct fwrel_sha256 *sha, const uint8_t *data,
+                         size_t len)
 {
     sha->bits += (uint64_t)len * 8u;
     while (len) {
@@ -740,7 +1137,7 @@ static void sha256_update(struct fwrel_sha256 *sha, const uint8_t *data, size_t 
     }
 }
 
-static void sha256_final(struct fwrel_sha256 *sha, uint8_t out[32])
+void fwrel_sha256_final(struct fwrel_sha256 *sha, uint8_t out[32])
 {
     unsigned i;
 
@@ -991,7 +1388,7 @@ static int zip_output(struct fwrel_zip *z, const uint8_t *data, size_t len)
                                           &z->module_image_size))
                         return FWREL_ZIP_ERR_MODULE;
                     z->module_header_ok = 1;
-                    sha256_init(&z->sha256);
+                    fwrel_sha256_init(&z->sha256);
                 }
             }
         }
@@ -1002,7 +1399,8 @@ static int zip_output(struct fwrel_zip *z, const uint8_t *data, size_t len)
             if (z->out_total + len > limit)
                 return FWREL_ZIP_ERR_SIZE;
             if (image_offset < len)
-                sha256_update(&z->sha256, data + image_offset, len - image_offset);
+                fwrel_sha256_update(&z->sha256, data + image_offset,
+                                    len - image_offset);
         }
     }
     if (z->target && z->sink(z->ctx, data, len))
@@ -1032,7 +1430,7 @@ static int zip_entry_done(struct fwrel_zip *z)
         if (z->out_total != (unsigned long)z->module_header_bytes +
                             z->module_image_size)
             return zip_fail(z, FWREL_ZIP_ERR_SIZE);
-        sha256_final(&z->sha256, digest);
+        fwrel_sha256_final(&z->sha256, digest);
         if (memcmp(digest, z->head + z->module_sha256_offset, sizeof(digest)) != 0)
             return zip_fail(z, FWREL_ZIP_ERR_MODULE);
     }

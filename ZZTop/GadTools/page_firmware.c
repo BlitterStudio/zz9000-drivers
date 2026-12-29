@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <exec/types.h>
+#include <dos/var.h>
 #include <libraries/gadtools.h>
 #include <proto/dos.h>
 #include <proto/gadtools.h>
@@ -13,6 +14,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "drivers.h"
 #include "fw_release.h"
 #include "fwonline.h"
 #include "fwup_amiga.h"
@@ -22,6 +24,8 @@
 #include "reboot.h"
 
 #define P GT_PAGE_FIRMWARE
+/* A ZZTop preference in ENV: and ENVARC:, not a card setting. */
+#define INCLUDE_RC_VAR "ZZTopIncludeRC"
 
 enum {
 	G_INSTALLED = 1,
@@ -29,6 +33,7 @@ enum {
 	G_LATEST,
 	G_VARIANT,
 	G_CHECK,
+	G_INCLUDE_RC,
 	G_UPDATE,
 	G_CHOOSE,
 	G_FILE,
@@ -51,6 +56,7 @@ static struct Gadget *g_support;
 static struct Gadget *g_latest;
 static struct Gadget *g_variant;
 static struct Gadget *g_check;
+static struct Gadget *g_include_rc;
 static struct Gadget *g_update;
 static struct Gadget *g_choose;
 static struct Gadget *g_file;
@@ -73,8 +79,9 @@ static char restore_note[96] = "Promotes BOOT.bak while card still boots.";
 static const char *variant_choices[FWREL_VARIANT_COUNT + 1];
 static int variant = FWREL_VARIANT_ZORRO3;   /* chosen release image */
 static int detected = FWREL_VARIANT_UNKNOWN; /* running bitstream */
-static BOOL variant_chosen;                  /* variant initialised */
+static BOOL prefs_loaded;
 static int variant_shown = -1;               /* cycle gadget's value */
+static BOOL include_rc;                      /* check offers RCs too */
 
 static struct fwonline_release release;
 static BOOL release_known;
@@ -106,8 +113,9 @@ static void update_gate(void)
 {
 	gt_page_set_disabled(g_variant, transfer_active);
 	gt_page_set_disabled(g_check, transfer_active || !online_available);
-	gt_page_set_disabled(g_update, transfer_active || !fwup_supported ||
-		!release_known);
+	gt_page_set_disabled(g_include_rc, transfer_active || !online_available);
+	/* A driver install does not need the card's firmware updater. */
+	gt_page_set_disabled(g_update, transfer_active || !release_known);
 	gt_page_set_disabled(g_choose, transfer_active || !fwup_supported);
 	gt_page_set_disabled(g_install, transfer_active || !fwup_supported || !path[0]);
 	gt_page_set_disabled(g_restore, transfer_active || !fwup_supported);
@@ -158,11 +166,26 @@ static void render_latest(void)
 	case FWREL_NEWER:           state = "update available"; break;
 	case FWREL_UP_TO_DATE:      state = "installed"; break;
 	case FWREL_INSTALLED_NEWER: state = "older than installed"; break;
+	case FWREL_RC_UNKNOWN:      state = "running RC unknown"; break;
 	case FWREL_PRERELEASE:      state = "pre-release build installed"; break;
 	default:                    state = "may be newer"; break;
 	}
 	snprintf(latest_text, sizeof(latest_text), "%s - %s", release.tag, state);
 	gt_page_set_text(g_latest, latest_text);
+}
+
+/* A check result belongs to one board and one RC choice. Drop it when either
+ * changes or a new check starts, so it cannot be downloaded any more. */
+static void forget_release(void)
+{
+	if (!release_known)
+		return;
+	release_known = FALSE;
+	snprintf(latest_text, sizeof(latest_text), "%s", "Not checked");
+	gt_page_set_text(g_latest, latest_text);
+	set_status("Check online again.");
+	gt_status("%s", status_note);
+	update_gate();
 }
 
 /* Probe update support once and describe the available firmware actions. */
@@ -263,6 +286,7 @@ static enum boot_change install_bundle(const struct fwup_bundle *bundle)
 	progress_max = 1;
 	set_progress("0 KB");
 	set_status("Installing...");
+	gt_status("Installing firmware. Do not switch off.");
 	gt_busy(TRUE);
 	st = fwup_bundle_install((ULONG)board.regs, bundle,
 		fwup_board_capabilities((ULONG)board.regs), fwup_verifies, progress,
@@ -349,7 +373,8 @@ static int wait_keep_running(void *ctx)
 	return fe_wait_keep_running(ctx);
 }
 
-/* Ask GitHub for the latest release and compare it with this card. */
+/* Ask GitHub for the newest release (RCs only when opted in) and compare it
+ * with this card. */
 static void check_online(void)
 {
 	struct fe_wait wait;
@@ -359,17 +384,24 @@ static void check_online(void)
 
 	if (transfer_active || !online_available)
 		return;
+	forget_release();
 	transfer_active = TRUE;
 	update_gate();
 	set_status("Checking GitHub for firmware...");
+	gt_status("%s", status_note);
 	hooks.keep_running = wait_keep_running;
 	hooks.progress = NULL;
 	hooks.ctx = &wait;
+	/* gt_busy's input-blocking requester also swallows Escape and Close.
+	 * Disable the controls instead and let fe_wait defer other input. */
 	fe_wait_begin(&wait, &cancel);
-	gt_busy(TRUE);
-	ok = fwonline_check(variant, &hooks, &release, &cancelled, message,
-		sizeof(message));
-	gt_busy(FALSE);
+	ok = fwonline_check(variant, include_rc, &hooks, &release, &cancelled,
+		message, sizeof(message));
+	if (ok && !fe_wait_keep_running(&wait)) {
+		ok = FALSE;
+		cancelled = TRUE;
+		snprintf(message, sizeof(message), "Check cancelled");
+	}
 	fe_wait_end(&wait);
 	transfer_active = FALSE;
 	release_known = ok;
@@ -384,6 +416,9 @@ static void check_online(void)
 	case FWREL_NEWER:
 		set_status(release.asset_listed ? "A newer firmware is available." :
 			"Newer firmware has no image for this board.");
+		break;
+	case FWREL_RC_UNKNOWN:
+		set_status("Cannot match this build to a release.");
 		break;
 	case FWREL_PATCH_UNKNOWN:
 		set_status("Card cannot report its patch level.");
@@ -433,75 +468,138 @@ static BOOL confirm_variant(void)
 		fwrel_variant_name(variant)) == 1;
 }
 
-/* Download the checked release bundle for the chosen board, then install it. */
-static void update_online(void)
+enum update_choice {
+	UPDATE_CANCEL,
+	UPDATE_BOTH,
+	UPDATE_FIRMWARE,
+	UPDATE_DRIVERS
+};
+
+/* Only offer firmware when this board can accept the selected image. */
+static enum update_choice choose_update(void)
+{
+	const char *warning = "";
+	LONG choice;
+
+	if (release.compare == FWREL_INSTALLED_NEWER)
+		warning = "The card runs newer firmware.\n";
+	else if (release.compare == FWREL_UP_TO_DATE)
+		warning = "This firmware is already installed.\n";
+	if (!fwup_supported || !release.asset_listed) {
+		choice = gt_ask("Drivers only|Cancel",
+			"%s\n%s\nDownload %s drivers and start Installer?\n"
+			"Use them with matching firmware.",
+			fwup_supported ? "No image for this board." :
+			"Firmware cannot update from AmigaOS.", warning, release.tag);
+		return choice == 1 ? UPDATE_DRIVERS : UPDATE_CANCEL;
+	}
+	choice = gt_ask("Both|Firmware only|Drivers only|Cancel",
+		"Download and install %s?\n%s\n"
+		"Firmware: %s. Current image saved as BOOT.bak.\n"
+		"Drivers: unpack and start Installer.\n"
+		"Use matching firmware and drivers.", release.tag, warning,
+		fwrel_variant_label(variant));
+	if (choice == UPDATE_BOTH || choice == UPDATE_FIRMWARE)
+		return confirm_variant() ? choice : UPDATE_CANCEL;
+	return choice == UPDATE_DRIVERS ? UPDATE_DRIVERS : UPDATE_CANCEL;
+}
+
+/* Complete all downloads and extraction before writing anything to the
+ * card. In particular, a missing matching driver release is not consent
+ * to proceed with a firmware-only install. */
+static BOOL prepare_update(enum update_choice choice, char *image, ULONG size,
+	struct driver_package *pkg)
 {
 	struct fe_wait wait;
-	struct fwonline_hooks hooks;
-	struct fwup_bundle bundle;
-	BOOL cancel = FALSE, cancelled;
-	BOOL ok;
-	enum boot_change change = BOOT_UNCHANGED;
-	UWORD st;
-	static char image[256];
-	const char *question;
+	struct fwonline_hooks hooks = { wait_keep_running, download_progress, &wait };
+	BOOL cancel = FALSE, cancelled = FALSE;
+	BOOL ok = TRUE;
 
-	if (!release_known || !fwup_supported || transfer_active)
-		return;
-	if (!confirm_variant())
-		return;
-	switch (release.compare) {
-	case FWREL_UP_TO_DATE:
-		question = "%s is already installed. Reinstall it?";
-		break;
-	case FWREL_INSTALLED_NEWER:
-		question = "The card runs newer firmware than %s. Install %s anyway?";
-		break;
-	default:
-		question = "Download and install %s?";
-		break;
-	}
-	snprintf(message, sizeof(message), question, release.tag, release.tag);
-	if (gt_ask("Install|Cancel", "%s\n\nBoard: %s\nCurrent image kept as "
-		"BOOT.bak.", message, fwrel_variant_label(variant)) != 1)
-		return;
-
-	image[0] = '\0';
 	transfer_active = TRUE;
 	update_gate();
-	set_progress("Connecting...");
-	set_status("Downloading firmware (Esc cancels)...");
-	hooks.keep_running = wait_keep_running;
-	hooks.progress = download_progress;
-	hooks.ctx = &wait;
+	gt_status("Preparing %s. Press Esc to cancel.", release.tag);
 	fe_wait_begin(&wait, &cancel);
-	gt_busy(TRUE);
-	ok = fwonline_download(release.tag, variant, image, sizeof(image), &hooks,
-		&cancelled, message, sizeof(message));
-	/* A key queued after the last read (or while the final chunk was
-	 * inflated) has not been polled yet; poll once more before deciding
-	 * to flash. */
-	if (ok)
-		fe_wait_keep_running(&wait);
-	gt_busy(FALSE);
-	fe_wait_end(&wait);
-	transfer_active = FALSE;
-	/* Escape in the last poll of a complete download still cancels: the
-	 * user asked not to flash. */
-	if (ok && cancel) {
-		fwonline_remove_bundle(image);
-		image[0] = '\0';
+	if (choice != UPDATE_DRIVERS) {
+		set_progress("Connecting...");
+		set_status("Downloading firmware (Esc cancels)...");
+		ok = fwonline_download(release.tag, variant, image, size, &hooks,
+			&cancelled, message, sizeof(message));
+	}
+	if (ok && choice != UPDATE_FIRMWARE && fe_wait_keep_running(&wait)) {
+		set_progress("Connecting...");
+		set_status("Downloading drivers (Esc cancels)...");
+		ok = drivers_download(pkg, release.tag, &hooks, &cancelled,
+			message, sizeof(message));
+		if (ok) {
+			set_progress("Unpacking...");
+			set_status(pkg->use_zz9k_archive ?
+				"Unpacking drivers with zz9k-archive..." : "Unpacking drivers with LhA...");
+			ok = drivers_unpack(pkg, release.tag, message, sizeof(message));
+		}
+	}
+	/* A cancellation queued during the last read or extraction must still
+	 * prevent both flashing and starting Installer. */
+	if (ok && !fe_wait_keep_running(&wait)) {
 		ok = FALSE;
 		cancelled = TRUE;
-		snprintf(message, sizeof(message), "%s", "Download cancelled");
+		snprintf(message, sizeof(message), "Update cancelled");
 	}
+	fe_wait_end(&wait);
+	transfer_active = FALSE;
 	update_gate();
 	if (!ok) {
-		set_progress("Not downloaded");
-		set_status(cancelled ? "Download cancelled." : "Download failed.");
+		set_progress("Stopped");
+		set_status(cancelled ? "Update cancelled." : "Update failed.");
 		if (!cancelled)
 			gt_ask("OK", "%s", message);
 		gt_status("%s", message);
+	}
+	return ok;
+}
+
+static void run_installer(const struct driver_package *pkg)
+{
+	BOOL ok;
+
+	set_progress("Unpacked");
+	set_status("Waiting for Installer...");
+	gt_status("Drivers: %s", pkg->drawer);
+	gt_busy(TRUE);
+	ok = drivers_run(pkg, message, sizeof(message));
+	gt_busy(FALSE);
+	if (ok) {
+		set_status("Installer closed. Reboot after driver changes.");
+	} else {
+		set_status("Installer did not complete.");
+		gt_ask("OK", "%s", message);
+	}
+	gt_status("%s", status_note);
+}
+
+static void update_online(void)
+{
+	struct driver_package pkg;
+	struct fwup_bundle bundle;
+	enum update_choice choice;
+	enum boot_change change = BOOT_UNCHANGED;
+	char image[256] = "";
+	UWORD st;
+
+	if (!release_known || transfer_active)
+		return;
+	choice = choose_update();
+	if (choice == UPDATE_CANCEL)
+		return;
+	if (choice != UPDATE_FIRMWARE && !gt_pick_path("Unpack drivers in", NULL,
+			pkg.drawer, sizeof(pkg.drawer)))
+		return;
+	if (!prepare_update(choice, image, sizeof(image), &pkg)) {
+		if (image[0])
+			fwonline_remove_bundle(image);
+		return;
+	}
+	if (choice == UPDATE_DRIVERS) {
+		run_installer(&pkg);
 		return;
 	}
 	st = fwup_bundle_discover(image, &bundle);
@@ -515,7 +613,8 @@ static void update_online(void)
 		change = install_bundle(&bundle);
 	}
 	fwonline_remove_bundle(image);
-	image[0] = '\0';
+	if (choice == UPDATE_BOTH && change != BOOT_UNCHANGED)
+		run_installer(&pkg);
 	finish_boot_change(change, release.tag);
 }
 
@@ -563,9 +662,13 @@ static BOOL create(struct gt_page *page)
 	for (i = 0; i < FWREL_VARIANT_COUNT; i++)
 		variant_choices[i] = fwrel_variant_label(i);
 	variant_choices[FWREL_VARIANT_COUNT] = NULL;
-	/* Layout changes recreate the page; keep the user's choice. */
-	if (!variant_chosen) {
-		variant_chosen = TRUE;
+	/* Layout changes recreate the page; keep the user's choices. */
+	if (!prefs_loaded) {
+		char setting[4];
+
+		prefs_loaded = TRUE;
+		include_rc = GetVar((STRPTR)INCLUDE_RC_VAR, (STRPTR)setting,
+			sizeof(setting), GVF_GLOBAL_ONLY) > 0 && setting[0] == '1';
 		detected = board_variant();
 		if (detected != FWREL_VARIANT_UNKNOWN)
 			variant = detected;
@@ -590,26 +693,29 @@ static BOOL create(struct gt_page *page)
 	g_check = gt_add_button(page, G_CHECK, left, 4, check_w, "Check online");
 	g_update = gt_add_button(page, G_UPDATE, (WORD)(left + check_w + 8), 4,
 		update_w, "Download and install");
+	/* Its own row: beside the two buttons it does not fit wide fonts. */
+	g_include_rc = gt_add_checkbox(page, G_INCLUDE_RC, left, 5,
+		"Include Release Candidates", include_rc);
 
 	choose_w = gt_button_width("Choose file...");
-	g_choose = gt_add_button(page, G_CHOOSE, left, 5, choose_w, "Choose file...");
-	g_file = gt_add_note(page, G_FILE, (WORD)(left + choose_w + 8), 5,
+	g_choose = gt_add_button(page, G_CHOOSE, left, 6, choose_w, "Choose file...");
+	g_file = gt_add_note(page, G_FILE, (WORD)(left + choose_w + 8), 6,
 		(WORD)(width - choose_w - 8), file_text);
 
 	inst_w = gt_button_width("Install");
-	g_install = gt_add_button(page, G_INSTALL, left, 6, inst_w, "Install");
-	g_progress = gt_add_note(page, G_PROGRESS, (WORD)(left + inst_w + 8), 6,
+	g_install = gt_add_button(page, G_INSTALL, left, 7, inst_w, "Install");
+	g_progress = gt_add_note(page, G_PROGRESS, (WORD)(left + inst_w + 8), 7,
 		(WORD)(width - inst_w - 8), progress_text);
 
-	g_status = gt_add_note(page, G_STATUS, left, 7, width, status_note);
+	g_status = gt_add_note(page, G_STATUS, left, 8, width, status_note);
 
 	rest_w = gt_button_width("Restore previous firmware");
-	g_restore = gt_add_button(page, G_RESTORE, left, 8, rest_w, "Restore previous firmware");
-	g_restore_note = gt_add_note(page, G_RESTORE_NOTE, left, 9, width, restore_note);
+	g_restore = gt_add_button(page, G_RESTORE, left, 9, rest_w, "Restore previous firmware");
+	g_restore_note = gt_add_note(page, G_RESTORE_NOTE, left, 10, width, restore_note);
 
 	return g_installed && g_support && g_latest && g_variant && g_check &&
-		g_update && g_choose && g_file && g_install && g_progress &&
-		g_status && g_restore && g_restore_note;
+		g_include_rc && g_update && g_choose && g_file && g_install &&
+		g_progress && g_status && g_restore && g_restore_note;
 }
 
 /* Probe firmware update support when this page is shown. */
@@ -622,17 +728,24 @@ static void show(void)
 static void gadget(UWORD id, UWORD code)
 {
 	if (id == G_VARIANT) {
-		if (code < FWREL_VARIANT_COUNT)
+		if (code < FWREL_VARIANT_COUNT) {
 			variant = variant_shown = code;
+			forget_release();
+		}
 	} else if (id == G_CHECK) {
 		check_online();
+	} else if (id == G_INCLUDE_RC) {
+		include_rc = gt_page_get(g_include_rc, GTCB_Checked) != 0;
+		SetVar((STRPTR)INCLUDE_RC_VAR, (STRPTR)(include_rc ? "1" : "0"), 1,
+			GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+		forget_release();
 	} else if (id == G_UPDATE) {
 		update_online();
 	} else if (id == G_CHOOSE) {
 		/* A cancelled or too-long pick must not disturb the current image. */
 		static char picked[sizeof(path)];
 
-		if (fwup_supported && gt_pick_file("Select firmware BOOT.bin",
+		if (fwup_supported && gt_pick_path("Select firmware BOOT.bin",
 			"BOOT.bin", picked, sizeof(picked))) {
 			memcpy(path, picked, sizeof(path));
 			snprintf(file_text, sizeof(file_text), "%s", (const char *)FilePart((CONST_STRPTR)path));
@@ -667,11 +780,11 @@ static void sync(void)
 struct gt_page gt_page_firmware = {
 	"Firmware",
 	"Firmware",
-	"Update online, install a file, or go back to the previous image.",
+	"Update firmware and drivers, install a file or restore firmware.",
 	0,
 	NULL,
 	NULL,
-	10,
+	11,
 	create,
 	show,
 	NULL,

@@ -19,16 +19,18 @@ struct fwrel_version {
     unsigned major;
     unsigned minor;
     unsigned patch;
+    unsigned rc;            /* release candidate number; 0 for a release */
 };
 
-/* Parse a release tag "vMAJOR.MINOR.PATCH" (no suffix, each part 0..255).
- * Returns 1 on success. */
+/* Parse a release tag "vMAJOR.MINOR.PATCH" or "vMAJOR.MINOR.PATCH-rcN"
+ * (each part 0..255, N from 1; no other suffix). Returns 1 on success. */
 int fwrel_parse_tag(const char *tag, struct fwrel_version *out);
 
 enum fwrel_compare {
     FWREL_UP_TO_DATE,      /* latest equals the installed version */
     FWREL_NEWER,           /* latest is newer */
     FWREL_INSTALLED_NEWER, /* installed is newer (development build) */
+    FWREL_RC_UNKNOWN,      /* same version as an RC, unknown running build */
     FWREL_PATCH_UNKNOWN,   /* same major.minor, latest has a patch level the
                               card cannot report */
     FWREL_PRERELEASE       /* latest has the installed version number, but
@@ -37,11 +39,12 @@ enum fwrel_compare {
 
 /* Compare the installed version with the latest release. Without
  * `patch_known` only major.minor are trusted; a matching major.minor is
- * then up to date only when the latest patch is 0.
+ * then up to date only when the latest patch is 0. Release candidates of
+ * one version are ordered by number, all of them below the release.
  * `build_id_known` says whether the card reports a firmware build id.
- * Release builds report one from 3.0.0 on and the pre-release builds of
- * 3.0.0 do not, so a card without one that matches a release of 3.0.0 or
- * later runs a pre-release build. Older releases compare as before. */
+ * Firmware 3.0.0-rc1 and earlier test builds lack the build ID reported
+ * by RC2 and later. Treat a matching 3.x or later version without an ID
+ * as a pre-release of unknown age. */
 enum fwrel_compare fwrel_compare(const struct fwrel_version *installed,
                                  int patch_known, int build_id_known,
                                  const struct fwrel_version *latest);
@@ -121,12 +124,83 @@ enum fwrel_release_result {
  * image for `variant`. GitHub sends tag_name and the assets array ahead
  * of the release notes, so a cut response is still a result when both the
  * tag and the image name lie in the stored part. A cut response without
- * one of them is too large: the missing part may have been dropped. */
+ * one of them is too large: the missing part may have been dropped.
+ * Release candidate tags are FWREL_RELEASE_BAD_TAG here. */
 enum fwrel_release_result fwrel_release_read(const struct fwrel_json_buf *b,
                                              int variant, char *tag,
                                              size_t tag_size,
                                              struct fwrel_version *version,
                                              int *asset_listed);
+
+/* Incremental reader for the release list (a JSON array of release
+ * objects), which includes release candidates. One object at a time is
+ * kept in the caller's storage, so a single object larger than it is cut
+ * the same way as in fwrel_release_read. One reader reads one response. */
+struct fwrel_list {
+    struct fwrel_json_buf object;  /* the release object being read */
+    unsigned count;                /* complete top-level objects */
+    int has_stable;                /* a public release, not only candidates */
+    int variant;
+    int state;
+    int depth;
+    int in_string;
+    int escaped;
+    int unreadable;                /* a cut object hid its tag or flags */
+    /* Highest release or candidate so far; `tag` is empty before one. */
+    char tag[32];
+    struct fwrel_version version;
+    int asset_listed;
+    int cut;                       /* its object did not fit */
+};
+
+void fwrel_list_init(struct fwrel_list *list, char *storage, size_t size,
+                     int variant);
+void fwrel_list_feed(struct fwrel_list *list, const uint8_t *data, size_t len);
+
+/* Report the highest version in the list, ordered as by fwrel_compare.
+ * Drafts, tags that are not versions and releases whose prerelease flag
+ * disagrees with the tag are ignored. Returns FWREL_RELEASE_NO_TAG only
+ * for a complete array with nothing left (an empty one included), and
+ * FWREL_RELEASE_TOO_LARGE when the response is not a complete array of
+ * objects or a cut object leaves the answer uncertain. */
+enum fwrel_release_result fwrel_list_finish(const struct fwrel_list *list,
+                                            char *tag, size_t tag_size,
+                                            struct fwrel_version *version,
+                                            int *asset_listed);
+
+/* --- Driver package ------------------------------------------------------ */
+
+#define FWREL_DRIVER_MAX_BYTES (32UL * 1024UL * 1024UL)
+
+struct fwrel_driver_asset {
+    char name[64];
+    uint32_t size;
+    uint8_t digest[32];       /* SHA-256 as published by GitHub */
+};
+
+/* Read the "zz9000-drivers-<tag>.lha" asset from the zz9000-drivers release
+ * response for `tag`. The whole response must be stored and well-formed,
+ * the release must carry that tag, not be a draft and have the matching
+ * prerelease flag, and its assets array must list the package exactly once,
+ * uploaded, with its SHA-256 and a size of 1..FWREL_DRIVER_MAX_BYTES.
+ * Returns 1 on success; `out` is untouched otherwise. */
+int fwrel_driver_asset_read(const struct fwrel_json_buf *b, const char *tag,
+                            struct fwrel_driver_asset *out);
+
+/* --- SHA-256 ------------------------------------------------------------- */
+
+struct fwrel_sha256 {
+    uint32_t state[8];
+    uint64_t bits;
+    uint8_t block[64];
+    size_t used;
+};
+
+void fwrel_sha256_init(struct fwrel_sha256 *sha);
+void fwrel_sha256_update(struct fwrel_sha256 *sha, const uint8_t *data,
+                         size_t len);
+/* The context must be initialised again before further use. */
+void fwrel_sha256_final(struct fwrel_sha256 *sha, uint8_t out[32]);
 
 /* --- HTTP ---------------------------------------------------------------- */
 

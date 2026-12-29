@@ -13,6 +13,7 @@
 
 #include <zlib.h>
 
+#include "fw_identity.h"
 #include "fw_release.h"
 #include "zz9000_capture_calibration.h"
 
@@ -31,10 +32,15 @@ static void test_parse_tag(void) {
 
     printf("test_parse_tag\n");
     CHECK(fwrel_parse_tag("v2.8.1", &v) && v.major == 2 && v.minor == 8 &&
-          v.patch == 1, "v2.8.1 parsed");
+          v.patch == 1 && v.rc == 0, "v2.8.1 parsed");
     CHECK(fwrel_parse_tag("v10.0.255", &v) && v.major == 10 && v.patch == 255,
           "multi-digit parts parsed");
-    CHECK(!fwrel_parse_tag("v2.8.0-rc3", &v), "pre-release suffix rejected");
+    CHECK(fwrel_parse_tag("v2.8.0-rc12", &v) && v.patch == 0 && v.rc == 12,
+          "release candidate parsed");
+    CHECK(!fwrel_parse_tag("v2.8.0-rc", &v), "candidate without a number rejected");
+    CHECK(!fwrel_parse_tag("v2.8.0-rc0", &v), "candidate zero rejected");
+    CHECK(!fwrel_parse_tag("v2.8.0-rc3a", &v), "text after the number rejected");
+    CHECK(!fwrel_parse_tag("v2.8.0-beta1", &v), "other suffix rejected");
     CHECK(!fwrel_parse_tag("2.8.1", &v), "missing v rejected");
     CHECK(!fwrel_parse_tag("v2.8", &v), "two parts rejected");
     CHECK(!fwrel_parse_tag("v2.8.1.0", &v), "four parts rejected");
@@ -43,8 +49,8 @@ static void test_parse_tag(void) {
 }
 
 static void test_compare(void) {
-    struct fwrel_version installed = { 2, 8, 0 };
-    struct fwrel_version latest = { 2, 8, 1 };
+    struct fwrel_version installed = { 2, 8, 0, 0 };
+    struct fwrel_version latest = { 2, 8, 1, 0 };
 
     printf("test_compare\n");
     CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_NEWER,
@@ -77,8 +83,8 @@ static void test_compare(void) {
 /* A release from 3.0.0 on reports a build id; the pre-release builds of
  * 3.0.0 carry the same version number and report none. */
 static void test_compare_prerelease(void) {
-    struct fwrel_version installed = { 3, 0, 0 };
-    struct fwrel_version latest = { 3, 0, 0 };
+    struct fwrel_version installed = { 3, 0, 0, 0 };
+    struct fwrel_version latest = { 3, 0, 0, 0 };
 
     printf("test_compare_prerelease\n");
     CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_PRERELEASE,
@@ -103,6 +109,81 @@ static void test_compare_prerelease(void) {
           "2.9.1 against release 2.9.1 stays up to date without a build id");
     CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_UP_TO_DATE,
           "2.9.1 against release 2.9.1 stays up to date with a build id");
+}
+
+static void test_compare_candidates(void) {
+    struct fwrel_version installed = { 3, 1, 0, 2 };
+    struct fwrel_version latest = { 3, 1, 0, 10 };
+
+    printf("test_compare_candidates\n");
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_NEWER,
+          "rc10 is newer than rc2");
+    latest.rc = 1;
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_INSTALLED_NEWER,
+          "rc1 is older than rc2");
+    latest.rc = 2;
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_UP_TO_DATE,
+          "the installed candidate is up to date");
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_PRERELEASE,
+          "a matching candidate without a build id is a pre-release build");
+    latest.rc = 0;
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_NEWER,
+          "the release is newer than its candidate");
+    installed.rc = 0;
+    latest.rc = 3;
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_INSTALLED_NEWER,
+          "a candidate is older than the installed release");
+    CHECK(fwrel_compare(&installed, 1, 0, &latest) == FWREL_PRERELEASE,
+          "without a build id the card runs a pre-release build");
+    latest.patch = 1;
+    CHECK(fwrel_compare(&installed, 1, 1, &latest) == FWREL_NEWER,
+          "a candidate of a later patch is newer");
+}
+
+/* ---- running firmware identity ---- */
+
+static void test_download_stamp(void) {
+    static const char image[] = "\0[boot] build git=fedcba987654 dirty=dirty date="
+        "[[boot] build git=0123456789ab dirty=clean date=2026-12-27";
+    size_t split;
+
+    for (split = 0; split < sizeof(image); split++) {
+        struct fwrel_stamp s = {0};
+        fwrel_stamp_feed(&s, (const uint8_t *)image, split);
+        fwrel_stamp_feed(&s, (const uint8_t *)image + split, sizeof(image) - split);
+        CHECK(s.complete && strcmp(s.build, "0123456789ab") == 0,
+              "only the clean build stamp identifies the downloaded candidate");
+    }
+    {
+        struct fwrel_stamp s = {0};
+        fwrel_stamp_feed(&s, (const uint8_t *)image, sizeof(image) - 15);
+        CHECK(!s.complete, "cut stamp is not a candidate identity");
+    }
+    CHECK(fwrel_candidate_rc(3, 0, 0, "v3.0.0-rc12") == 12 &&
+          !fwrel_candidate_rc(3, 0, 1, "v3.0.0-rc12"),
+          "cached tag must match the running version");
+}
+
+static void test_running_identity(void) {
+    struct fwrel_version rc2 = { 3, 0, 0, 2 };
+    struct fwrel_version old = { 2, 7, 0, 0 };
+    char text[64];
+
+    printf("test_running_identity\n");
+    CHECK(fwrel_running_rc(3, 0, 0, "3712cca5d9d7") == 2, "3.0.0-rc2 build");
+    CHECK(fwrel_running_rc(3, 0, 0, "884f984344b7") == 3, "3.0.0-rc3 build");
+    CHECK(fwrel_running_rc(3, 0, 0, "0123456789ab") == 0, "unknown build");
+    CHECK(fwrel_running_rc(3, 0, 0, "") == 0, "no build id");
+    CHECK(fwrel_running_rc(3, 0, 1, "3712cca5d9d7") == 0,
+          "known build under another version");
+    CHECK(fwrel_running_rc(3, 0, 0, "3712cca5d9d7 (modified)") == 0,
+          "a modified build is not the candidate");
+
+    fwrel_version_text(text, sizeof(text), &rc2, 1, "3712cca5d9d7");
+    CHECK(strcmp(text, "3.0.0-rc2, build 3712cca5d9d7") == 0,
+          "candidate and build shown");
+    fwrel_version_text(text, sizeof(text), &old, 0, "");
+    CHECK(strcmp(text, "2.7") == 0, "unknown patch and no build left out");
 }
 
 /* ---- variants ---- */
@@ -366,6 +447,259 @@ static void test_release_read(void) {
                              &listed) == FWREL_RELEASE_BAD_TAG &&
           strcmp(tag, "v3.0.0-rc2") == 0,
           "a tag that is not a version is reported with its text");
+}
+
+/* ---- release list ---- */
+
+#define LIST_STORE_BYTES 1024u
+
+static enum fwrel_release_result list_run(const char *json, size_t step,
+                                          struct fwrel_list *list, char *tag,
+                                          struct fwrel_version *v,
+                                          int *listed) {
+    static char store[LIST_STORE_BYTES];
+    size_t len = strlen(json), i;
+
+    fwrel_list_init(list, store, sizeof(store), FWREL_VARIANT_ZORRO3);
+    for (i = 0; i < len; i += step) {
+        size_t n = len - i < step ? len - i : step;
+
+        fwrel_list_feed(list, (const uint8_t *)json + i, n);
+    }
+    return fwrel_list_finish(list, tag, 32, v, listed);
+}
+
+#define RELEASE(tag, draft, pre, asset)                                      \
+    "{\"author\":{\"tag_name\":\"v9.0.0\",\"x\":[{}]},\"tag_name\":\"" tag   \
+    "\",\"draft\":" draft ",\"prerelease\":" pre ",\"assets\":[{\"name\":\""  \
+    asset "\"}],\"body\":\"a \\\"}]{[\\\\\"}"
+
+static void test_release_list(void) {
+    static const char page[] =
+        "[\n" RELEASE("v3.1.0-rc2", "false", "true", "x") ",\n"
+        RELEASE("v3.1.0-rc10", "false", "true",
+                "zz9000-firmware-v3.1.0-rc10-zorro3.zip") ","
+        RELEASE("v3.0.0", "false", "false", "x") ","
+        RELEASE("v4.0.0", "true", "false", "x") ","
+        RELEASE("v4.0.0", "false", "true", "x") ","
+        RELEASE("v4.0.0-rc1", "false", "false", "x") ","
+        RELEASE("v4.0.0-beta1", "false", "true", "x") ","
+        RELEASE("nightly", "false", "true", "x") "]\n";
+    static char longer[4 * LIST_STORE_BYTES];
+    struct fwrel_list list;
+    struct fwrel_version v;
+    char tag[32];
+    size_t step, n;
+    int listed, all_ok = 1;
+
+    printf("test_release_list\n");
+    for (step = 1; step <= sizeof(page); step++) {
+        if (list_run(page, step, &list, tag, &v, &listed) != FWREL_RELEASE_OK ||
+            strcmp(tag, "v3.1.0-rc10") != 0 || v.rc != 10 || !listed ||
+            list.count != 8 || !list.has_stable)
+            all_ok = 0;
+    }
+    CHECK(all_ok, "highest public version at every split");
+
+    CHECK(list_run("[" RELEASE("v3.1.0-rc1", "false", "true", "x") ","
+                   RELEASE("v3.1.0", "false", "false", "x") "]", 7, &list,
+                   tag, &v, &listed) == FWREL_RELEASE_OK &&
+          strcmp(tag, "v3.1.0") == 0 && !listed,
+          "a release is above its candidate");
+    CHECK(list_run("[" RELEASE("v3.1.0-rc1", "false", "true", "x") ","
+                   RELEASE("v4.0.0", "true", "false", "x") "]", 7, &list,
+                   tag, &v, &listed) == FWREL_RELEASE_OK && !list.has_stable,
+          "a page of candidates has no stable release");
+    CHECK(list_run("[]", 1, &list, tag, &v, &listed) == FWREL_RELEASE_NO_TAG &&
+          list.count == 0, "empty page");
+    CHECK(list_run("", 1, &list, tag, &v, &listed) == FWREL_RELEASE_TOO_LARGE,
+          "no response is not an empty page");
+    CHECK(list_run("{\"message\":\"x\"}", 4, &list, tag, &v, &listed) ==
+          FWREL_RELEASE_TOO_LARGE, "an object is not a list");
+    CHECK(list_run("[" RELEASE("v3.0.0", "false", "false", "x"), 9, &list,
+                   tag, &v, &listed) == FWREL_RELEASE_TOO_LARGE,
+          "unclosed array");
+
+    /* Long notes cut the object after its asset names. */
+    strcpy(longer, "[{\"tag_name\":\"v3.2.0\",\"draft\":false,"
+                   "\"prerelease\":false,\"assets\":[{\"name\":"
+                   "\"zz9000-firmware-v3.2.0-zorro3.zip\"}],\"body\":\"");
+    n = strlen(longer);
+    memset(longer + n, 'n', 2 * LIST_STORE_BYTES);
+    strcpy(longer + n + 2 * LIST_STORE_BYTES,
+           "\"}," RELEASE("v3.1.0", "false", "false", "x") "]");
+    CHECK(list_run(longer, 100, &list, tag, &v, &listed) == FWREL_RELEASE_OK &&
+          strcmp(tag, "v3.2.0") == 0 && listed && list.count == 2,
+          "long notes are cut and the next object is still read");
+
+    /* Notes ahead of the tag hide it: the highest release is unknown. */
+    strcpy(longer, "[{\"name\":\"");
+    n = strlen(longer);
+    memset(longer + n, 'n', 2 * LIST_STORE_BYTES);
+    strcpy(longer + n + 2 * LIST_STORE_BYTES,
+           "\",\"tag_name\":\"v3.2.0\"},"
+           RELEASE("v3.1.0", "false", "false", "x") "]");
+    CHECK(list_run(longer, 100, &list, tag, &v, &listed) ==
+          FWREL_RELEASE_TOO_LARGE, "a hidden tag is not ignored");
+}
+
+/* ---- driver package ---- */
+
+#define DRIVER_DIGEST \
+    "sha256:ea701ee4d6c2d22536f88d0e69a07f35d3a9996a7c00ed143287e21c1e66b96e"
+
+#define DRIVER_ASSET                                                         \
+    "{\"url\":\"https://api.github.com/repos/BlitterStudio/zz9000-drivers/"  \
+    "releases/assets/1\",\"id\":1,\"name\":\"zz9000-drivers-v3.0.0-rc3.lha\""\
+    ",\"label\":null,\"uploader\":{\"login\":\"x\",\"name\":\"nested\","     \
+    "\"site_admin\":false},\"state\":\"uploaded\",\"size\":8346782,"         \
+    "\"digest\":\"" DRIVER_DIGEST "\",\"download_count\":0,"                 \
+    "\"browser_download_url\":\"https://github.com/BlitterStudio/"           \
+    "zz9000-drivers/releases/download/v3.0.0-rc3/"                           \
+    "zz9000-drivers-v3.0.0-rc3.lha\"}"
+
+static const char driver_json[] =
+    "{\"url\":\"https://api.github.com/x\",\"tag_name\":\"v3.0.0-rc3\","
+    "\"draft\":false,\"immutable\":false,\"prerelease\":true,\"assets\":["
+    "{\"name\":\"SHA256SUMS\",\"state\":\"uploaded\",\"size\":97,"
+    "\"digest\":\"" DRIVER_DIGEST "\"}," DRIVER_ASSET "],"
+    "\"body\":\"- \\\"assets\\\": [{\\r\\n\",\"reactions\":{\"+1\":0}}\n";
+
+static int driver_read(const char *json, size_t len, const char *tag,
+                       struct fwrel_driver_asset *out) {
+    static char store[4096];
+    struct fwrel_json_buf b = { 0 };
+
+    b.data = store;
+    b.size = sizeof(store);
+    fwrel_json_buf_add(&b, (const uint8_t *)json, len);
+    return fwrel_driver_asset_read(&b, tag, out);
+}
+
+/* The release above with the first `from` replaced; -1 if it is absent. */
+static int driver_changed(const char *from, const char *to) {
+    static char json[4096];
+    struct fwrel_driver_asset asset;
+    const char *at = strstr(driver_json, from);
+
+    if (!at)
+        return -1;
+    snprintf(json, sizeof(json), "%.*s%s%s", (int)(at - driver_json),
+             driver_json, to, at + strlen(from));
+    return driver_read(json, strlen(json), "v3.0.0-rc3", &asset);
+}
+
+static void test_driver_asset(void) {
+    static const uint8_t digest[32] = {
+        0xea, 0x70, 0x1e, 0xe4, 0xd6, 0xc2, 0xd2, 0x25,
+        0x36, 0xf8, 0x8d, 0x0e, 0x69, 0xa0, 0x7f, 0x35,
+        0xd3, 0xa9, 0x99, 0x6a, 0x7c, 0x00, 0xed, 0x14,
+        0x32, 0x87, 0xe2, 0x1c, 0x1e, 0x66, 0xb9, 0x6e
+    };
+    static const char stable[] =
+        "{\"tag_name\":\"v2.9.1\",\"draft\":false,\"prerelease\":false,"
+        "\"assets\":[{\"name\":\"zz9000-drivers-v2.9.1.lha\",\"state\":"
+        "\"uploaded\",\"size\":33554432,\"digest\":\"" DRIVER_DIGEST "\"}]}";
+    static const struct {
+        const char *from, *to, *msg;
+    } rejected[] = {
+        { "\"draft\":false", "\"draft\":true", "draft" },
+        { "\"draft\":false,", "", "no draft flag" },
+        { "\"prerelease\":true", "\"prerelease\":false",
+          "candidate not marked as prerelease" },
+        { "\"tag_name\":\"v3.0.0-rc3\"", "\"tag_name\":\"v3.0.0-rc2\"",
+          "another tag" },
+        { "\"assets\":[", "\"assets\":[],\"other\":[",
+          "asset object outside the assets array" },
+        { "\"assets\":[", "\"assets\":[],\"assets\":[", "two assets arrays" },
+        { "\"assets\":[", "\"assets\":[" DRIVER_ASSET ",", "package twice" },
+        { "rc3.lha\",\"label\"", "rc3.lha.sig\",\"label\"",
+          "name only nested or in a URL" },
+        { "\"uploaded\",\"size\":8346782", "\"starter\",\"size\":8346782",
+          "upload not finished" },
+        { "\"size\":8346782", "\"s\":8346782", "no size" },
+        { "\"size\":8346782", "\"size\":0", "empty package" },
+        { "\"size\":8346782", "\"size\":33554433", "package too large" },
+        { "\"size\":8346782", "\"size\":4303314078", "size that wraps" },
+        { "\"size\":8346782", "\"size\":8346782.5", "fractional size" },
+        { "\"size\":8346782", "\"size\":\"8346782\"", "size as a string" },
+        { "\"size\":8346782", "\"size\":8346782,\"size\":1", "two sizes" },
+        { "8346782,\"digest\"", "8346782,\"d\"",
+          "no digest of its own" },
+        { "8346782,\"digest\":\"sha256:", "8346782,\"digest\":\"sha512:",
+          "other digest kind" },
+        { "8346782,\"digest\":\"sha256:ea", "8346782,\"digest\":\"sha256:eg",
+          "digest not hexadecimal" },
+        { "b96e\",\"download_count\"", "b96\",\"download_count\"",
+          "short digest" },
+        { "b96e\",\"download_count\"", "b96e0\",\"download_count\"",
+          "long digest" },
+        { ",\"body\"", "\"body\"", "missing comma" },
+        { "{\"+1\":0}}", "{\"+1\":0},}", "trailing comma" },
+        { "{\"+1\":0}}", "{\"+1\":}}", "missing value" },
+        { "{\"+1\":0}}", "{\"+1\":0}}x", "text after the release" },
+        { "{\"+1\":0}}", "[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]}",
+          "nested too deeply" },
+    };
+    struct fwrel_driver_asset asset;
+    struct fwrel_json_buf b = { 0 };
+    size_t len = sizeof(driver_json) - 1, i;
+    int cut_ok = 1;
+
+    printf("test_driver_asset\n");
+    memset(&asset, 0, sizeof(asset));
+    CHECK(driver_read(driver_json, len, "v3.0.0-rc3", &asset) &&
+          strcmp(asset.name, "zz9000-drivers-v3.0.0-rc3.lha") == 0 &&
+          asset.size == 8346782 &&
+          memcmp(asset.digest, digest, sizeof(digest)) == 0,
+          "candidate package name, size and digest");
+    CHECK(!driver_read(driver_json, len, "v3.0.0", &asset),
+          "only the exact tag");
+    CHECK(driver_read(stable, sizeof(stable) - 1, "v2.9.1", &asset) &&
+          asset.size == FWREL_DRIVER_MAX_BYTES,
+          "stable package at the size limit");
+
+    for (i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++)
+        CHECK(driver_changed(rejected[i].from, rejected[i].to) == 0,
+              rejected[i].msg);
+
+    /* The final newline is not needed; every shorter text is cut. */
+    for (i = 0; i < len - 1; i++)
+        cut_ok &= !driver_read(driver_json, i, "v3.0.0-rc3", &asset);
+    CHECK(cut_ok, "a response cut anywhere is refused");
+    b.data = (char *)driver_json;
+    b.size = len;
+    b.len = len;
+    b.cut = 1;
+    CHECK(!fwrel_driver_asset_read(&b, "v3.0.0-rc3", &asset),
+          "a response marked as cut is refused");
+}
+
+static void test_sha256(void) {
+    static const char text[] =
+        "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    static const uint8_t digest[32] = {
+        0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8,
+        0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
+        0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67,
+        0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1
+    };
+    size_t len = sizeof(text) - 1, step, i;
+    int all_ok = 1;
+
+    printf("test_sha256\n");
+    for (step = 1; step <= len; step++) {
+        struct fwrel_sha256 sha;
+        uint8_t out[32];
+
+        fwrel_sha256_init(&sha);
+        for (i = 0; i < len; i += step)
+            fwrel_sha256_update(&sha, (const uint8_t *)text + i,
+                                len - i < step ? len - i : step);
+        fwrel_sha256_final(&sha, out);
+        all_ok &= memcmp(out, digest, sizeof(digest)) == 0;
+    }
+    CHECK(all_ok, "known digest at every chunk size");
 }
 
 /* ---- HTTP ---- */
@@ -830,10 +1164,16 @@ int main(void) {
     test_parse_tag();
     test_compare();
     test_compare_prerelease();
+    test_compare_candidates();
+    test_running_identity();
+    test_download_stamp();
     test_variant_detect();
     test_asset_name();
     test_json();
     test_release_read();
+    test_release_list();
+    test_driver_asset();
+    test_sha256();
     test_split_url();
     test_http_head();
     test_chunked();

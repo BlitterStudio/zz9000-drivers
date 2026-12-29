@@ -6,15 +6,17 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <exec/types.h>
+#include <dos/var.h>
 #include <libraries/configvars.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/expansion.h>
 
 #include <stdio.h>
+#include <string.h>
 
 #include "board.h"
-#include "fw_release.h"
+#include "fw_identity.h"
 #include "zz9000_capture_calibration.h"
 #include "zzcfg_query.h"
 
@@ -33,6 +35,36 @@ static UWORD query_live(UWORD key, UWORD *present)
 	value = zzcfg_query((ULONG)board.regs, key, present);
 	Permit();
 	return value;
+}
+
+/* Newer candidates can arrive before the corresponding drivers. Key each
+ * tag by the image it came from so a warm reset or rollback cannot apply
+ * the tag to another image with the same version registers. */
+#define RC_VAR "ZZTopRC-"
+
+void board_record_candidate(const char *build, const char *tag)
+{
+	char name[sizeof(RC_VAR) + 12];
+
+	snprintf(name, sizeof(name), RC_VAR "%s", build);
+	SetVar((STRPTR)name, (STRPTR)tag, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+}
+
+static UWORD running_candidate(void)
+{
+	char name[sizeof(RC_VAR) + 12], tag[32];
+	unsigned major = board.fw_version >> 8, minor = board.fw_version & 0xff;
+	unsigned rc;
+
+	if (!board.fw_patch_known || strlen(board.fw_build) != 12)
+		return 0;
+	rc = fwrel_running_rc(major, minor, board.fw_patch, board.fw_build);
+	if (rc)
+		return rc;
+	snprintf(name, sizeof(name), RC_VAR "%.12s", board.fw_build);
+	if (GetVar((STRPTR)name, (STRPTR)tag, sizeof(tag), GVF_GLOBAL_ONLY) <= 0)
+		return 0;
+	return fwrel_candidate_rc(major, minor, board.fw_patch, tag);
 }
 
 BOOL board_find(void)
@@ -71,6 +103,7 @@ BOOL board_find(void)
 	board.has_rasterix_clock = rasterix_present == 1;
 	board.has_cpu_clock = cpu_clock_present == 1;
 	board.has_z3_write = z3_present == 1;
+	board.fw_rc = running_candidate();
 	return TRUE;
 }
 
@@ -94,18 +127,19 @@ void board_refresh_identity(void)
 		board_read16(ZZ_REG_FW_VERSION_PATCH) : 0;
 }
 
+struct fwrel_version board_fw_version(void)
+{
+	struct fwrel_version v = {
+		board.fw_version >> 8, board.fw_version & 0xff, board.fw_patch, board.fw_rc
+	};
+	return v;
+}
+
 void board_fw_version_text(char *buf, ULONG size)
 {
-	int n;
+	struct fwrel_version v = board_fw_version();
 
-	if (board.fw_patch_known)
-		n = snprintf(buf, size, "%u.%u.%u", board.fw_version >> 8,
-			board.fw_version & 0xff, board.fw_patch);
-	else
-		n = snprintf(buf, size, "%u.%u", board.fw_version >> 8,
-			board.fw_version & 0xff);
-	if (board.fw_build[0] && n > 0 && (ULONG)n < size)
-		snprintf(buf + n, size - (ULONG)n, ", build %s", board.fw_build);
+	fwrel_version_text(buf, size, &v, board.fw_patch_known, board.fw_build);
 }
 
 /* Two ordered 16-bit reads, as every other bitstream-register client. */

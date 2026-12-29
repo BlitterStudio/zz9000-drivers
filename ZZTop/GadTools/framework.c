@@ -683,8 +683,8 @@ LONG gt_ask(const char *gadgets, const char *fmt, ...)
 	return result;
 }
 
-/* Open the standard ASL file requester for firmware images. */
-BOOL gt_pick_file(const char *title, const char *pattern, char *path,
+/* Pick an existing image or a destination drawer for a driver package. */
+BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	UWORD path_size)
 {
 	struct FileRequester *requester;
@@ -695,18 +695,22 @@ BOOL gt_pick_file(const char *title, const char *pattern, char *path,
 		return FALSE;
 	}
 	requester = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)title,
+		ASLFR_DrawersOnly, pattern ? FALSE : TRUE,
+		ASLFR_InitialDrawer, (ULONG)(pattern ? "" : "SYS:"),
 		ASLFR_DoPatterns, pattern ? TRUE : FALSE,
 		ASLFR_InitialPattern, (ULONG)(pattern ? pattern : "#?"),
 		ASLFR_Window, (ULONG)window, ASLFR_SleepWindow, TRUE, TAG_END);
 	if (!requester)
 		return FALSE;
 	if (AslRequestTags(requester, TAG_END)) {
-		strncpy(path, (const char *)requester->fr_Drawer, path_size - 1);
-		path[path_size - 1] = '\0';
-		if (AddPart((STRPTR)path, requester->fr_File, path_size))
-			ok = TRUE;
-		else
-			gt_ask("OK", "That file path is too long.");
+		const char *drawer = (const char *)requester->fr_Drawer;
+
+		if (strlen(drawer) < path_size) {
+			strcpy(path, drawer);
+			ok = !pattern || AddPart((STRPTR)path, requester->fr_File, path_size);
+		}
+		if (!ok)
+			gt_ask("OK", "That path is too long.");
 	}
 	FreeAslRequest(requester);
 	return ok;

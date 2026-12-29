@@ -125,7 +125,8 @@ struct Gadget *gt_add_checkbox(struct gt_page *page, UWORD id, WORD left,
 void gt_draw_page(void);
 void gt_status(const char *fmt, ...);
 LONG gt_ask(const char *gadgets, const char *fmt, ...);
-BOOL gt_pick_file(const char *title, const char *pattern, char *path,
+/* A NULL pattern selects a drawer rather than a file. */
+BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	UWORD path_size);
 void gt_busy(BOOL busy);
 

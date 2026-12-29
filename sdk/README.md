@@ -14,7 +14,7 @@ The drivers release includes selected end-user components built from the [`sdk/`
 | `zz9k-view` | `C:` | Picture viewer. The ZZ9000 decodes JPEG, PNG and WebP. The viewer tries installed picture DataTypes for other files or when the card cannot display a picture. |
 | `zz9k-mp3` | `C:` | Low-level MP3 decode and transport diagnostic. |
 | `zz9k-cryptobench` | `C:` | Crypto-offload benchmark. |
-| `zz9k-archive` | `C:` | Archive listing, test, and extraction tool, including LHA/LZH paths where firmware supports them. |
+| `zz9k-archive` | `C:` | Lists, tests and extracts archives. [ZZTop](../ZZTop/README.md#updating-online) uses it to unpack driver updates. It sends supported LHA files to the card for decompression and decodes the rest on the Amiga CPU. |
 | `zz9k-blockstore` | `C:` | Makes, lists, protects and removes the block stores in `AAR/BLOCK` on the card's SD card, the disk images that ARM apps open through the AAR block storage calls. Requires AAR API 0.7 or later. Its manual installs as `zz9k-blockstore.guide`. |
 | `aar-run` and `aar-run.info` | `C:` | Reference launcher for trusted ARM apps: it serves an app's files, console, display, audio and input. Its manual installs as `aar-run.guide`. |
 | `ZZPlay` and `ZZPlay.info` | `SYS:Utilities/ZZ9000/` by default | Workbench media player for MPEG-1/2 (Program and Transport Streams), WebM and animated WebP video and MP3, FLAC and Ogg Vorbis audio, with an ARexx port for scripts. The installer lets you select the parent drawer. |

@@ -42,6 +42,17 @@ check_file sdk/README.md
 check_file sdk/SDK_REF
 check_file amissl/README.md
 
+case "${GITHUB_REF:-}" in
+    refs/tags/v*-rc*)
+        tag=${GITHUB_REF#refs/tags/}
+        build=$(cut -c1-12 sdk/SDK_REF)
+        if ! grep -Fq "\"$build\", \"$tag\"" common/fw_identity.h; then
+            echo "ZZTop: add firmware build $build for $tag to common/fw_identity.h" >&2
+            exit 1
+        fi
+        ;;
+esac
+
 if [ "$quick" -eq 0 ]; then
     check_file rtg/ZZ9000.card
     check_file usb-poseidon/zzusbhw.device

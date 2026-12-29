@@ -7,6 +7,7 @@
 #define ZZTOP_BOARD_H
 
 #include <exec/types.h>
+#include "fw_release.h"
 #include "zz9000_hw.h"
 #include "zzcfg_query.h"
 
@@ -19,6 +20,7 @@ struct board {
 	UWORD fw_version;       /* major << 8 | minor */
 	UWORD fw_patch;         /* release patch, valid when fw_patch_known */
 	BOOL fw_patch_known;    /* ZZ_FW_CAP_FW_VERSION_PATCH advertised */
+	UWORD fw_rc;            /* recognised running candidate, 0 otherwise */
 	UWORD fw_caps;          /* ZZ_REG_FW_CAPABILITIES */
 	ULONG zz9k_caps;        /* zz9k.library ZZ9KQueryCaps bits, 0 without */
 	BOOL zz9k_library;      /* zz9k.library opened and answered */
@@ -45,7 +47,13 @@ BOOL board_find(void);
  * fixed per boot, but cheap and the source of truth). */
 void board_refresh_identity(void);
 
-/* "2.8.1", or "2.8" when the firmware cannot report its patch level.
+/* Version of the running image, including a recognised release candidate. */
+struct fwrel_version board_fw_version(void);
+
+/* Remember a verified online candidate by its BOOT.bin build ID. */
+void board_record_candidate(const char *build, const char *tag);
+
+/* "3.0.0-rc3", "2.8.1", or "2.8" without a reported patch level.
  * ", build e584154ba767" follows when the firmware reports a build id. */
 void board_fw_version_text(char *buf, ULONG size);
 

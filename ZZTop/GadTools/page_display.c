@@ -62,8 +62,8 @@ static const char *const scan_names[] = {
 	NULL
 };
 static const char *const parity_names[] = {
-	"Odd lines",
-	"Even lines",
+	"Darken odd lines",
+	"Darken even lines",
 	NULL
 };
 
@@ -325,24 +325,12 @@ static void gamma_apply(WORD level)
 static BOOL create(struct gt_page *page)
 {
 	struct gt_form f;
-	static const char *const top_labels[] = { "Output", "Refresh", NULL };
+	static const char *const labels[] = { "Output", "Refresh", "Scanlines", "Gamma", NULL };
 	WORD left, width, half, third;
-	WORD style_lbl_w, darken_lbl_w, gamma_lbl_w, frame_lbl_w, samp_lbl_w;
+	WORD scan_w, frame_lbl_w, samp_lbl_w;
 	WORD gamma_val_w;
 	WORD use_w, rem_w, env_note_w;
 	struct NewGadget ng;
-	struct TagItem scan_tags[] = {
-		{ GTCY_Labels, (ULONG)scan_names },
-		{ GTCY_Active, 0 },
-		{ GA_RelVerify, TRUE },
-		{ TAG_DONE, 0 }
-	};
-	struct TagItem parity_tags[] = {
-		{ GTCY_Labels, (ULONG)parity_names },
-		{ GTCY_Active, 0 },
-		{ GA_RelVerify, TRUE },
-		{ TAG_DONE, 0 }
-	};
 	struct TagItem gamma_tags[] = {
 		{ GTSL_Min, 0 },
 		{ GTSL_Max, ZZGAMMA_SLIDER_MAX_LEVEL },
@@ -378,7 +366,7 @@ static BOOL create(struct gt_page *page)
 	gamma_level = -1;
 
 	gt_page_begin(page);
-	gt_form_init(&f, page, top_labels);
+	gt_form_init(&f, page, labels);
 	left = f.left;
 	width = f.width;
 	half = (WORD)((width - 8) / 2);
@@ -398,32 +386,25 @@ static BOOL create(struct gt_page *page)
 	env_remove_gadget = gt_add_button(page, G_ENV_REMOVE,
 		(WORD)(left + env_note_w + use_w + 8), 4, rem_w, "Remove");
 
-	/* Row 5: Scanlines (Style & Darken) */
-	style_lbl_w = (WORD)(gt_text_width("Style") + MAX_WORD(6, gt_layout.font_x));
-	darken_lbl_w = (WORD)(gt_text_width("Darken") + MAX_WORD(6, gt_layout.font_x));
-	memset(&ng, 0, sizeof(ng));
-	ng.ng_LeftEdge = (WORD)(left + style_lbl_w);
-	ng.ng_TopEdge = gt_row(5);
-	ng.ng_Width = (WORD)(half - style_lbl_w);
-	ng.ng_Height = gt_layout.row_height;
-	ng.ng_GadgetText = (STRPTR)"Style";
-	ng.ng_GadgetID = GT_GID(1, G_SCANLINES);
-	ng.ng_Flags = PLACETEXT_LEFT;
-	scan_gadget = gt_page_add(page, CYCLE_KIND, &ng, scan_tags);
-
-	ng.ng_LeftEdge = (WORD)(left + half + 8 + darken_lbl_w);
-	ng.ng_Width = (WORD)(half - darken_lbl_w);
-	ng.ng_GadgetText = (STRPTR)"Darken";
-	ng.ng_GadgetID = GT_GID(1, G_PARITY);
-	parity_gadget = gt_page_add(page, CYCLE_KIND, &ng, parity_tags);
+	/* Row 5: Share one Scanlines label. Give the two cycles equal space
+	 * beyond their widest choices, including room for the cycle arrows. */
+	scan_w = (WORD)((f.ctrl_width - 8 + gt_max_text_width(scan_names) -
+		gt_max_text_width(parity_names)) / 2);
+	f.ctrl_width = scan_w;
+	scan_gadget = gt_form_cycle(&f, G_SCANLINES, 5, "Scanlines", scan_names);
+	f.ctrl_left += scan_w + 8;
+	f.ctrl_width = (WORD)(left + width - f.ctrl_left);
+	parity_gadget = gt_form_cycle(&f, G_PARITY, 5, NULL, parity_names);
 
 	/* Row 6: Gamma slider and its readout */
-	gamma_lbl_w = (WORD)(gt_text_width("Gamma") + MAX_WORD(6, gt_layout.font_x));
 	gamma_val_w = (WORD)(gt_text_width("Not available") +
 		2 * MAX_WORD(6, gt_layout.font_x));
-	ng.ng_LeftEdge = (WORD)(left + gamma_lbl_w);
+	memset(&ng, 0, sizeof(ng));
+	ng.ng_LeftEdge = (WORD)(left + f.label_col);
 	ng.ng_TopEdge = gt_row(6);
-	ng.ng_Width = (WORD)(width - gamma_lbl_w - gamma_val_w - 8);
+	ng.ng_Width = (WORD)(width - f.label_col - gamma_val_w - 8);
+	ng.ng_Height = gt_layout.row_height;
+	ng.ng_Flags = PLACETEXT_LEFT;
 	ng.ng_GadgetText = (STRPTR)"Gamma";
 	ng.ng_GadgetID = GT_GID(1, G_GAMMA);
 	gamma_gadget = gt_page_add(page, SLIDER_KIND, &ng, gamma_tags);

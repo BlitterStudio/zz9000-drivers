@@ -40,6 +40,11 @@ installer before making the stable firmware available to ZZTop.
    to install the firmware, bitstream, `ZZ9000.card`, SDK payloads, and
    accelerated AmiSSL together.
 
+   For an RC, add the first 12 hex digits of `sdk/SDK_REF` and the matching
+   `vX.Y.Z-rcN` tag to `candidates` in `common/fw_identity.h`. Keep the older
+   entries so ZZTop can identify an earlier RC still running on the card.
+   The release check compares the new entry with the pin on RC tag builds.
+
 3. Build and verify the matching drivers commit in CI.
 
    The `sdk` and `amissl` jobs build from `sdk/SDK_REF`. The installer job
