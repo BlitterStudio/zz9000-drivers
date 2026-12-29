@@ -228,16 +228,19 @@ exists and the file does not. Choosing Yes replaces the file, including
 any fixed address. With other stacks, choose No and configure
 `ZZ9000Net.device`, unit 0, in the stack.
 
-The template requests 128 IPv4 reads so the driver has buffers ready when
-packets arrive in bursts. To update an existing setup, choose No, back up
-the file and change `#iprequests=32` to `iprequests=128`. If the setting
-is already active, edit it instead of adding a second line. Leave
-`writerequests` unchanged. On AmiNetXDuo, run `CheckNetConfig VERBOSE`
-before rebooting.
+The template lets the stack choose how many IPv4 reads to queue. If you
+installed the 3.0.0-rc3 template, back up `Devs:NetInterfaces/ZZ9000Net`
+and change `iprequests=128` to `#iprequests=128` to use the stack default.
 
-A larger queue reserves more packet buffers. If buffers are scarce, lower
-the value or put `#` in front of `iprequests` to restore the stack's
-default. Reboot after changing the file.
+If pings time out during uploads to the Amiga, try `iprequests=128`.
+This helped on an A4000 with AmiNetXDuo. A larger queue uses more buffers
+and can make packet loss worse under sustained load, as it did with UDP
+on a Zorro II A2000 running Roadshow. Compare the same transfer with
+and without the setting.
+
+Edit the existing `iprequests` line rather than adding a second one.
+Leave `writerequests` unchanged. On AmiNetXDuo, run `CheckNetConfig VERBOSE`
+before rebooting. Reboot after each change.
 
 Use ZZTop's Audio page for normal audio settings. The drivers no longer read
 `ZZ9K_MIX_LEVELS` or `ZZ9000AX-NOLPF`. `ENV:ZZ9K_INT2` is still available for

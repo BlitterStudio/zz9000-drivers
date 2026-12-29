@@ -1,4 +1,4 @@
-# $VER: ZZ9000Net 1.1 (23.12.2026)
+# $VER: ZZ9000Net 1.2 (29.12.2026)
 
 # The device name is mandatory
 device=ZZ9000Net.device
@@ -34,10 +34,11 @@ configure=dhcp
 # tracking down configuration errors.
 debug=yes
 
-# Keep IPv4 reads queued during bursts of incoming traffic.
-# On systems short of buffers, lower this value or comment it
-# out to let the TCP/IP stack choose the receive queue depth.
-iprequests=128
+# Let the stack choose how many IPv4 reads to queue.
+# If pings time out during uploads to the Amiga, try removing
+# the # below. More reads use more buffers and can increase
+# packet loss when the Amiga cannot keep up.
+#iprequests=128
 
 # Leave the transmit queue at the stack's default.
 #writerequests=32
