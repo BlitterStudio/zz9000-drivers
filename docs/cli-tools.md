@@ -309,8 +309,8 @@ with the reason.
 Run `Stack 32768` in the launching Shell first. With a stack under 16 KiB,
 `aar-run` prints a request for it and returns 10.
 
-The command forms (`MAXMEM`, `HOSTMEM`, `WEIGHT`, `AUDIO`, `STATUS`,
-`RELEASE`), Workbench ToolTypes, file access below `ROOT`, console, display,
+The command forms (`MAXMEM`, `HOSTMEM`, `WEIGHT`, `AUDIO`, `SPLASH`,
+`STATUS`, `RELEASE`), Workbench ToolTypes, file access below `ROOT`, console, display,
 audio, break handling and the other return codes are described in the aar-run
 manual: `aar-run.guide` in the manuals drawer, source
 [client/run/README.md](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md)
