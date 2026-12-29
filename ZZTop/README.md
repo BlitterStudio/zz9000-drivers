@@ -19,7 +19,7 @@ When it does not fit below the screen's title bar, it opens over the lower
 part of that bar and ends on the last line of the screen. On a screen too
 short for its font, ZZTop does not open and says how many lines are missing.
 
-`asl.library` opens the firmware file and driver drawer requesters. **Check online**
+`asl.library` opens the file and drawer requesters. **Check online**
 needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
 without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
 `zz9k.library` is optional, but the audio controls need its advertised audio
@@ -37,12 +37,12 @@ Advanced controls** to add Capture and Scenes as indented child pages, and
 Diagnostics as an additional page. This choice is kept in `ENV:ZZTopAdvanced`;
 it is a program setting, not a ToolType.
 
-The selected page has a title and a short description. In the minimal form
-the page title is part of the window title, and the description appears in
-the status line when the page is chosen. The footer has a status
-line, **Revert**, and **Save**. The menus provide **Project > About**,
-**Project > Quit**, **Edit > Save**, **Edit > Revert**, and **Settings >
-Advanced controls**, with the shortcuts `?`, `Q`, `S`, `R`, and `A`.
+On small screens the page title moves into the window title. The footer
+shows the last result or error beside **Revert** and **Save**. The menus
+provide **Project > About**, **Project > Quit**, **Edit > Save**,
+**Edit > Revert**, and **Settings > Advanced controls**, with the shortcuts
+`?`, `Q`, `S`, `R`, and `A`. To share the card details with someone helping
+you, choose [Project > Save report...](#diagnostics).
 
 ## Saving, reverting, and quitting
 
@@ -52,9 +52,17 @@ Changes have one of three effects.
 |---|---|
 | Live | Scanlines, output gamma, the CPU and RasterIX clocks and Zorro III writes where supported, live picture alignment and sampling, capture geometry where supported, and audio controls |
 | After a reboot | Fast RAM |
-| After a power cycle | Native-output profile, sampling mode, interrupt, MAC address, SD-card boot image, and RTG options |
+| After a power cycle | Native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, and RTG options |
 
-**Save** first validates pending MAC, HDF, and capture values. It saves audio,
+The title counts unsaved card settings and flags unsaved audio separately.
+It shows `reboot` for Fast RAM or `power off/on` if the card must restart.
+That reminder stays across pages and later saves until you close ZZTop or
+save the original values again.
+
+**Save** checks the MAC address, SD image name and capture settings first.
+If a check fails, ZZTop opens the relevant page and shows the reason in the
+footer. For a bad address or file name it puts the cursor in that field.
+If the checks pass, ZZTop saves audio,
 repairs any non-audio settings that the firmware audio save replaced, rereads
 `ZZ9000.CFG`, merges only the changed non-audio fields, then writes the merged
 file. The status line says reboot when only Fast RAM changed, and power-cycle
@@ -69,7 +77,7 @@ When quitting with live or audio changes, select **Save**, **Keep unsaved**,
 **Discard**, or **Cancel**. With card-file-only changes, the choices are
 **Save**, **Discard**, and **Cancel**.
 
-**Keep unsaved** leaves the live changes in place without writing them. An
+**Keep unsaved** leaves live changes running but loses file-only edits. An
 Amiga warm reset does not restart the card, so unsaved CPU clock, RasterIX
 clock and Zorro III write choices stay in effect until the card restarts, for
 example at a power cycle.
@@ -90,8 +98,8 @@ screen each update is drawing work for the card, and Auto needs 5 seconds
 without work to reach 400 MHz. It shows:
 
 - card model and Zorro II or Zorro III bus;
-- firmware version, its build id when the firmware reports one, and advertised
-  features;
+- firmware version, its build id when available, and a reason why some
+  controls may be missing. [Diagnostics](#diagnostics) lists each feature;
 - FPGA temperature, its minimum and maximum since ZZTop started, `VCCINT`, and
   `VCCAUX`;
 - ZZ9000AX/audio availability and native-video signal information;
@@ -129,9 +137,8 @@ approximations; `centered_1080p_match` follows the Amiga raster when the
 firmware advertises that capability.
 
 `ENV:ZZ9000-VCAP-800x600` and `ENV:ZZ9000-NS-VSYNC` override this selection.
-When either is present, the page identifies the override and provides **Use
-it** to copy its meaning into pending card-file settings, or **Remove** to
-delete its `ENV:` and `ENVARC:` copies.
+When either is present, the page shows the output and refresh it selects.
+**Copy value** and **Remove...** work as on the [System page](#system).
 
 The page also provides these live controls:
 
@@ -142,7 +149,7 @@ The page also provides these live controls:
 | **Picture** | Reports the current framing and sampling state. |
 | **Align picture...** | Opens a native PAL or NTSC Hires calibration screen. Arrow keys move one step, Shift plus an arrow moves 16 steps, Enter keeps the position, and Escape restores the position from before the screen opened. |
 | **Find phase...** | Measures a C28 capture-engine test pattern, selects the middle of a clean range, and retests it. Keep the pattern screen in front. Enter keeps the result; Escape or Ctrl-C restores the previous phase. |
-| **Reset auto** | Returns framing, sampling phase, and capture geometry to automatic settings. |
+| **Reset picture** | Returns framing, sampling phase, and capture geometry to automatic settings. |
 
 Live picture work needs firmware 2.8 or later with a matching bitstream.
 Alignment also needs stable native frames and a capture path that matches the
@@ -158,12 +165,12 @@ when their live-capture capability is unavailable.
 
 | Control | Values and behaviour |
 |---|---|
-| **Sample mode** | `Average (recommended)`, `Even fields (diagnostic)`, or `Odd fields (diagnostic)`. This applies after a power cycle. |
+| **Sample mode** | `Average (recommended)`, `Even fields (diagnostic)`, or `Odd fields (diagnostic)`. The card applies this live when supported on the running capture path. Otherwise save it and switch the Amiga off and on. |
 | **Sampling phase** | Fine and coarse controls for the active capture engine. The step buttons are `-28`, `-1`, `+1`, and `+28`. C28 accepts `-896..895`; E7M accepts `-255..255`. ZZTop saves a live value only after the card confirms it. |
 | **Last phase sweep** | Result of the most recent phase search. `=` means every measured phase in the group was clean, `+` means mixed, `.` means dirty, and `|` marks the current phase. |
 | **Crop H** and **Crop V** | Signed crop values with an **Automatic** control. |
 | **Capture width** and **Capture height** | Width is `256..1280` in 16-pixel steps; height is `100..1024`. Each has an **Automatic** control. |
-| **Picture actions** | **Align picture...**, **Find phase...**, and **Reset auto** are also available here. |
+| **Picture actions** | **Align picture...**, **Find phase...**, and **Reset picture** are also available here. |
 
 Typed values are committed before changing page and before Save, Revert, or a
 quit decision. An Automatic crop, phase, width, or height clears its native
@@ -180,20 +187,25 @@ available only for a transient audio-control-plane response failure.
 - **Scene** selects one of eight scenes.
 - **Paula level** and **AX level** set the two mix levels. Their `0..255`
   ranges are constrained by the card calibration and current mix boundary.
-- **Balance** applies the qualified mix preset: Paula at three quarters of its
-  ceiling and AX at twice the Paula value.
+- **Set mix** sets Paula to three quarters of its ceiling and AX to twice
+  the Paula value.
 - **Mix limit** shows the weighted combined level against the limit.
 - **Meters** show output left/right and input left/right peaks in `-60..0`
   dBFS, plus output clipping, underruns, limiter activity, input clipping, and
   overruns since the page opened. ZZTop reads the meters every 300 ms
-  while Audio is visible and stops when you leave the page.
+  while Audio is visible and stops when you leave the page. `--` means a
+  reading is unavailable. After three missed readings the affected meters
+  show `--` until the card responds. `Limit hits: 0` means the limiter has
+  not triggered during this measurement.
 
 Save asks the firmware to persist the audio state. Meter values need the
 separate audio-metering capability.
 
 ## Scenes
 
-Scenes is an advanced child page under Audio. It edits the active scene.
+Scenes is an advanced child page under Audio. The controls above **All scenes**
+edit the selected scene. Separation and the two calibration values below it
+affect every scene.
 
 | Group | Controls |
 |---|---|
@@ -226,9 +238,10 @@ cycle. The page is disabled when firmware configuration support is unavailable.
 | RasterIX clock | **Auto** (the default) stops the 3D renderer's clock while it is idle; **Always on** keeps it running. The control appears only on a Zorro III card whose firmware and bitstream support clock gating, and is labelled **RasterIX** when it shares a row with **CPU clock**. Save writes `rasterix_clock = auto` or `on`; on other cards ZZTop keeps an existing line unchanged. |
 
 `ENV:ZZ9K_INT2` and a valid `ENV:ZZ9K_MAC` override their card-file values.
-For either, select **Use it** to adopt the value or **Remove** to delete both
-its `ENV:` and `ENVARC:` copies. The precedence is `ENV:` override, card file,
-then firmware default.
+Only active overrides have buttons. **Copy value** copies the override into
+the editor. Choose **Save** to write it to the card. The override still takes
+priority. **Remove...** asks before deleting both the `ENV:` and `ENVARC:`
+copies immediately. **Revert** cannot bring them back.
 
 ### Zorro III writes
 
@@ -269,14 +282,19 @@ Fast RAM change takes effect at the next reboot.
 
 ## Firmware
 
-The Firmware page shows the installed firmware version and update-protocol
+The Firmware page shows the running firmware version and update-protocol
 status. Firmware that reports its patch level shows three numbers, such as
 `2.8.1`; older firmware shows `2.8`. When the firmware reports a build id, the
 12 hex digits of the source revision it was built from, the id follows the
-version. For a known release candidate both **Status** and **Installed** show
+version. For a known release candidate both **Status** and **Running** show
 the RC number, for example `3.0.0-rc2, build 3712cca5d9d7`. This is the
 image running on the card. Installing another image does not change it until
 the card restarts. A warm Amiga reset leaves the card running.
+
+After an online firmware install, **Next start** shows the version ZZTop
+wrote to the card. It replaces the update support line for this session.
+Installing a local file or restoring a backup clears the version because
+ZZTop does not know which release that image contains.
 
 ZZTop recognises candidates by their exact build id, starting with 3.0.0-rc2.
 RC1 did not report an id. For a newer RC downloaded by ZZTop, it remembers
@@ -305,7 +323,7 @@ with nothing installed. The checks and limits are described under
    For the same version, RC3 follows RC2 and the final release follows all
    candidates. Changing **Board** or **Include Release Candidates** clears
    the result.
-4. Select **Download and install**. Choose **Both** for firmware and drivers,
+4. Select **Download and install...**. Choose **Both** for firmware and drivers,
    **Firmware only** to keep your current drivers, or **Drivers only** if you
    already updated the card. Only the drivers are offered if the card cannot
    update from AmigaOS or the release has no image for the selected board.
@@ -347,7 +365,7 @@ ZZTop looks for AmiSSL when the Firmware page is first shown. It opens
 `amisslmaster.library` version 6, which AmiSSL 6.1 and later provide and
 AmiSSL 5 does not, and closes it again. If it is missing, **Check online** is
 disabled and **Latest** reads `Needs AmiSSL 6.1 or later`. **Download and
-install** stays disabled until a successful check. Choosing a file
+install...** stays disabled until a successful check. Choosing a file
 and restoring the previous firmware do not use AmiSSL. A missing TCP/IP stack
 is not detected in advance, because one can start after ZZTop; **Check
 online** then fails with `No TCP/IP stack is running`.
@@ -356,12 +374,12 @@ online** then fails with `No TCP/IP stack is running`.
 
 | Result | Meaning |
 |---|---|
-| `update available` | The release is newer than the installed firmware. |
-| `installed` | The installed firmware is the latest release. |
+| `update available` | The release is newer than the running firmware. |
+| `running` | The card runs the latest release. |
 | `may be newer` | The card cannot report its patch level and the release is a patch release of the same `major.minor`. |
-| `older than installed` | The card runs a newer version, for example an RC of the next release when checking stable releases only. |
+| `older than running` | The card runs a newer version, for example an RC of the next release when checking stable releases only. |
 | `running RC unknown` | The version numbers match the RC, but ZZTop does not recognise the running build id. It cannot tell which is newer. |
-| `pre-release build installed` | The latest release is 3.0.0 or later and has the installed version number, but the card reports no build id. The card runs a pre-release build of that version, and **Download and install** installs the release. |
+| `pre-release build running` | The latest release is 3.0.0 or later and has the installed version number, but the card reports no build id. The card runs a pre-release build of that version, and **Download and install...** installs the release. |
 
 An RC needs the matching drivers. ZZTop skips other kinds of pre-release.
 The archive's `ZZ9000.CFG` is not installed;
@@ -383,7 +401,7 @@ restoring the previous firmware deletes the tag.
 
 1. Select **Choose file...** and select a release `BOOT.bin`.
 2. ZZTop finds valid modules in its sibling `ZZ9K/` drawer and lists the
-   files that will be installed. Select **Install**, confirm the request, and
+   files that will be installed. Select **Install file...**, confirm the request, and
    wait for the complete transfer. Modules are installed first, then ZZTop
    promotes the image to `BOOT.bin` and saves the previous image as
    `BOOT.bak`. `ZZ9000.CFG` is never installed.
@@ -392,7 +410,8 @@ restoring the previous firmware deletes the tag.
 ### Restoring the previous firmware
 
 **Restore previous firmware** promotes `BOOT.bak` to `BOOT.bin`. This discards
-the current `BOOT.bin` and leaves no backup. It works only while the card can
+the current `BOOT.bin` and leaves no backup. Drivers and modules stay as
+they are. Restore works only while the card can
 boot and communicate with ZZTop; restore an unbootable card's microSD card on
 another computer. Transfers and restore are disabled until the updater probe
 succeeds, and during a transfer.
@@ -414,8 +433,10 @@ image.
 ## Modules
 
 Modules is an indented child page under Firmware. It lists each optional
-module's name, version, and state: loaded, missing, or rejected (ABI, hash, or
-slot). **Refresh** rereads the firmware manifest. Changes to `ZZ9K/` take
+module's name, version and state. A rejected module shows the reason:
+ABI, hash, slot or service. ZZTop selects the first problem it finds. Select any
+module to see what to do about its state. **Refresh** rereads the firmware
+manifest. Changes to `ZZ9K/` take
 effect after a reboot. The page disables **Refresh** when the firmware does
 not advertise module-status support.
 
@@ -429,16 +450,22 @@ Diagnostics is an advanced page for observation and safe checks.
   temperature, `VCCAUX`, `VCCINT`, USB, SD-card and SD-boot states, scanline
   mode and parity, video-capture statistics, audio configuration, and updater
   status.
-- **Capabilities** lists video profile, live adjustment, 1080p, 50 Hz, sync,
-  scanout-origin, geometry, geometry acknowledgement, and statistics support,
-  plus SDK audio-control and metering support.
+- **Card features** appears above the raw registers. It lists video, gamma,
+  clock, Zorro III, module and audio support. `Not reported by card` means
+  the card did not advertise the feature. `Zorro II bus` identifies options
+  that require Zorro III. Without `zz9k.library`, audio capabilities are unknown.
 - **Run bus probe** reads the identity register eight times and reports the
   result.
-- **Reset temperature range** clears the session temperature range.
-- **Audio control-plane debug log (`T:zztop-audio.log`)** enables or disables
-  the audio debug log.
+- **Reset range** starts a new temperature range.
+- **Audio debug log** enables or disables logging to `T:zztop-audio.log`.
 
 Dynamic register and temperature values refresh twice per second.
+
+**Project > Save report...** works with or without Advanced controls.
+Choose a file for a plain-text copy of the ZZTop version, running firmware
+and build, bus, Advanced controls setting, card features and module states.
+The report leaves out the MAC address and local paths. ZZTop does not send
+it anywhere. Copy the file to disk before rebooting if you save it in `RAM:`.
 
 ## Settings file fields
 

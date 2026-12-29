@@ -7,6 +7,7 @@
 #include <intuition/intuition.h>
 #include <libraries/gadtools.h>
 #include <proto/gadtools.h>
+#include <proto/intuition.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -200,12 +201,17 @@ static void sync_controls(void)
 			GTCY_Active, z3_write_index(cfg.edit.zorro3_write), TAG_END);
 
 	gt_page_set_disabled(g_int, !enabled);
-	gt_page_set_disabled(g_int_use, !enabled || !(cfg.env & CFG_ENV_INT2));
-	gt_page_set_disabled(g_int_remove, !enabled || !(cfg.env & CFG_ENV_INT2));
+	/* The override buttons are only on the page while there is one. */
+	gt_page_set_shown(g_int_use, (cfg.env & CFG_ENV_INT2) != 0);
+	gt_page_set_shown(g_int_remove, (cfg.env & CFG_ENV_INT2) != 0);
+	gt_page_set_disabled(g_int_use, !enabled);
+	gt_page_set_disabled(g_int_remove, !enabled);
 	gt_page_set_disabled(g_mac_builtin, !enabled);
 	gt_page_set_disabled(g_mac, !enabled || builtin);
-	gt_page_set_disabled(g_mac_use, !enabled || !(cfg.env & CFG_ENV_MAC));
-	gt_page_set_disabled(g_mac_remove, !enabled || !(cfg.env & CFG_ENV_MAC));
+	gt_page_set_shown(g_mac_use, (cfg.env & CFG_ENV_MAC) != 0);
+	gt_page_set_shown(g_mac_remove, (cfg.env & CFG_ENV_MAC) != 0);
+	gt_page_set_disabled(g_mac_use, !enabled);
+	gt_page_set_disabled(g_mac_remove, !enabled);
 	gt_page_set_disabled(g_hdf_enable, !enabled);
 	gt_page_set_disabled(g_hdf, !enabled || !hdf_enabled);
 	gt_page_set_disabled(g_offscreen, !enabled);
@@ -221,13 +227,13 @@ static void sync_controls(void)
 	gt_page_set_text(g_int_help, int_help_text);
 
 	if (cfg.env & CFG_ENV_INT2)
-		snprintf(int_env_text, sizeof(int_env_text), "%s", "ENV:ZZ9K_INT2 overrides this.");
+		snprintf(int_env_text, sizeof(int_env_text), "%s", "ENV:ZZ9K_INT2 wins: INT2");
 	else
 		int_env_text[0] = '\0';
 	gt_page_set_text(g_int_env, int_env_text);
 
 	if (cfg.env & CFG_ENV_MAC) {
-		snprintf(mac_env_text, sizeof(mac_env_text), "ENV:ZZ9K_MAC is %s", cfg.env_mac);
+		snprintf(mac_env_text, sizeof(mac_env_text), "ENV wins: %s", cfg.env_mac);
 	} else if (!builtin && mac_text[0] && !settings_mac_valid(mac_text)) {
 		snprintf(mac_env_text, sizeof(mac_env_text), "%s", "Use aa:bb:cc:dd:ee:ff format.");
 	} else {
@@ -315,15 +321,15 @@ static BOOL create(struct gt_page *page)
 	int_help_text[0] = '\0';
 	g_int_help = gt_add_note(page, G_INT_HELP, left, 2, width, int_help_text);
 
-	/* Row 3: INT ENV note + Use it / Remove buttons */
-	use_w = gt_button_width("Use it");
-	rem_w = gt_button_width("Remove");
+	/* Row 3: INT ENV note + Copy value / Remove... buttons */
+	use_w = gt_button_width("Copy value");
+	rem_w = gt_button_width("Remove...");
 	env_note_w = (WORD)(width - use_w - rem_w - 8);
 	int_env_text[0] = '\0';
 	g_int_env = gt_add_note(page, G_INT_ENV, left, 3, env_note_w, int_env_text);
-	g_int_use = gt_add_button(page, G_INT_USE_ENV, (WORD)(left + env_note_w + 4), 3, use_w, "Use it");
+	g_int_use = gt_add_button(page, G_INT_USE_ENV, (WORD)(left + env_note_w + 4), 3, use_w, "Copy value");
 	g_int_remove = gt_add_button(page, G_INT_REMOVE_ENV,
-		(WORD)(left + env_note_w + use_w + 8), 3, rem_w, "Remove");
+		(WORD)(left + env_note_w + use_w + 8), 3, rem_w, "Remove...");
 
 	/* Row 4: Network (Card built-in MAC checkbox + MAC string field) */
 	mac_chk_w = gt_checkbox_total_width("Card built-in MAC");
@@ -336,12 +342,12 @@ static BOOL create(struct gt_page *page)
 	ng.ng_GadgetID = GT_GID(5, G_MAC);
 	g_mac = gt_page_add(page, STRING_KIND, &ng, mac_tags);
 
-	/* Row 5: MAC ENV note + Use it / Remove buttons */
+	/* Row 5: MAC ENV note + Copy value / Remove... buttons */
 	mac_env_text[0] = '\0';
 	g_mac_env = gt_add_note(page, G_MAC_ENV, left, 5, env_note_w, mac_env_text);
-	g_mac_use = gt_add_button(page, G_MAC_USE_ENV, (WORD)(left + env_note_w + 4), 5, use_w, "Use it");
+	g_mac_use = gt_add_button(page, G_MAC_USE_ENV, (WORD)(left + env_note_w + 4), 5, use_w, "Copy value");
 	g_mac_remove = gt_add_button(page, G_MAC_REMOVE_ENV,
-		(WORD)(left + env_note_w + use_w + 8), 5, rem_w, "Remove");
+		(WORD)(left + env_note_w + use_w + 8), 5, rem_w, "Remove...");
 
 	/* Row 6: SD card boot (Boot from SD image checkbox + HDF string field) */
 	hdf_chk_w = gt_checkbox_total_width("Boot from SD image");
@@ -422,6 +428,19 @@ static void flush(void)
 	commit_hdf();
 }
 
+/* Put the cursor in the MAC or SD image field, once the page is shown. */
+void gt_system_focus(BOOL mac)
+{
+	ActivateGadget(mac ? g_mac : g_hdf, gt_window(), NULL);
+}
+
+/* Report what Copy value did; the override stays until it is removed. */
+static void copied_status(enum cfg_field field)
+{
+	gt_status("%s", (cfg.dirty & CFG_BIT(field)) ?
+		"Copied. Save to write to card." : "Card already has this value.");
+}
+
 /* Apply one system-page gadget action to the settings model. */
 static void gadget(UWORD id, UWORD code)
 {
@@ -432,10 +451,11 @@ static void gadget(UWORD id, UWORD code)
 		break;
 	case G_INT_USE_ENV:
 		settings_env_adopt(CFG_ENV_INT2);
-		gt_status("ENV:ZZ9K_INT2 copied into ZZ9000.CFG");
+		copied_status(CFG_INT2);
 		break;
 	case G_INT_REMOVE_ENV:
-		if (gt_ask("Remove|Cancel", "Remove the ENV: and ENVARC: ZZ9K_INT2 overrides?") == 1) {
+		if (gt_ask("Remove|Cancel",
+			"Remove from ENV: and ENVARC: now?\nRevert cannot undo this.") == 1) {
 			if (settings_env_remove(CFG_ENV_INT2))
 				gt_status("ENV:ZZ9K_INT2 removed");
 			else
@@ -453,10 +473,11 @@ static void gadget(UWORD id, UWORD code)
 		break;
 	case G_MAC_USE_ENV:
 		settings_env_adopt(CFG_ENV_MAC);
-		gt_status("ENV:ZZ9K_MAC copied into ZZ9000.CFG");
+		copied_status(CFG_MAC);
 		break;
 	case G_MAC_REMOVE_ENV:
-		if (gt_ask("Remove|Cancel", "Remove the ENV: and ENVARC: ZZ9K_MAC overrides?") == 1) {
+		if (gt_ask("Remove|Cancel",
+			"Remove from ENV: and ENVARC: now?\nRevert cannot undo this.") == 1) {
 			if (settings_env_remove(CFG_ENV_MAC))
 				gt_status("ENV:ZZ9K_MAC removed");
 			else
@@ -522,7 +543,6 @@ static void sync(void)
 struct gt_page gt_page_system = {
 	"System",
 	"System settings",
-	"Interrupt, network, SD boot, RTG and memory settings.",
 	0,
 	NULL,
 	NULL,

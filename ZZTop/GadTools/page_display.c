@@ -21,9 +21,8 @@
 enum {
 	G_OUTPUT = 1,
 	G_REFRESH,
-	G_DESCRIPTION,
-	G_REFRESH_NOTE,
-	G_ENV_NOTE,
+	G_MODE_NOTE,
+	G_STATE_NOTE,
 	G_ENV_USE,
 	G_ENV_REMOVE,
 	G_SCANLINES,
@@ -34,6 +33,7 @@ enum {
 	G_FIND,
 	G_AUTO,
 	G_PICTURE_NOTE,
+	G_PICTURE_NOTE2,
 	G_GAMMA,
 	G_GAMMA_VALUE
 };
@@ -53,6 +53,13 @@ static const char *const refresh_names[] = {
 	"PAL Amiga clock",
 	"NTSC Amiga clock",
 	NULL
+};
+/* The output names, short enough to name the mode an ENV: override sets. */
+static const char *const env_output_names[] = {
+	"1280x1024",
+	"1920x1080",
+	"800x600/480p",
+	"720x576/480p"
 };
 static const char *const scan_names[] = {
 	"Off",
@@ -76,12 +83,12 @@ static struct Gadget *find_gadget;
 static struct Gadget *auto_gadget;
 static struct Gadget *env_use_gadget;
 static struct Gadget *env_remove_gadget;
-static struct Gadget *description_gadget;
-static struct Gadget *refresh_note_gadget;
-static struct Gadget *env_note_gadget;
+static struct Gadget *mode_note_gadget;
+static struct Gadget *state_note_gadget;
 static struct Gadget *framing_gadget;
 static struct Gadget *sampling_gadget;
 static struct Gadget *picture_note_gadget;
+static struct Gadget *picture_note2_gadget;
 static struct Gadget *gamma_gadget;
 static struct Gadget *gamma_value_gadget;
 
@@ -92,18 +99,18 @@ static const char *refresh_choices[ZZCFG_VCAP_REFRESH_COUNT + 1];
 static UWORD output_count;
 static UWORD refresh_count;
 
-static char description_text[128];
-static char refresh_note_text[128];
+static char mode_note_text[128];
+static char state_note_text[128];
 /* The output and refresh the selectors show. They differ from the stored
  * profile when this firmware cannot produce it; changes start from what
  * the user sees, not from the unsupported stored value. */
 static UWORD shown_output;
 static UWORD shown_refresh;
 static BOOL stored_unsupported;
-static char env_note_text[128];
 static char framing_text[64];
 static char sampling_text[64];
 static char picture_note_text[128];
+static char picture_note2_text[128];
 static char action_text[128];
 /* Gamma readout ("1.80", "Off", or why the slider is disabled). */
 static char gamma_text[16];
@@ -169,32 +176,22 @@ static void build_refreshes(UWORD output)
 	refresh_choices[refresh_count] = NULL;
 }
 
-/* Describe the selected output and refresh halves of a profile. */
-static void pair_description(UWORD output, UWORD refresh)
+/* Say what the cycles do not: the mode's detail and how its rate is set. */
+static void mode_description(UWORD output, UWORD refresh)
 {
-	static const char *const output_text[] = {
-		"1280x1024 SuperHires detail",
-		"1920x1080 centered native",
-		"800x600 PAL / 720x480 NTSC, filtered",
-		"720x576 PAL / 720x480 NTSC, filtered"
+	static const char *const detail[] = {
+		"SuperHires detail.",
+		"Centered native picture.",
+		"PAL 800x600, NTSC 720x480.",
+		"PAL 720x576, NTSC 720x480."
 	};
-	static const char *const rate_text[] = {
-		"50 Hz output",
-		"60 Hz output",
-		"Follows Amiga input",
-		"50 Hz PAL / 60 Hz NTSC",
-		"PAL Amiga clock",
-		"NTSC Amiga clock"
-	};
-	const char *output_note = "Unknown output";
-	const char *rate_note = "Unknown refresh";
+	const char *rate = "Rate not measured.";
 
-	if (output < ZZCFG_VCAP_OUTPUT_COUNT)
-		output_note = output_text[output];
-	if (refresh < ZZCFG_VCAP_REFRESH_COUNT)
-		rate_note = rate_text[refresh];
-	snprintf(description_text, sizeof(description_text), "%s", output_note);
-	snprintf(refresh_note_text, sizeof(refresh_note_text), "%s (unmeasured)", rate_note);
+	if (refresh == ZZCFG_VCAP_REFRESH_MATCH_INPUT)
+		rate = output == ZZCFG_VCAP_OUTPUT_FULL ?
+			"Fixed rate near the Amiga's." : "Follows the Amiga raster.";
+	snprintf(mode_note_text, sizeof(mode_note_text), "%s %s",
+		output < ZZCFG_VCAP_OUTPUT_COUNT ? detail[output] : "", rate);
 }
 
 /* Rebuild dependent output controls and show their profile descriptions. */
@@ -234,12 +231,61 @@ static void sync_choices(void)
 		TAG_END);
 	shown_output = output;
 	shown_refresh = refresh;
-	pair_description(output, refresh);
-	if (stored_unsupported)
-		snprintf(description_text, sizeof(description_text), "%s",
-			"Stored output unsupported here: pick one, then Save");
-	gt_page_set_text(description_gadget, description_text);
-	gt_page_set_text(refresh_note_gadget, refresh_note_text);
+	mode_description(output, refresh);
+}
+
+/* Show when the output takes effect, or which ENV: override wins over it.
+ * The override buttons are only on the page while there is one. */
+static void sync_state(void)
+{
+	BOOL native = (cfg.env & CFG_ENV_NATIVE) != 0;
+	BOOL pending = (cfg.dirty & CFG_BIT(CFG_PROFILE)) != 0;
+	const char *mode = mode_note_text;
+	const char *state = "";
+
+	gt_page_set_shown(env_use_gadget, native);
+	gt_page_set_shown(env_remove_gadget, native);
+	gt_page_set_disabled(env_use_gadget, !cfg.supported);
+	if (native) {
+		UWORD output = zzcfg_profile_output(cfg.env_profile);
+		UWORD refresh = zzcfg_profile_refresh(cfg.env_profile);
+
+		if (output < ZZCFG_VCAP_OUTPUT_COUNT &&
+			refresh < ZZCFG_VCAP_REFRESH_COUNT) {
+			snprintf(state_note_text, sizeof(state_note_text),
+				"ENV wins: %s, %s.", env_output_names[output],
+				refresh_names[refresh]);
+			mode = state_note_text;
+		}
+		if (!cfg.supported)
+			state = "Copy needs firmware 2.3+.";
+		else if (stored_unsupported)
+			state = "Card output unsupported.";
+		else if (pending)
+			state = "Save to write to card.";
+		else if (cfg.saved.videocap_profile == cfg.env_profile)
+			state = "Card already has this.";
+		else
+			state = "Card file is overridden.";
+	} else if (!cfg.supported) {
+		state = "Output needs firmware 2.3+.";
+	} else if (stored_unsupported) {
+		state = "Choose a supported output.";
+	} else if (pending) {
+		state = "Save, then power off and on.";
+	} else if (cfg.restart & CFG_BIT(CFG_PROFILE)) {
+		state = "Saved. Power off and on.";
+	}
+	gt_page_set_text(mode_note_gadget, mode);
+	gt_page_set_text(state_note_gadget, state);
+}
+
+/* Report a live change to a setting that Save can keep. */
+static void live_status(enum cfg_field field)
+{
+	gt_status("%s", !cfg.supported ? "Live only. Saving needs firmware 2.3+." :
+		(cfg.dirty & CFG_BIT(field)) ? "Live. Save to keep." :
+		"Live. Matches saved.");
 }
 
 /* Refresh live framing, phase, and picture-action availability readouts. */
@@ -247,6 +293,9 @@ static void refresh_picture(void)
 {
 	struct zz_vcap_snapshot snapshot;
 	int phase;
+	BOOL ready;
+	BOOL window_ready;
+	BOOL find_ready;
 
 	if (settings_present(&cfg.edit, CFG_CROP_H) ||
 		settings_present(&cfg.edit, CFG_CROP_V)) {
@@ -258,29 +307,39 @@ static void refresh_picture(void)
 	} else {
 		snprintf(framing_text, sizeof(framing_text), "%s", "Automatic");
 	}
-	if (video_phase_state(&phase, picture_note_text, sizeof(picture_note_text))) {
+	if (video_phase_state(&phase, NULL, 0)) {
 		snprintf(sampling_text, sizeof(sampling_text), "%s, phase %d",
 			video_phase_domain() == ZZ_VCAP_PHASE_C28 ? "C28" : "E7M",
 			phase);
 	} else {
 		snprintf(sampling_text, sizeof(sampling_text), "%s", "Automatic");
 	}
-	if (!video_align_ready(picture_note_text, sizeof(picture_note_text))) {
-		gt_page_set_disabled(align_gadget, TRUE);
-		gt_page_set_disabled(auto_gadget, TRUE);
-	} else {
-		gt_page_set_disabled(align_gadget, FALSE);
-		gt_page_set_disabled(auto_gadget, !video_geometry_supported());
-		if (!video_geometry_supported()) {
+	/* The first note explains the blocker of the most buttons, the second
+	 * a further one; neither check may replace the other's reason. */
+	ready = video_align_ready(picture_note_text, sizeof(picture_note_text));
+	window_ready = ready && video_geometry_supported();
+	picture_note2_text[0] = '\0';
+	find_ready = ready && video_find_phase_ready(picture_note2_text,
+		sizeof(picture_note2_text));
+	gt_page_set_disabled(align_gadget, !ready);
+	gt_page_set_disabled(find_gadget, !find_ready);
+	gt_page_set_disabled(auto_gadget, !window_ready);
+	if (ready && !window_ready) {
+		snprintf(picture_note_text, sizeof(picture_note_text), "%s",
+			"Reset picture needs capture window support.");
+	} else if (ready) {
+		if (find_ready)
+			picture_note_text[0] = '\0';
+		else
 			snprintf(picture_note_text, sizeof(picture_note_text), "%s",
-				"Reset needs FW window confirmation.");
-		}
+				picture_note2_text);
+		snprintf(picture_note2_text, sizeof(picture_note2_text), "%s",
+			"Reset picture: framing, size and phase.");
 	}
-	gt_page_set_disabled(find_gadget,
-		!video_find_phase_ready(picture_note_text, sizeof(picture_note_text)));
 	gt_page_set_text(framing_gadget, framing_text);
 	gt_page_set_text(sampling_gadget, sampling_text);
 	gt_page_set_text(picture_note_gadget, picture_note_text);
+	gt_page_set_text(picture_note2_gadget, picture_note2_text);
 }
 
 /* Show the edited gamma, or disable the slider when the card has no
@@ -319,6 +378,8 @@ static void gamma_apply(WORD level)
 	gt_page_set_text(gamma_value_gadget, gamma_text);
 	if (board_gamma() != hundredths)
 		gt_status("The card did not apply gamma %s", gamma_text);
+	else
+		live_status(CFG_GAMMA);
 }
 
 /* Create the compact, fixed display page gadget chain. */
@@ -356,12 +417,12 @@ static BOOL create(struct gt_page *page)
 
 	build_outputs();
 	build_refreshes(output_count ? output_map[0] : 0);
-	description_text[0] = '\0';
-	refresh_note_text[0] = '\0';
-	env_note_text[0] = '\0';
+	mode_note_text[0] = '\0';
+	state_note_text[0] = '\0';
 	framing_text[0] = '\0';
 	sampling_text[0] = '\0';
 	picture_note_text[0] = '\0';
+	picture_note2_text[0] = '\0';
 	gamma_text[0] = '\0';
 	gamma_level = -1;
 
@@ -374,34 +435,33 @@ static BOOL create(struct gt_page *page)
 
 	output_gadget = gt_form_cycle(&f, G_OUTPUT, 0, "Output", output_choices);
 	refresh_gadget = gt_form_cycle(&f, G_REFRESH, 1, "Refresh", refresh_choices);
-	description_gadget = gt_add_note(page, G_DESCRIPTION, left, 2, width, description_text);
-	refresh_note_gadget = gt_add_note(page, G_REFRESH_NOTE, left, 3, width, refresh_note_text);
+	mode_note_gadget = gt_add_note(page, G_MODE_NOTE, left, 2, width, mode_note_text);
 
-	/* Row 4: ENV note + Use it & Remove buttons */
-	use_w = gt_button_width("Use it");
-	rem_w = gt_button_width("Remove");
+	/* Row 3: activation or override instructions, with actions if needed. */
+	use_w = gt_button_width("Copy value");
+	rem_w = gt_button_width("Remove...");
 	env_note_w = (WORD)(width - use_w - rem_w - 8);
-	env_note_gadget = gt_add_note(page, G_ENV_NOTE, left, 4, env_note_w, env_note_text);
-	env_use_gadget = gt_add_button(page, G_ENV_USE, (WORD)(left + env_note_w + 4), 4, use_w, "Use it");
+	state_note_gadget = gt_add_note(page, G_STATE_NOTE, left, 3, env_note_w, "");
+	env_use_gadget = gt_add_button(page, G_ENV_USE, (WORD)(left + env_note_w + 4), 3, use_w, "Copy value");
 	env_remove_gadget = gt_add_button(page, G_ENV_REMOVE,
-		(WORD)(left + env_note_w + use_w + 8), 4, rem_w, "Remove");
+		(WORD)(left + env_note_w + use_w + 8), 3, rem_w, "Remove...");
 
-	/* Row 5: Share one Scanlines label. Give the two cycles equal space
+	/* Row 4: Share one Scanlines label. Give the two cycles equal space
 	 * beyond their widest choices, including room for the cycle arrows. */
 	scan_w = (WORD)((f.ctrl_width - 8 + gt_max_text_width(scan_names) -
 		gt_max_text_width(parity_names)) / 2);
 	f.ctrl_width = scan_w;
-	scan_gadget = gt_form_cycle(&f, G_SCANLINES, 5, "Scanlines", scan_names);
+	scan_gadget = gt_form_cycle(&f, G_SCANLINES, 4, "Scanlines", scan_names);
 	f.ctrl_left += scan_w + 8;
 	f.ctrl_width = (WORD)(left + width - f.ctrl_left);
-	parity_gadget = gt_form_cycle(&f, G_PARITY, 5, NULL, parity_names);
+	parity_gadget = gt_form_cycle(&f, G_PARITY, 4, NULL, parity_names);
 
-	/* Row 6: Gamma slider and its readout */
+	/* Row 5: Gamma slider and its readout */
 	gamma_val_w = (WORD)(gt_text_width("Not available") +
 		2 * MAX_WORD(6, gt_layout.font_x));
 	memset(&ng, 0, sizeof(ng));
 	ng.ng_LeftEdge = (WORD)(left + f.label_col);
-	ng.ng_TopEdge = gt_row(6);
+	ng.ng_TopEdge = gt_row(5);
 	ng.ng_Width = (WORD)(width - f.label_col - gamma_val_w - 8);
 	ng.ng_Height = gt_layout.row_height;
 	ng.ng_Flags = PLACETEXT_LEFT;
@@ -409,7 +469,7 @@ static BOOL create(struct gt_page *page)
 	ng.ng_GadgetID = GT_GID(1, G_GAMMA);
 	gamma_gadget = gt_page_add(page, SLIDER_KIND, &ng, gamma_tags);
 	gamma_value_gadget = gt_add_note(page, G_GAMMA_VALUE,
-		(WORD)(left + width - gamma_val_w), 6, gamma_val_w, gamma_text);
+		(WORD)(left + width - gamma_val_w), 5, gamma_val_w, gamma_text);
 
 	/* Row 7: Picture readouts (Framing & Sampling) */
 	frame_lbl_w = (WORD)(gt_text_width("Framing") + MAX_WORD(6, gt_layout.font_x));
@@ -431,18 +491,20 @@ static BOOL create(struct gt_page *page)
 	align_gadget = gt_add_button(page, G_ALIGN, left, 8, third, "Align picture...");
 	find_gadget = gt_add_button(page, G_FIND, (WORD)(left + third + 4), 8, third, "Find phase...");
 	auto_gadget = gt_add_button(page, G_AUTO, (WORD)(left + third * 2 + 8),
-		8, (WORD)(width - third * 2 - 8), "Reset auto");
+		8, (WORD)(width - third * 2 - 8), "Reset picture");
 
-	/* Row 9: Picture note */
+	/* Rows 9 and 10: Picture notes */
 	picture_note_gadget = gt_add_note(page, G_PICTURE_NOTE, left, 9, width, picture_note_text);
+	picture_note2_gadget = gt_add_note(page, G_PICTURE_NOTE2, left, 10, width, picture_note2_text);
 
-	page->rows = 10;
-	return output_gadget && refresh_gadget && description_gadget &&
-		refresh_note_gadget && env_note_gadget && env_use_gadget &&
+	page->rows = 11;
+	return output_gadget && refresh_gadget && mode_note_gadget &&
+		state_note_gadget && env_use_gadget &&
 		env_remove_gadget && scan_gadget && parity_gadget &&
 		gamma_gadget && gamma_value_gadget &&
 		framing_gadget && sampling_gadget && align_gadget &&
-		find_gadget && auto_gadget && picture_note_gadget;
+		find_gadget && auto_gadget && picture_note_gadget &&
+		picture_note2_gadget;
 }
 
 /* Synchronize settings, ENV override state, and live-picture readouts. */
@@ -462,24 +524,7 @@ static void sync(void)
 		GTCY_Active, (ULONG)cfg.edit.scanline_parity,
 		TAG_END);
 	gamma_sync();
-	if (!config_ok) {
-		snprintf(refresh_note_text, sizeof(refresh_note_text), "%s",
-			"Output settings need FW 2.3+. Scanlines work live.");
-		gt_page_set_text(refresh_note_gadget, refresh_note_text);
-	}
-	if (cfg.env & CFG_ENV_NATIVE) {
-		snprintf(env_note_text, sizeof(env_note_text),
-			"ENV profile %u overrides ZZ9000.CFG.",
-			(unsigned)cfg.env_profile);
-		gt_page_set_disabled(env_use_gadget, FALSE);
-		gt_page_set_disabled(env_remove_gadget, FALSE);
-	} else {
-		snprintf(env_note_text, sizeof(env_note_text), "%s",
-			"Applies after power-cycle.");
-		gt_page_set_disabled(env_use_gadget, TRUE);
-		gt_page_set_disabled(env_remove_gadget, TRUE);
-	}
-	gt_page_set_text(env_note_gadget, env_note_text);
+	sync_state();
 	refresh_picture();
 }
 
@@ -516,6 +561,7 @@ static void gadget(UWORD id, UWORD code)
 			board_set_scanline_mode(code);
 			if (cfg.supported)
 				settings_set(CFG_SCAN_MODE, code);
+			live_status(CFG_SCAN_MODE);
 		}
 		break;
 	case G_PARITY:
@@ -523,6 +569,7 @@ static void gadget(UWORD id, UWORD code)
 			board_set_scanline_parity(code);
 			if (cfg.supported)
 				settings_set(CFG_SCAN_PARITY, code);
+			live_status(CFG_SCAN_PARITY);
 		}
 		break;
 	case G_GAMMA:
@@ -544,13 +591,18 @@ static void gadget(UWORD id, UWORD code)
 		/* Through the profile transition, so crop measured on the old
 		 * capture grid is cleared and a live preview restored. */
 		if (cfg.env & CFG_ENV_NATIVE) {
-			video_set_profile(cfg.env_profile, action_text, sizeof(action_text));
-			gt_status("%s", action_text);
+			if (!video_set_profile(cfg.env_profile, action_text,
+					sizeof(action_text)))
+				gt_status("%s", action_text);
+			else
+				gt_status("%s", (cfg.dirty & CFG_BIT(CFG_PROFILE)) ?
+					"Copied. Save to write to card." :
+					"Card already has this value.");
 		}
 		break;
 	case G_ENV_REMOVE:
 		if (gt_ask("Remove|Cancel",
-			"Remove native-video ENV: and ENVARC: overrides?") == 1) {
+			"Remove from ENV: and ENVARC: now?\nRevert cannot undo this.") == 1) {
 			if (settings_env_remove(CFG_ENV_NATIVE))
 				gt_status("Native-video ENV override removed");
 			else
@@ -583,11 +635,10 @@ static void tick(void)
 struct gt_page gt_page_display = {
 	"Display",
 	"Native video",
-	"Scandoubler output, scanlines, gamma and picture alignment.",
 	0,
 	NULL,
 	NULL,
-	10,
+	11,
 	create,
 	NULL,
 	NULL,

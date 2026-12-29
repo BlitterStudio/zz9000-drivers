@@ -111,7 +111,7 @@ static inline void gt_layout_measure(struct gt_layout *layout,
 	layout->page_left = (WORD)(layout->border_left + m->sidebar_width + 8);
 	layout->page_width = (WORD)(layout->width - m->sidebar_width - 12);
 	layout->body_top = (WORD)(layout->page_top +
-		(minimal ? 0 : layout->row_step * 2));
+		(minimal ? 0 : layout->row_step));
 	layout->body_bottom = (WORD)(layout->body_top +
 		layout->row_step * (WORD)m->rows);
 	status_bottom = (WORD)(layout->body_bottom + layout->section_gap +

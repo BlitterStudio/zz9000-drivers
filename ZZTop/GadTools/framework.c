@@ -37,6 +37,7 @@ extern struct Library *AslBase;
 #define MENU_SAVE 3
 #define MENU_REVERT 4
 #define MENU_ADVANCED 5
+#define MENU_REPORT 6
 #define RAWKEY_ESCAPE 0x45
 
 struct gt_layout gt_layout;
@@ -46,6 +47,7 @@ static struct Window *window;
 static struct Menu *menu_strip;
 static struct Gadget *frame_gadgets;
 static struct Gadget *frame_tail;
+static struct Gadget *hidden_buttons;
 static struct Gadget *list_gadget;
 static struct Gadget *status_gadget;
 static struct Gadget *save_gadget;
@@ -61,10 +63,8 @@ static BOOL quit_requested;
 static BOOL reboot_requested;
 static UWORD busy_depth;
 static struct Requester busy_requester;
-/* A 63-character base title plus the longest pending suffix,
- * " - 4294967295 unsaved, reboot needed". */
 static char window_title[112];
-static char status_text[128] = "Ready.";
+static char status_text[128];
 static char list_names[GT_PAGE_COUNT][32];
 static struct List list_labels;
 static struct Node list_nodes[GT_PAGE_COUNT];
@@ -81,6 +81,7 @@ static char create_failure[160];
 static struct NewMenu menus[] = {
 	{ NM_TITLE, (STRPTR)"Project", NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"About...", (STRPTR)"?", 0, 0, (APTR)MENU_ABOUT },
+	{ NM_ITEM, (STRPTR)"Save report...", NULL, 0, 0, (APTR)MENU_REPORT },
 	{ NM_ITEM, NM_BARLABEL, NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"Quit", (STRPTR)"Q", 0, 0, (APTR)MENU_QUIT },
 	{ NM_TITLE, (STRPTR)"Edit", NULL, 0, 0, NULL },
@@ -462,6 +463,49 @@ struct Window *gt_render_window(struct Gadget *gadget)
 	return NULL;
 }
 
+/* Keep absent override buttons off the page list, not just disabled.
+ * Intuition owns the links while the page is attached to the window. */
+void gt_page_set_shown(struct Gadget *gadget, BOOL shown)
+{
+	struct gt_page *page;
+	struct Gadget **link;
+	BOOL attached;
+
+	if (!gadget)
+		return;
+	page = gt_pages[GT_GID_PAGE(gadget->GadgetID)];
+	attached = window && page == gt_pages[current_page];
+	for (link = &hidden_buttons; *link && *link != gadget; link = &(*link)->NextGadget)
+		;
+	if (shown) {
+		if (!*link)
+			return;
+		*link = gadget->NextGadget;
+		if (attached) {
+			gadget->NextGadget = NULL;
+			AddGList(window, gadget, -1, 1, NULL);
+			RefreshGList(gadget, window, NULL, 1);
+		} else {
+			gadget->NextGadget = page->gadgets->NextGadget;
+			page->gadgets->NextGadget = gadget;
+		}
+	} else if (!*link) {
+		if (attached) {
+			RemoveGList(window, gadget, 1);
+			EraseRect(window->RPort, gadget->LeftEdge, gadget->TopEdge,
+				gadget->LeftEdge + gadget->Width - 1,
+				gadget->TopEdge + gadget->Height - 1);
+		} else {
+			link = &page->gadgets;
+			while (*link != gadget)
+				link = &(*link)->NextGadget;
+			*link = gadget->NextGadget;
+		}
+		gadget->NextGadget = hidden_buttons;
+		hidden_buttons = gadget;
+	}
+}
+
 /* Last text set on each text gadget. GadTools clears and redraws a
  * TEXT_KIND gadget on every GTTX_Text set, so re-setting unchanged text
  * from the 10 Hz tick makes it flicker; this lets such sets be skipped.
@@ -565,8 +609,6 @@ void gt_draw_page(void)
 	SetSoftStyle(rp, FSF_BOLD, FSF_BOLD);
 	draw_page_text(rp, gt_layout.page_top, gt_pages[current_page]->title);
 	SetSoftStyle(rp, FS_NORMAL, FSF_BOLD);
-	draw_page_text(rp, (WORD)(gt_layout.page_top + gt_layout.row_step),
-		gt_pages[current_page]->summary);
 }
 
 /* Build the visible sidebar entries (GadTools wants an Exec list of
@@ -683,11 +725,12 @@ LONG gt_ask(const char *gadgets, const char *fmt, ...)
 	return result;
 }
 
-/* Pick an existing image or a destination drawer for a driver package. */
-BOOL gt_pick_path(const char *title, const char *pattern, char *path,
-	UWORD path_size)
+/* A report needs a filename, but no filter on the files already there. */
+static BOOL pick_path(const char *title, const char *pattern, char *path,
+	UWORD path_size, BOOL save)
 {
 	struct FileRequester *requester;
+	BOOL drawer_only = !save && !pattern;
 	BOOL ok = FALSE;
 
 	if (!AslBase) {
@@ -695,8 +738,9 @@ BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 		return FALSE;
 	}
 	requester = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)title,
-		ASLFR_DrawersOnly, pattern ? FALSE : TRUE,
-		ASLFR_InitialDrawer, (ULONG)(pattern ? "" : "SYS:"),
+		ASLFR_DrawersOnly, drawer_only, ASLFR_DoSaveMode, save,
+		ASLFR_InitialFile, (ULONG)(save ? "ZZTop-report.txt" : ""),
+		ASLFR_InitialDrawer, (ULONG)(save ? "RAM:" : drawer_only ? "SYS:" : ""),
 		ASLFR_DoPatterns, pattern ? TRUE : FALSE,
 		ASLFR_InitialPattern, (ULONG)(pattern ? pattern : "#?"),
 		ASLFR_Window, (ULONG)window, ASLFR_SleepWindow, TRUE, TAG_END);
@@ -705,15 +749,42 @@ BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	if (AslRequestTags(requester, TAG_END)) {
 		const char *drawer = (const char *)requester->fr_Drawer;
 
-		if (strlen(drawer) < path_size) {
-			strcpy(path, drawer);
-			ok = !pattern || AddPart((STRPTR)path, requester->fr_File, path_size);
-		}
-		if (!ok)
+		if (!drawer_only && !requester->fr_File[0]) {
+			gt_ask("OK", "Enter a file name.");
+		} else if (strlen(drawer) >= path_size) {
 			gt_ask("OK", "That path is too long.");
+		} else {
+			strcpy(path, drawer);
+			ok = drawer_only || AddPart((STRPTR)path, requester->fr_File, path_size);
+			if (!ok)
+				gt_ask("OK", "That path is too long.");
+		}
 	}
 	FreeAslRequest(requester);
 	return ok;
+}
+
+BOOL gt_pick_path(const char *title, const char *pattern, char *path,
+	UWORD path_size)
+{
+	return pick_path(title, pattern, path, path_size, FALSE);
+}
+
+BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size)
+{
+	BPTR lock;
+
+	if (!pick_path(title, NULL, path, path_size, TRUE))
+		return FALSE;
+	lock = Lock((CONST_STRPTR)path, ACCESS_READ);
+	if (!lock) {
+		if (IoErr() == ERROR_OBJECT_NOT_FOUND)
+			return TRUE;
+		gt_ask("OK", "Cannot check the destination. Choose another file.");
+		return FALSE;
+	}
+	UnLock(lock);
+	return gt_ask("Replace|Cancel", "Replace the existing file?\n%s", path) == 1;
 }
 
 /* Nest an input-blocking requester and a V39 busy pointer. */
@@ -738,7 +809,9 @@ void gt_pending_changed(void)
 {
 	struct app_pending pending;
 	char base[64];
+	char edits[32] = "";
 	char title[sizeof(window_title)];
+	const char *restart;
 	BOOL any;
 
 	app_pending(&pending);
@@ -750,18 +823,16 @@ void gt_pending_changed(void)
 			gt_pages[current_page]->title);
 	else
 		snprintf(base, sizeof(base), "%s", ZZTOP_NAME);
-	if (pending.card && pending.reboot)
-		snprintf(title, sizeof(title), "%s - %u unsaved, reboot needed",
-			base, (unsigned)pending.card);
-	else if (pending.card)
-		snprintf(title, sizeof(title), "%s - %u unsaved", base,
-			(unsigned)pending.card);
+	if (pending.card)
+		snprintf(edits, sizeof(edits), "%u%s unsaved", (unsigned)pending.card,
+			pending.audio ? " + audio" : "");
 	else if (pending.audio)
-		snprintf(title, sizeof(title), "%s - audio unsaved", base);
+		strcpy(edits, "audio unsaved");
 	else if (pending.live)
-		snprintf(title, sizeof(title), "%s - live changes", base);
-	else
-		snprintf(title, sizeof(title), "%s", base);
+		strcpy(edits, "live changes");
+	restart = pending.power ? "power off/on" : pending.reboot ? "reboot" : "";
+	snprintf(title, sizeof(title), "%s%s%s%s%s", base,
+		any || *restart ? " - " : "", edits, any && *restart ? ", " : "", restart);
 	/* Called from the tick on some pages: only redraw the title bar
 	 * when the text changes. */
 	if (strcmp(title, window_title) == 0)
@@ -865,8 +936,6 @@ void gt_show_page(UWORD page)
 	gt_draw_page();
 	if (new_page->show)
 		new_page->show();
-	if (minimal_layout)
-		gt_status("%s", new_page->summary);
 	gt_pending_changed();
 }
 
@@ -1156,8 +1225,6 @@ BOOL gt_create(void)
 	gt_draw_page();
 	if (gt_pages[current_page]->show)
 		gt_pages[current_page]->show();
-	if (minimal_layout)
-		gt_status("%s", gt_pages[current_page]->summary);
 	gt_pending_changed();
 	return TRUE;
 }
@@ -1191,6 +1258,8 @@ static void handle_message(struct IntuiMessage *message)
 					"The ZZ9000 control panel.\n\n"
 					"Copyright 2026 Dimitris Panokostas\n"
 					"Licensed under the GNU GPL v3 or later.");
+			else if (action == MENU_REPORT)
+				gt_save_report();
 			else if (action == MENU_QUIT) {
 				if (app_quit_allowed())
 					quit_requested = TRUE;
@@ -1276,6 +1345,8 @@ void gt_destroy(void)
 		CloseWindow(window);
 		window = NULL;
 	}
+	while (hidden_buttons)
+		gt_page_set_shown(hidden_buttons, TRUE);
 	if (frame_gadgets) {
 		FreeGadgets(frame_gadgets);
 		frame_gadgets = NULL;
@@ -1390,7 +1461,12 @@ void fe_pending_changed(void)
 /* Show the page that corresponds to a core frontend location. */
 void fe_show(enum fe_place place)
 {
-	gt_show_page(place == FE_PLACE_CAPTURE ? GT_PAGE_CAPTURE : GT_PAGE_SYSTEM);
+	if (place == FE_PLACE_CAPTURE) {
+		gt_show_page(GT_PAGE_CAPTURE);
+	} else {
+		gt_show_page(GT_PAGE_SYSTEM);
+		gt_system_focus(place == FE_PLACE_MAC);
+	}
 }
 
 /* Return the frontend window for core drawing helpers. */

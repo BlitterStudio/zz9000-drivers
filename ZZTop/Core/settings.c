@@ -99,6 +99,7 @@ void settings_load(void)
 	cfg.read_status = read_card(&cfg.saved, &cfg.file_bytes, TRUE);
 	cfg.edit = cfg.saved;
 	cfg.dirty = 0;
+	cfg.sample_live = FALSE;
 	settings_z3_write_follow_live();
 	settings_env_scan();
 }
@@ -285,6 +286,8 @@ static void field_copy(struct zzcfg_values *dst,
 
 static void update_dirty(enum cfg_field f)
 {
+	if (f == CFG_SAMPLE)
+		cfg.sample_live = FALSE;
 	if (field_equal(&cfg.edit, &cfg.saved, f))
 		cfg.dirty &= ~CFG_BIT(f);
 	else
@@ -440,14 +443,22 @@ UWORD settings_dirty_count(void)
 	return count_bits(cfg.dirty);
 }
 
-UWORD settings_reboot_count(void)
+static ULONG staged_restart_fields(void)
 {
-	return count_bits(cfg.dirty & CFG_REBOOT_FIELDS);
+	ULONG fields = CFG_POWER_CYCLE_FIELDS | CFG_BIT(CFG_FAST_RAM);
+
+	if (!cfg.sample_live)
+		fields |= CFG_BIT(CFG_SAMPLE);
+	if (!cfg.live_capture)
+		fields |= CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V) |
+			CFG_BIT(CFG_WIDTH) | CFG_BIT(CFG_HEIGHT) |
+			CFG_BIT(CFG_PHASE_E7M) | CFG_BIT(CFG_PHASE_C28);
+	return cfg.dirty & fields;
 }
 
-UWORD settings_power_cycle_count(void)
+ULONG settings_restart_fields(void)
 {
-	return count_bits(cfg.dirty & CFG_POWER_CYCLE_FIELDS);
+	return cfg.restart | staged_restart_fields();
 }
 
 const char *settings_system_note(void)
@@ -557,23 +568,13 @@ void settings_fast_ram_status(char *status, UWORD status_size,
 		fast_ram_outcome_text(cfg.fast_ram_outcome));
 }
 
-void settings_saved_message(char *msg, UWORD size)
+const char *settings_saved_message(void)
 {
-	UWORD reboot = settings_reboot_count();
-	UWORD power = settings_power_cycle_count();
-
-	if (!msg || size == 0)
-		return;
-	if (power)
-		snprintf(msg, size,
-			"Saved. Power-cycle the Amiga to apply %u "
-			"boot-time setting%s.",
-			(unsigned)reboot, reboot == 1 ? "" : "s");
-	else if (reboot)
-		snprintf(msg, size, "%s",
-			"Saved. Reboot the Amiga to apply Fast RAM.");
-	else
-		snprintf(msg, size, "%s", "Saved.");
+	if (cfg.restart & ~CFG_BIT(CFG_FAST_RAM))
+		return "Saved. Switch the Amiga off and on to apply.";
+	if (cfg.restart)
+		return "Saved. Reboot to apply Fast RAM.";
+	return "Saved.";
 }
 
 /* ------------------------------------------------------------------ */
@@ -601,7 +602,7 @@ BOOL settings_validate(enum cfg_field *bad, char *msg, UWORD size)
 	if ((cfg.dirty & CFG_BIT(CFG_MAC)) && cfg.edit.mac[0] &&
 			!settings_mac_valid(cfg.edit.mac)) {
 		*bad = CFG_MAC;
-		snprintf(msg, size, "MAC address must look like 00:11:22:33:44:55");
+		snprintf(msg, size, "MAC: use the format 00:11:22:33:44:55");
 		return FALSE;
 	}
 	/* Firmware hdf rules (not the FWUP name rules): a name the firmware
@@ -609,14 +610,34 @@ BOOL settings_validate(enum cfg_field *bad, char *msg, UWORD size)
 	if ((cfg.dirty & CFG_BIT(CFG_HDF)) && cfg.edit.hdf[0] &&
 			!zzcfg_hdf_name_valid(cfg.edit.hdf)) {
 		*bad = CFG_HDF;
-		snprintf(msg, size, "SD image name must be a plain file name "
-			"in the card's root");
+		snprintf(msg, size, "SD image: enter a file name without a path.");
 		return FALSE;
 	}
 	return TRUE;
 }
 
 static struct zzcfg_values save_values;
+
+/* Only track fields ZZTop actually wrote. Saving the old value again
+ * cancels that reminder, without clearing other pending restarts. */
+static void remember_restart(void)
+{
+	static struct zzcfg_values before;
+	ULONG staged = staged_restart_fields();
+	enum cfg_field f;
+
+	cfg.restart &= ~cfg.dirty | staged;
+	for (f = 0; f < CFG_FIELD_COUNT; f++) {
+		if (!(staged & CFG_BIT(f)))
+			continue;
+		if (!(cfg.restart & CFG_BIT(f)))
+			field_copy(&before, &cfg.saved, f);
+		if (field_equal(&before, &cfg.edit, f))
+			cfg.restart &= ~CFG_BIT(f);
+		else
+			cfg.restart |= CFG_BIT(f);
+	}
+}
 
 UWORD settings_save(void)
 {
@@ -630,7 +651,10 @@ UWORD settings_save(void)
 		if (cfg.dirty & CFG_BIT(f))
 			field_copy(&save_values, &cfg.edit, (enum cfg_field)f);
 	st = zzcfg_save((ULONG)board.regs, &save_values);
-	if (st == FWUP_OK) settings_load();
+	if (st == FWUP_OK) {
+		remember_restart();
+		settings_load();
+	}
 	return st;
 }
 

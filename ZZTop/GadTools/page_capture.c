@@ -20,6 +20,10 @@
 
 #define P GT_PAGE_CAPTURE
 #define GT_TEXT_MAX 128
+/* The settings this page changes. */
+#define CAPTURE_FIELDS (CFG_BIT(CFG_SAMPLE) | CFG_BIT(CFG_CROP_H) | \
+	CFG_BIT(CFG_CROP_V) | CFG_BIT(CFG_PHASE_E7M) | \
+	CFG_BIT(CFG_PHASE_C28) | CFG_BIT(CFG_WIDTH) | CFG_BIT(CFG_HEIGHT))
 
 enum {
 	G_SAMPLE = 1,
@@ -42,6 +46,7 @@ enum {
 	G_SWEEP,
 	G_LEGEND,
 	G_GATE,
+	G_GATE2,
 	G_APPLIED
 };
 
@@ -72,6 +77,7 @@ static struct Gadget *find_gadget;
 static struct Gadget *sweep_gadget;
 static struct Gadget *legend_gadget;
 static struct Gadget *gate_gadget;
+static struct Gadget *gate2_gadget;
 static struct Gadget *applied_gadget;
 
 static char phase_buffer[6];
@@ -81,11 +87,13 @@ static char width_buffer[6];
 static char height_buffer[6];
 static char sweep_buffer[GT_TEXT_MAX];
 static char gate_buffer[GT_TEXT_MAX];
+static char gate2_buffer[GT_TEXT_MAX];
 static char applied_buffer[GT_TEXT_MAX];
 static char message_buffer[GT_TEXT_MAX];
 static char phase_reason[GT_TEXT_MAX];
 static char geometry_reason[GT_TEXT_MAX];
 static char action_reason[GT_TEXT_MAX];
+static char find_reason[GT_TEXT_MAX];
 static struct zz_vcap_snapshot capture_snapshot;
 static struct zz_vcap_geometry_state geometry_state;
 static struct TagItem phase_tags[] = {
@@ -243,6 +251,17 @@ static void refresh_applied(void)
 	gt_page_set_text(applied_gadget, applied_buffer);
 }
 
+/* Show the last phase sweep, and the symbol key only once there is one. */
+static void refresh_sweep(void)
+{
+	video_sweep_text(sweep_buffer, sizeof(sweep_buffer));
+	gt_page_set_text(sweep_gadget, sweep_buffer);
+	/* A sweep consists of the key's symbols only; other text is a hint. */
+	gt_page_set_text(legend_gadget, sweep_buffer[0] &&
+		!sweep_buffer[strspn(sweep_buffer, "=+.|")] ?
+		"Legend: = clean, + mixed, . dirty, | selected." : "");
+}
+
 /* Refresh controls, readouts and the explanation for any disabled action. */
 static void sync_live(void)
 {
@@ -292,45 +311,45 @@ static void sync_live(void)
 	set_field(height_gadget, height_buffer, sizeof(height_buffer),
 		(LONG)cfg.edit.videocap_height);
 	refresh_applied();
-	video_sweep_text(sweep_buffer, sizeof(sweep_buffer));
-	gt_page_set_text(sweep_gadget, sweep_buffer);
+	refresh_sweep();
 
+	gate2_buffer[0] = '\0';
 	if (!video_live_supported()) {
 		snprintf(gate_buffer, sizeof(gate_buffer), "%s", video_unavailable_reason());
+		snprintf(gate2_buffer, sizeof(gate2_buffer), "%s",
+			(cfg.dirty & CAPTURE_FIELDS) ? "Save, then power off and on." :
+			"Changes apply after power off and on.");
 		gt_page_set_disabled(align_gadget, TRUE);
 		gt_page_set_disabled(find_gadget, TRUE);
 		gt_page_set_disabled(auto_gadget, TRUE);
-	} else if (!phase_ready) {
-		if (!video_geometry_supported()) {
-			snprintf(gate_buffer, sizeof(gate_buffer),
-				"%.80s Window and reset need firmware confirmation.", phase_reason);
-		} else {
-			snprintf(gate_buffer, sizeof(gate_buffer), "%s", phase_reason);
-		}
-		gt_page_set_disabled(align_gadget,
-			!video_align_ready(action_reason, sizeof(action_reason)));
-		gt_page_set_disabled(find_gadget, TRUE);
-		gt_page_set_disabled(auto_gadget, !video_geometry_supported());
-	} else if (!video_geometry_supported()) {
-		snprintf(gate_buffer, sizeof(gate_buffer),
-			"Window and Reset need FW confirmation.");
-		gt_page_set_disabled(align_gadget,
-			!video_align_ready(action_reason, sizeof(action_reason)));
-		gt_page_set_disabled(find_gadget,
-			!video_find_phase_ready(action_reason, sizeof(action_reason)));
 	} else {
-		if (!video_align_ready(action_reason, sizeof(action_reason)))
-			snprintf(gate_buffer, sizeof(gate_buffer), "%s", action_reason);
-		else if (!video_find_phase_ready(action_reason, sizeof(action_reason)))
-			snprintf(gate_buffer, sizeof(gate_buffer), "%s", action_reason);
-		else
-			snprintf(gate_buffer, sizeof(gate_buffer),
-				"Live values apply now; Save keeps after reboot.");
-		gt_page_set_disabled(align_gadget,
-			!video_align_ready(action_reason, sizeof(action_reason)));
-		gt_page_set_disabled(find_gadget,
-			!video_find_phase_ready(action_reason, sizeof(action_reason)));
-		gt_page_set_disabled(auto_gadget, FALSE);
+		BOOL align_ready = video_align_ready(action_reason,
+			sizeof(action_reason));
+		BOOL window_ready = video_geometry_supported();
+		BOOL find_ready = phase_ready &&
+			video_find_phase_ready(find_reason, sizeof(find_reason));
+		const char *notes[3] = { "", "", "" };
+		UWORD count = 0;
+
+		gt_page_set_disabled(align_gadget, !align_ready);
+		gt_page_set_disabled(find_gadget, !find_ready);
+		gt_page_set_disabled(auto_gadget, !window_ready);
+		/* Widest blocker first, each reason on its own line. */
+		if (!align_ready)
+			notes[count++] = action_reason;
+		if (!window_ready)
+			notes[count++] = "Window and Reset need capture window support.";
+		if (!phase_ready)
+			notes[count++] = phase_reason;
+		else if (align_ready && !find_ready)
+			notes[count++] = find_reason;
+		if (!count)
+			notes[count++] = (cfg.dirty & CAPTURE_FIELDS) ?
+				"Live. Save to keep." : "Changes apply live.";
+		if (count < 2 && window_ready)
+			notes[count] = "Reset picture: framing, size and phase.";
+		snprintf(gate_buffer, sizeof(gate_buffer), "%s", notes[0]);
+		snprintf(gate2_buffer, sizeof(gate2_buffer), "%s", notes[1]);
 	}
 	if (!cfg.supported) {
 		gt_page_set_disabled(sample_gadget, TRUE);
@@ -352,12 +371,14 @@ static void sync_live(void)
 		gt_page_set_disabled(find_gadget, TRUE);
 		snprintf(gate_buffer, sizeof(gate_buffer),
 			"Capture settings need firmware 2.3 or newer.");
+		gate2_buffer[0] = '\0';
 	} else {
 		gt_page_set_disabled(sample_gadget, FALSE);
 		gt_page_set_disabled(width_auto_gadget, FALSE);
 		gt_page_set_disabled(height_auto_gadget, FALSE);
 	}
 	gt_page_set_text(gate_gadget, gate_buffer);
+	gt_page_set_text(gate2_gadget, gate2_buffer);
 }
 
 /* Apply both crop entries and their independent Automatic selections. */
@@ -390,7 +411,7 @@ static BOOL change_geometry(char *message)
 		(UWORD)height, message, GT_TEXT_MAX);
 }
 
-/* Create this page's compact ten-row GadTools gadget chain. */
+/* Create this page's compact eleven-row GadTools gadget chain. */
 static BOOL create(struct gt_page *page)
 {
 	struct gt_form f;
@@ -406,7 +427,7 @@ static BOOL create(struct gt_page *page)
 	WORD crop_lbl_w, chk_w, str_w, w_lbl_w, h_lbl_w;
 	WORD btn3_w;
 
-	page->rows = 10;
+	page->rows = 11;
 	snprintf(phase_buffer, sizeof(phase_buffer), "0");
 	snprintf(crop_h_buffer, sizeof(crop_h_buffer), "0");
 	snprintf(crop_v_buffer, sizeof(crop_v_buffer), "0");
@@ -414,6 +435,7 @@ static BOOL create(struct gt_page *page)
 	snprintf(height_buffer, sizeof(height_buffer), "0");
 	snprintf(sweep_buffer, sizeof(sweep_buffer), "Run 'Find phase...' to test.");
 	gate_buffer[0] = '\0';
+	gate2_buffer[0] = '\0';
 	applied_buffer[0] = '\0';
 
 	gt_page_begin(page);
@@ -443,9 +465,8 @@ static BOOL create(struct gt_page *page)
 	/* Row 2: Sweep readout */
 	sweep_gadget = gt_form_field(&f, G_SWEEP, 2, "Phase sweep", sweep_buffer);
 
-	/* Row 3: Legend */
-	legend_gadget = gt_add_note(page, G_LEGEND, left, 3, width,
-		"Legend: = clean, + mixed, . dirty, | selected.");
+	/* Row 3: Legend, filled once there is a sweep */
+	legend_gadget = gt_add_note(page, G_LEGEND, left, 3, width, "");
 
 	/* Row 4: Gate note */
 	gate_gadget = gt_add_note(page, G_GATE, left, 4, width, gate_buffer);
@@ -487,11 +508,15 @@ static BOOL create(struct gt_page *page)
 
 	/* Row 9: Buttons */
 	btn3_w = (WORD)((width - 8) / 3);
-	auto_gadget = gt_add_button(page, G_AUTO, left, 9, btn3_w, "Reset auto");
-	align_gadget = gt_add_button(page, G_ALIGN, (WORD)(left + btn3_w + 4),
-		9, btn3_w, "Align picture...");
-	find_gadget = gt_add_button(page, G_FIND, (WORD)(left + btn3_w * 2 + 8),
-		9, (WORD)(width - btn3_w * 2 - 8), "Find phase...");
+	align_gadget = gt_add_button(page, G_ALIGN, left, 9, btn3_w,
+		"Align picture...");
+	find_gadget = gt_add_button(page, G_FIND, (WORD)(left + btn3_w + 4),
+		9, btn3_w, "Find phase...");
+	auto_gadget = gt_add_button(page, G_AUTO, (WORD)(left + btn3_w * 2 + 8),
+		9, (WORD)(width - btn3_w * 2 - 8), "Reset picture");
+
+	/* Row 10: a second reason, or what Reset covers */
+	gate2_gadget = gt_add_note(page, G_GATE2, left, 10, width, gate2_buffer);
 
 	return sample_gadget && phase_gadget && phase_minus_28_gadget &&
 		phase_minus_1_gadget && phase_plus_1_gadget && phase_plus_28_gadget &&
@@ -499,7 +524,7 @@ static BOOL create(struct gt_page *page)
 		crop_v_auto_gadget && width_gadget && width_auto_gadget &&
 		height_gadget && height_auto_gadget && auto_gadget && align_gadget &&
 		find_gadget && sweep_gadget && legend_gadget && gate_gadget &&
-		applied_gadget;
+		gate2_gadget && applied_gadget;
 }
 
 /* Synchronize all page controls after a model or page visibility change. */
@@ -588,8 +613,7 @@ static void tick(void)
 	if (gt_ticks() % 5 != 0)
 		return;
 	refresh_applied();
-	video_sweep_text(sweep_buffer, sizeof(sweep_buffer));
-	gt_page_set_text(sweep_gadget, sweep_buffer);
+	refresh_sweep();
 }
 
 /* Commit a typed sampling phase, with the same range check and live
@@ -668,11 +692,10 @@ static void flush(void)
 struct gt_page gt_page_capture = {
 	"Capture",
 	"Capture calibration",
-	"Sampling phase, crop and capture window values.",
 	GT_PAGE_ADVANCED | GT_PAGE_CHILD,
 	NULL,
 	NULL,
-	10,
+	11,
 	create,
 	NULL,
 	NULL,

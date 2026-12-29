@@ -100,6 +100,30 @@ static void write_result(char *msg, UWORD size, const char *prefix,
 	msg[size - 1] = '\0';
 }
 
+/* Report an acknowledged live change, and whether Save still has work. */
+static void write_live(char *msg, UWORD size, const char *what, ULONG fields)
+{
+	if (!msg || !size) return;
+	snprintf(msg, size, "%s: live. %s", what,
+		(cfg.dirty & fields) ? "Save to keep." : "Matches saved.");
+}
+
+/* Report a staged change that only a cold start applies. */
+static void write_cold(char *msg, UWORD size, const char *what, ULONG fields)
+{
+	if (!msg || !size) return;
+	snprintf(msg, size, "%s: %s", what, (cfg.dirty & fields) ?
+		"Save, then power off and on." : "matches saved.");
+}
+
+/* Why live capture work cannot start while the capture path differs. */
+static const char *path_differs_text(void)
+{
+	return (cfg.dirty & (CFG_BIT(CFG_PROFILE) | CFG_BIT(CFG_SAMPLE))) ?
+		"Capture path differs: Save, then power off and on." :
+		"Capture path differs: power off and on.";
+}
+
 /* Read a coherent live capture snapshot around the status sequence. */
 static BOOL capture_snapshot(struct zz_vcap_snapshot *out)
 {
@@ -267,12 +291,23 @@ static BOOL geometry_apply(UWORD width, UWORD height, BOOL restoring,
 	return TRUE;
 }
 
+/* The card left the staged sample mode when a restore put another back. */
+static void note_sample_restored(ULONG raw)
+{
+	struct zz_vcap_control control;
+
+	if (!zz_vcap_control_unpack(raw, &control) ||
+		control.sample != cfg.edit.videocap_sample)
+		cfg.sample_live = FALSE;
+}
+
 /* Detect live capture support and seed the live state at startup. */
 void video_init(void)
 {
 	memset(&live, 0, sizeof(live));
 	live.supported = zz_vcap_live_supported(board.fw_version, board.fw_caps,
 		zz_vcap_read32(&card_io, ZZ_VCAP_LIVE_CAPABILITY));
+	cfg.live_capture = live.supported;
 	live.domain = zz_vcap_phase_domain(zz_vcap_read32(&card_io,
 		ZZ_CAPTURE_CAP_REG));
 	(void)refresh_live();
@@ -288,7 +323,7 @@ BOOL video_live_supported(void)
 const char *video_unavailable_reason(void)
 {
 	return live.supported ? "" :
-		"Live controls need firmware 2.8 with matching bitstream";
+		"Live picture needs firmware 2.8+ and its bitstream.";
 }
 
 /* Return the currently detected phase-engine domain. */
@@ -368,12 +403,12 @@ BOOL video_set_crop(UWORD h, BOOL hp, UWORD v, BOOL vp, char *msg, UWORD size)
 	}
 	if (!live.supported) {
 		stage_crop(h, hp, v, vp);
-		write_message(msg, size, "Crop saved for the next power-cycle");
+		write_cold(msg, size, "Crop",
+			CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V));
 		return TRUE;
 	}
 	if (!video_current_path_matches()) {
-		write_message(msg, size,
-			"The running capture path differs; Save and reboot or restore it");
+		write_message(msg, size, path_differs_text());
 		return FALSE;
 	}
 	if (!zz_vcap_control_unpack(live.current.raw, &control)) {
@@ -403,7 +438,8 @@ BOOL video_set_crop(UWORD h, BOOL hp, UWORD v, BOOL vp, char *msg, UWORD size)
 	live.crop_confirmed = TRUE;
 	stage_crop(h, hp, v, vp);
 	live.sweep_valid = FALSE;
-	write_message(msg, size, "Framing applied; Save keeps it after reboot");
+	write_live(msg, size, "Framing",
+		CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V));
 	return TRUE;
 }
 
@@ -436,8 +472,7 @@ BOOL video_set_sample(UWORD sample, char *msg, UWORD size)
 		if (!zz_vcap_path_equal(&staged, &running)) {
 			settings_set(CFG_SAMPLE, sample);
 			live.sweep_valid = FALSE;
-			write_message(msg, size,
-				"Sample mode staged with the new output; applies after reboot");
+			write_cold(msg, size, "Sample mode", CFG_BIT(CFG_SAMPLE));
 			return TRUE;
 		}
 		control.sample = sample;
@@ -461,7 +496,12 @@ BOOL video_set_sample(UWORD sample, char *msg, UWORD size)
 	}
 	settings_set(CFG_SAMPLE, sample);
 	live.sweep_valid = FALSE;
-	write_message(msg, size, "Sample mode applied; Save keeps it after reboot");
+	if (live.supported) {
+		cfg.sample_live = TRUE;
+		write_live(msg, size, "Sample mode", CFG_BIT(CFG_SAMPLE));
+	} else {
+		write_cold(msg, size, "Sample mode", CFG_BIT(CFG_SAMPLE));
+	}
 	return TRUE;
 }
 
@@ -469,6 +509,7 @@ BOOL video_set_sample(UWORD sample, char *msg, UWORD size)
 BOOL video_set_phase(int phase, BOOL present, char *msg, UWORD size)
 {
 	enum cfg_field field;
+	char what[16];
 
 	if (live.domain == ZZ_VCAP_PHASE_NONE ||
 		!zz_vcap_phase_valid(phase, live.domain)) {
@@ -487,7 +528,8 @@ BOOL video_set_phase(int phase, BOOL present, char *msg, UWORD size)
 	else
 		settings_clear(field);
 	live.sweep_valid = FALSE;
-	snprintf(msg, size, "Phase %d applied; Save keeps it after reboot", phase);
+	snprintf(what, sizeof(what), "Phase %d", phase);
+	write_live(msg, size, what, CFG_BIT(field));
 	return TRUE;
 }
 
@@ -502,7 +544,7 @@ BOOL video_set_geometry(UWORD width, UWORD height, char *msg, UWORD size)
 	}
 	if (!video_geometry_supported()) {
 		write_message(msg, size,
-			"Capture window needs firmware that confirms window changes");
+			"Capture window needs firmware that confirms changes.");
 		return FALSE;
 	}
 	live.geometry_touched = TRUE;
@@ -520,7 +562,8 @@ BOOL video_set_geometry(UWORD width, UWORD height, char *msg, UWORD size)
 		settings_set(CFG_HEIGHT, height);
 	else
 		settings_clear(CFG_HEIGHT);
-	write_message(msg, size, "Capture window applied; Save keeps it after reboot");
+	write_live(msg, size, "Capture window",
+		CFG_BIT(CFG_WIDTH) | CFG_BIT(CFG_HEIGHT));
 	return TRUE;
 }
 
@@ -547,6 +590,7 @@ BOOL video_set_profile(UWORD profile, char *msg, UWORD size)
 		}
 		live.current = applied;
 		live.crop_touched = FALSE;
+		note_sample_restored(applied.raw);
 	}
 	settings_set(CFG_PROFILE, profile);
 	/* Crop offsets belong to the capture grid they were measured on:
@@ -558,9 +602,9 @@ BOOL video_set_profile(UWORD profile, char *msg, UWORD size)
 		settings_clear(CFG_CROP_H);
 		settings_clear(CFG_CROP_V);
 		write_message(msg, size,
-			"Framing reset to Automatic; Save, reboot, then align picture");
+			"Framing reset. Save, power off and on, then align.");
 	} else {
-		write_message(msg, size, "Output changed; Save, then power-cycle");
+		write_cold(msg, size, "Output", CFG_BIT(CFG_PROFILE));
 	}
 	return TRUE;
 }
@@ -583,12 +627,15 @@ BOOL video_reset_automatic(char *msg, UWORD size)
 			settings_clear(CFG_PHASE_C28);
 		else if (live.domain == ZZ_VCAP_PHASE_E7M)
 			settings_clear(CFG_PHASE_E7M);
-		write_message(msg, size, "Automatic framing saved for the next power-cycle");
+		write_cold(msg, size, "Picture reset",
+			CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V) |
+			CFG_BIT(CFG_WIDTH) | CFG_BIT(CFG_HEIGHT) |
+			CFG_BIT(CFG_PHASE_C28) | CFG_BIT(CFG_PHASE_E7M));
 		return TRUE;
 	}
 	if (!video_geometry_supported() || !refresh_live() ||
 		!zz_vcap_control_unpack(live.current.raw, &control)) {
-		write_message(msg, size, "Reset to automatic needs live capture window support");
+		write_message(msg, size, "Reset picture needs capture window support.");
 		return FALSE;
 	}
 	control.crop_h = 0;
@@ -635,7 +682,10 @@ BOOL video_reset_automatic(char *msg, UWORD size)
 	if (live.domain != ZZ_VCAP_PHASE_NONE)
 		settings_clear(field);
 	live.sweep_valid = FALSE;
-	write_message(msg, size, "Picture reset to Automatic; Save keeps it after reboot");
+	write_live(msg, size, "Picture reset",
+		CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V) |
+		CFG_BIT(CFG_WIDTH) | CFG_BIT(CFG_HEIGHT) |
+		CFG_BIT(CFG_PHASE_C28) | CFG_BIT(CFG_PHASE_E7M));
 	return TRUE;
 }
 
@@ -651,7 +701,7 @@ BOOL video_align_ready(char *reason, UWORD size)
 		return FALSE;
 	}
 	if (!video_current_path_matches()) {
-		write_message(reason, size, "The running capture path differs; Save and reboot or restore it");
+		write_message(reason, size, path_differs_text());
 		return FALSE;
 	}
 	write_message(reason, size, "");
@@ -665,12 +715,12 @@ BOOL video_find_phase_ready(char *reason, UWORD size)
 
 	if (!video_align_ready(reason, size)) return FALSE;
 	if (live.domain != ZZ_VCAP_PHASE_C28) {
-		write_message(reason, size, "Find best phase needs the C28 capture engine");
+		write_message(reason, size, "Find phase needs the C28 capture engine");
 		return FALSE;
 	}
 	if (zz_vcap_read32(&card_io, ZZ_CAPTURE_METADATA_CAP_REG) !=
 		ZZ_CAPTURE_METADATA_CAP) {
-		write_message(reason, size, "Find best phase needs frozen-field metadata");
+		write_message(reason, size, "Find phase needs frozen-field metadata");
 		return FALSE;
 	}
 	if (!video_phase_state(&phase, reason, size)) return FALSE;
@@ -705,7 +755,8 @@ BOOL video_align(char *msg, UWORD size)
 	stage_crop(control.crop_h, control.crop_h_present, control.crop_v,
 		control.crop_v_present);
 	live.sweep_valid = FALSE;
-	write_message(msg, size, "Picture alignment applied; Save keeps it after reboot");
+	write_live(msg, size, "Alignment",
+		CFG_BIT(CFG_CROP_H) | CFG_BIT(CFG_CROP_V));
 	return TRUE;
 }
 
@@ -752,7 +803,7 @@ void video_sweep_text(char *text, UWORD size)
 		return;
 	}
 	if (!live.sweep_valid || !video_phase_state(&phase, NULL, 0)) {
-		write_message(text, size, "Run Find best phase...");
+		write_message(text, size, "Run Find phase...");
 		return;
 	}
 	if (size < ZZ_CAPTURE_BINS / 4 + 1) {
@@ -796,7 +847,7 @@ BOOL video_save_check(char *msg, UWORD size)
 		applied.full_width = control.full_width;
 		if (!zz_vcap_path_equal(&path, &applied)) {
 			write_message(msg, size,
-				"Custom framing cannot be saved until the running capture path matches it");
+				"Not saved: capture path differs from custom framing.");
 			return FALSE;
 		}
 	}
@@ -868,6 +919,7 @@ BOOL video_revert(char *msg, UWORD size)
 			return FALSE;
 		}
 		live.current = applied;
+		note_sample_restored(applied.raw);
 	}
 	if (live.phase_touched && (!live.phase_anchor_valid ||
 		!phase_apply(live.phase_anchor, TRUE, msg, size)))

@@ -15,6 +15,7 @@
 
 #include "board.h"
 #include "drivers.h"
+#include "fw_identity.h"
 #include "fw_release.h"
 #include "fwonline.h"
 #include "fwup_amiga.h"
@@ -40,8 +41,7 @@ enum {
 	G_INSTALL,
 	G_PROGRESS,
 	G_STATUS,
-	G_RESTORE,
-	G_RESTORE_NOTE
+	G_RESTORE
 };
 
 enum boot_change {
@@ -64,9 +64,11 @@ static struct Gadget *g_install;
 static struct Gadget *g_progress;
 static struct Gadget *g_status;
 static struct Gadget *g_restore;
-static struct Gadget *g_restore_note;
 
 static char installed[48];	/* version, ", build " and the build id text */
+/* Set only while BOOT.bin is a release this session downloaded, verified and
+ * installed; replaces the support line, under the running version. */
+static char next_start[48];
 static char path[256];
 static char message[400];
 static char support_text[96] = "Checking update support...";
@@ -74,7 +76,6 @@ static char latest_text[96] = "Not checked";
 static char file_text[96] = "No file chosen";
 static char progress_text[40] = "Progress: 0 KB";
 static char status_note[96] = "";
-static char restore_note[96] = "Promotes BOOT.bak while card still boots.";
 
 static const char *variant_choices[FWREL_VARIANT_COUNT + 1];
 static int variant = FWREL_VARIANT_ZORRO3;   /* chosen release image */
@@ -153,6 +154,27 @@ static void message_append(ULONG *used, const char *fmt, ...)
 }
 
 
+static const char *support_line(void)
+{
+	return next_start[0] ? next_start : support_text;
+}
+
+/* Another operation may have replaced the staged BOOT.bin. */
+static void forget_next_start(void)
+{
+	next_start[0] = '\0';
+	gt_page_set_text(g_support, support_line());
+}
+
+static void show_next_start(const struct fwrel_version *version)
+{
+	char text[24];
+
+	fwrel_version_text(text, sizeof(text), version, TRUE, "");
+	snprintf(next_start, sizeof(next_start), "Next start: %s", text);
+	gt_page_set_text(g_support, support_line());
+}
+
 /* Describe the last check result for the chosen image. */
 static void render_latest(void)
 {
@@ -164,10 +186,10 @@ static void render_latest(void)
 	}
 	switch (release.compare) {
 	case FWREL_NEWER:           state = "update available"; break;
-	case FWREL_UP_TO_DATE:      state = "installed"; break;
-	case FWREL_INSTALLED_NEWER: state = "older than installed"; break;
+	case FWREL_UP_TO_DATE:      state = "running"; break;
+	case FWREL_INSTALLED_NEWER: state = "older than running"; break;
 	case FWREL_RC_UNKNOWN:      state = "running RC unknown"; break;
-	case FWREL_PRERELEASE:      state = "pre-release build installed"; break;
+	case FWREL_PRERELEASE:      state = "pre-release build running"; break;
 	default:                    state = "may be newer"; break;
 	}
 	snprintf(latest_text, sizeof(latest_text), "%s - %s", release.tag, state);
@@ -294,6 +316,9 @@ static enum boot_change install_bundle(const struct fwup_bundle *bundle)
 	gt_busy(FALSE);
 	transfer_active = FALSE;
 	update_gate();
+	/* A module failure leaves BOOT.bin alone; anything else may not. */
+	if (!failed_name[0])
+		forget_next_start();
 	if (st == FWUP_OK)
 		return modules_skipped ? BOOT_MODULES_SKIPPED : BOOT_INSTALLED;
 	if (failed_name[0]) {
@@ -424,17 +449,17 @@ static void check_online(void)
 		set_status("Card cannot report its patch level.");
 		break;
 	case FWREL_UP_TO_DATE:
-		set_status("Latest firmware is installed.");
+		set_status("Latest firmware is running.");
 		break;
 	case FWREL_PRERELEASE:
 		snprintf(status_note, sizeof(status_note),
-			"Installed %u.%u.%u is a pre-release build.",
+			"Running %u.%u.%u is a pre-release build.",
 			release.version.major, release.version.minor,
 			release.version.patch);
 		gt_page_set_text(g_status, status_note);
 		break;
 	default:
-		set_status("Installed firmware is newer than the release.");
+		set_status("Running firmware is newer than the release.");
 		break;
 	}
 	gt_status("Latest release: %s", release.tag);
@@ -484,7 +509,7 @@ static enum update_choice choose_update(void)
 	if (release.compare == FWREL_INSTALLED_NEWER)
 		warning = "The card runs newer firmware.\n";
 	else if (release.compare == FWREL_UP_TO_DATE)
-		warning = "This firmware is already installed.\n";
+		warning = "This firmware is already running.\n";
 	if (!fwup_supported || !release.asset_listed) {
 		choice = gt_ask("Drivers only|Cancel",
 			"%s\n%s\nDownload %s drivers and start Installer?\n"
@@ -611,6 +636,8 @@ static void update_online(void)
 		gt_status("%s", message);
 	} else {
 		change = install_bundle(&bundle);
+		if (change != BOOT_UNCHANGED)
+			show_next_start(&release.version);
 	}
 	fwonline_remove_bundle(image);
 	if (choice == UPDATE_BOTH && change != BOOT_UNCHANGED)
@@ -625,7 +652,9 @@ static void restore(void)
 
 	if (!fwup_supported || transfer_active)
 		return;
-	if (gt_ask("Restore|Cancel", "Restore BOOT.bak as active BOOT.bin?") != 1)
+	if (gt_ask("Restore|Cancel", "Replace BOOT.bin with BOOT.bak?\n"
+			"No backup will remain.\n"
+			"Drivers and modules will not change.") != 1)
 		return;
 
 	transfer_active = TRUE;
@@ -636,6 +665,7 @@ static void restore(void)
 	gt_busy(FALSE);
 	transfer_active = FALSE;
 	update_gate();
+	forget_next_start();
 	if (st == FWUP_OK) {
 		finish_boot_change(BOOT_RESTORED, NULL);
 	} else {
@@ -653,7 +683,7 @@ static BOOL create(struct gt_page *page)
 {
 	struct gt_form f;
 	static const char *const fw_labels[] = {
-		"Installed", "Latest", "Board", NULL
+		"Running", "Latest", "Board", NULL
 	};
 	WORD left, width;
 	WORD check_w, update_w, choose_w, inst_w, rest_w;
@@ -683,27 +713,29 @@ static BOOL create(struct gt_page *page)
 	left = f.left;
 	width = f.width;
 
-	g_installed = gt_form_field(&f, G_INSTALLED, 0, "Installed", installed);
-	g_support = gt_add_note(page, G_SUPPORT, left, 1, width, support_text);
+	g_installed = gt_form_field(&f, G_INSTALLED, 0, "Running", installed);
+	g_support = gt_add_note(page, G_SUPPORT, left, 1, width,
+		(char *)support_line());
 	g_latest = gt_form_field(&f, G_LATEST, 2, "Latest", latest_text);
 	g_variant = gt_form_cycle(&f, G_VARIANT, 3, "Board", variant_choices);
 
-	check_w = gt_button_width("Check online");
-	update_w = gt_button_width("Download and install");
-	g_check = gt_add_button(page, G_CHECK, left, 4, check_w, "Check online");
-	g_update = gt_add_button(page, G_UPDATE, (WORD)(left + check_w + 8), 4,
-		update_w, "Download and install");
 	/* Its own row: beside the two buttons it does not fit wide fonts. */
-	g_include_rc = gt_add_checkbox(page, G_INCLUDE_RC, left, 5,
+	g_include_rc = gt_add_checkbox(page, G_INCLUDE_RC, left, 4,
 		"Include Release Candidates", include_rc);
+	check_w = gt_button_width("Check online");
+	update_w = gt_button_width("Download and install...");
+	g_check = gt_add_button(page, G_CHECK, left, 5, check_w, "Check online");
+	g_update = gt_add_button(page, G_UPDATE, (WORD)(left + check_w + 8), 5,
+		update_w, "Download and install...");
 
 	choose_w = gt_button_width("Choose file...");
 	g_choose = gt_add_button(page, G_CHOOSE, left, 6, choose_w, "Choose file...");
 	g_file = gt_add_note(page, G_FILE, (WORD)(left + choose_w + 8), 6,
 		(WORD)(width - choose_w - 8), file_text);
 
-	inst_w = gt_button_width("Install");
-	g_install = gt_add_button(page, G_INSTALL, left, 7, inst_w, "Install");
+	inst_w = gt_button_width("Install file...");
+	g_install = gt_add_button(page, G_INSTALL, left, 7, inst_w,
+		"Install file...");
 	g_progress = gt_add_note(page, G_PROGRESS, (WORD)(left + inst_w + 8), 7,
 		(WORD)(width - inst_w - 8), progress_text);
 
@@ -711,11 +743,10 @@ static BOOL create(struct gt_page *page)
 
 	rest_w = gt_button_width("Restore previous firmware");
 	g_restore = gt_add_button(page, G_RESTORE, left, 9, rest_w, "Restore previous firmware");
-	g_restore_note = gt_add_note(page, G_RESTORE_NOTE, left, 10, width, restore_note);
 
 	return g_installed && g_support && g_latest && g_variant && g_check &&
 		g_include_rc && g_update && g_choose && g_file && g_install &&
-		g_progress && g_status && g_restore && g_restore_note;
+		g_progress && g_status && g_restore;
 }
 
 /* Probe firmware update support when this page is shown. */
@@ -760,7 +791,7 @@ static void gadget(UWORD id, UWORD code)
 	}
 }
 
-/* Synchronise installed-version and firmware action readouts. */
+/* Synchronise the running version and firmware actions. */
 static void sync(void)
 {
 	board_fw_version_text(installed, sizeof(installed));
@@ -780,11 +811,10 @@ static void sync(void)
 struct gt_page gt_page_firmware = {
 	"Firmware",
 	"Firmware",
-	"Update firmware and drivers, install a file or restore firmware.",
 	0,
 	NULL,
 	NULL,
-	11,
+	10,
 	create,
 	show,
 	NULL,

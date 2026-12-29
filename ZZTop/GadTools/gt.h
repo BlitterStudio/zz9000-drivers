@@ -40,7 +40,6 @@ enum gt_page_id {
 struct gt_page {
 	const char *name;
 	const char *title;
-	const char *summary;
 	UWORD flags;
 	struct Gadget *gadgets;
 	struct Gadget *tail;
@@ -85,6 +84,8 @@ struct Gadget *gt_page_add(struct gt_page *page, ULONG kind,
 	struct NewGadget *ng, struct TagItem *tags);
 void gt_page_set_text(struct Gadget *gadget, const char *text);
 void gt_page_set_disabled(struct Gadget *gadget, BOOL disabled);
+/* Only for single BUTTON_KIND gadgets, after page creation. */
+void gt_page_set_shown(struct Gadget *gadget, BOOL shown);
 ULONG gt_page_get(struct Gadget *gadget, ULONG tag);
 WORD gt_row(UWORD row);
 /* Text and button measurement helpers for form layout. */
@@ -128,6 +129,9 @@ LONG gt_ask(const char *gadgets, const char *fmt, ...);
 /* A NULL pattern selects a drawer rather than a file. */
 BOOL gt_pick_path(const char *title, const char *pattern, char *path,
 	UWORD path_size);
+BOOL gt_pick_save_path(const char *title, char *path, UWORD path_size);
+void gt_save_report(void);
+void gt_system_focus(BOOL mac);
 void gt_busy(BOOL busy);
 
 /* Core frontend service implementation lives in framework.c. */

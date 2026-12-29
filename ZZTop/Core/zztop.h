@@ -26,7 +26,8 @@
  * Save/Revert buttons and the Quit decision. */
 struct app_pending {
 	UWORD card;     /* ZZ9000.CFG fields edited but not saved */
-	UWORD reboot;   /* ...of which wait for the next boot */
+	BOOL reboot;    /* saved or edited fields need an Amiga reboot */
+	BOOL power;     /* the card itself must restart */
 	BOOL live;      /* live hardware differs from what Revert restores */
 	BOOL audio;     /* firmware audio scene state differs from its save */
 };
