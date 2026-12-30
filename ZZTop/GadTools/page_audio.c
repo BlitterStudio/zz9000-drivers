@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "audio_model.h"
 #include "gt.h"
+#include "settings.h"
 
 #define P GT_PAGE_AUDIO
 
@@ -22,6 +23,9 @@
 #define G_AX      3
 #define G_BALANCE 4
 #define G_RETRY   5
+#define G_HDMI    6
+
+enum { HDMI_DEFAULT, HDMI_ON, HDMI_OFF };
 
 /* Consecutive missed meter reads (every 300 ms) before a direction's levels
  * are shown as unavailable; a single miss keeps the last reading. */
@@ -32,6 +36,7 @@ static struct Gadget *paula_gadget;
 static struct Gadget *ax_gadget;
 static struct Gadget *balance_gadget;
 static struct Gadget *retry_gadget;
+static struct Gadget *hdmi_gadget;
 static struct Gadget *out_counts_gadget;
 static struct Gadget *in_counts_gadget;
 static struct Gadget *meter_note_gadget;
@@ -268,7 +273,7 @@ static void audio_meter_note(void)
 	gt_page_set_text(meter_note_gadget, text);
 }
 
-/* Creates the compact ten-row audio page. */
+/* The last row edits the boot setting, independently of the live mixer. */
 static BOOL audio_create(struct gt_page *page)
 {
 	struct gt_form f;
@@ -276,7 +281,11 @@ static BOOL audio_create(struct gt_page *page)
 		"Active scene",
 		"Paula level",
 		"AX level",
+		"HDMI audio",
 		NULL
+	};
+	static const char *const hdmi_choices[] = {
+		"Default (off)", "On (needs AX wired to HDMI)", "Off", NULL
 	};
 	WORD left, width;
 	WORD balance_w, retry_w;
@@ -302,10 +311,12 @@ static BOOL audio_create(struct gt_page *page)
 	in_counts_gadget = gt_add_note(page, 0, left, 8, width, in_counts);
 	meter_note_gadget = gt_add_note(page, 0, left, 9, width, (char *)"");
 
-	page->rows = 10;
+	hdmi_gadget = gt_form_cycle(&f, G_HDMI, 10, "HDMI audio", hdmi_choices);
+
+	page->rows = 11;
 	return scene_gadget && paula_gadget && ax_gadget && balance_gadget &&
 		retry_gadget && out_counts_gadget && in_counts_gadget &&
-		meter_note_gadget && state_gadget;
+		meter_note_gadget && state_gadget && hdmi_gadget;
 }
 
 /* Synchronizes controls and explanatory text from the shared audio model. */
@@ -314,6 +325,9 @@ static void audio_sync(void)
 	BOOL available = audio_available();
 	BOOL locked = audio_calibration_pending();
 
+	gt_page_set_disabled(hdmi_gadget, !cfg.supported);
+	audio_set_attr(hdmi_gadget, GTCY_Active, !cfg.edit.hdmi_audio_present ?
+		HDMI_DEFAULT : cfg.edit.hdmi_audio ? HDMI_ON : HDMI_OFF);
 	gt_page_set_disabled(scene_gadget, !available || locked);
 	gt_page_set_disabled(paula_gadget, !available || locked);
 	gt_page_set_disabled(ax_gadget, !available || locked);
@@ -424,6 +438,15 @@ static void audio_gadget(UWORD id, UWORD code)
 {
 	BOOL changed = FALSE;
 
+	if (id == G_HDMI) {
+		if (!cfg.supported) return;
+		if (code == HDMI_DEFAULT)
+			settings_clear(CFG_HDMI_AUDIO);
+		else
+			settings_set(CFG_HDMI_AUDIO, code == HDMI_ON);
+		gt_pending_changed();
+		return;
+	}
 	if (id == G_RETRY) {
 		(void)audio_retry();
 		audio_sync();
@@ -458,6 +481,7 @@ static void audio_cleanup(void)
 	ax_gadget = NULL;
 	balance_gadget = NULL;
 	retry_gadget = NULL;
+	hdmi_gadget = NULL;
 	out_counts_gadget = NULL;
 	in_counts_gadget = NULL;
 	meter_note_gadget = NULL;
@@ -466,11 +490,11 @@ static void audio_cleanup(void)
 
 struct gt_page gt_page_audio = {
 	"Audio",
-	"Audio mixer",
+	"Audio",
 	0,
 	NULL,
 	NULL,
-	10,
+	11,
 	audio_create,
 	audio_show,
 	NULL,

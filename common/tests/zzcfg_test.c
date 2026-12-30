@@ -121,8 +121,8 @@ static const char *firmware_keys[] = {
     "videocap_crop_v", "videocap_phase", "videocap_c28_phase",
     "videocap_width", "videocap_height",
     "scanline_mode", "scanline_parity", "gamma", "int2", "mac",
-    "offscreen_bitmaps", "video_overlay", "rasterix_clock", "cpu_clock",
-    "zorro3_write", "hdf", NULL
+    "offscreen_bitmaps", "video_overlay", "hdmi_audio", "rasterix_clock",
+    "cpu_clock", "zorro3_write", "hdf", NULL
 };
 
 static void test_capture_phase_preservation(void)
@@ -207,6 +207,7 @@ static void defaults(struct zzcfg_values *v)
     v->videocap_crop_v = ZZCFG_VIDEOCAP_CROP_V_COMPAT;
     v->offscreen_bitmaps = 1;
     v->video_overlay = 1;
+    v->hdmi_audio_present = 1;
     v->rasterix_clock_present = 1;
     v->cpu_clock = ZZ_CPU_CLOCK_PERFORMANCE;
     v->cpu_clock_present = 1;
@@ -469,6 +470,71 @@ static void test_rasterix_clock(void)
         &staged);
     check(staged.rasterix_clock_present && staged.rasterix_clock == 1,
           "a later bad line does not undo a valid one");
+}
+
+static void test_hdmi_audio(void)
+{
+    static const struct {
+        const char *input;
+        UWORD value;
+        const char *line;
+    } good[] = {
+        { "hdmi_audio = on\n", 1, "hdmi_audio = on" },
+        { "HDMI_Audio = ON # comment\r\n", 1, "hdmi_audio = on" },
+        { "hdmi_audio = 1\n", 1, "hdmi_audio = on" },
+        { "hdmi_audio = Off\n", 0, "hdmi_audio = off" },
+        { "hdmi_audio = 0\n", 0, "hdmi_audio = off" }
+    };
+    static const char *bad[] = {
+        "hdmi_audio = yes\n", "hdmi_audio = 2\n", "hdmi_audio = onx\n",
+        "hdmi_audio = on off\n", "hdmi_audio =\n", "hdmi_audio on\n",
+        "hdmi_audiox = on\n"
+    };
+    const char *last_valid =
+        "hdmi_audio = on\nhdmi_audio = off\nhdmi_audio = maybe\n";
+    struct zzcfg_values staged, reloaded;
+    char text[ZZCFG_MAX_SIZE];
+    UWORD len;
+    unsigned i;
+
+    check(ZZ_CFG_KEY_HDMI_AUDIO == 51, "hdmi_audio query key is stable");
+    for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        staged.hdmi_audio = (UWORD)!good[i].value;
+        zzcfg_parse_text(good[i].input, (UWORD)strlen(good[i].input),
+            &staged);
+        check(staged.hdmi_audio_present &&
+              staged.hdmi_audio == good[i].value,
+              "hdmi_audio value is read");
+        /* An unrelated save keeps the explicit choice. */
+        staged.int2 = 1;
+        check(zzcfg_save(0, &staged) == FWUP_OK, "hdmi_audio save");
+        check(has_exact_line(fwup_test_saved_text, good[i].line),
+              "hdmi_audio is written in canonical form");
+        memset(&reloaded, 0, sizeof(reloaded));
+        zzcfg_parse_text(fwup_test_saved_text, fwup_test_saved_len,
+            &reloaded);
+        check(reloaded.hdmi_audio_present &&
+              reloaded.hdmi_audio == good[i].value,
+              "hdmi_audio survives a round trip");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && strstr(text, "hdmi_audio") == NULL,
+          "an absent hdmi_audio stays absent");
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        zzcfg_parse_text(bad[i], (UWORD)strlen(bad[i]), &staged);
+        check(!staged.hdmi_audio_present && !staged.hdmi_audio,
+              "an invalid hdmi_audio line leaves the key absent");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text(last_valid, (UWORD)strlen(last_valid), &staged);
+    check(staged.hdmi_audio_present && staged.hdmi_audio == 0,
+          "the last valid hdmi_audio line wins");
 }
 
 static void test_cpu_clock(void)
@@ -863,7 +929,8 @@ static void test_videocap_geometry(void)
             b.audio_scene_nm[i][f] = 0x7e7eu - i - f;
     }
     n = zzcfg_generate(&b, text, sizeof(text));
-    check(n != 0 && n < ZZCFG_MAX_SIZE - 1,
+    check(n != 0 && n < ZZCFG_MAX_SIZE - 1 &&
+          has_exact_line(text, "hdmi_audio = off"),
           "all settings, eight complete scenes and geometry keys fit ZZCFG_MAX_SIZE");
     check(zzcfg_save(0, &b) == FWUP_OK,
           "Settings save accepts eight populated audio scenes and geometry keys");
@@ -887,6 +954,7 @@ int main(void)
     test_build_id();
     test_scroll_profile();
     test_gamma();
+    test_hdmi_audio();
     test_rasterix_clock();
     test_cpu_clock();
     test_zorro3_write();
