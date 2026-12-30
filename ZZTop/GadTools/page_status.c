@@ -123,11 +123,17 @@ static void refresh_clocks(void)
 		if (state & BOARD_CPU_CLOCK_LOST)
 			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
 				"CPU control lost");
-		else
+		else {
+			/* The working clock is the overclock plan when the
+			 * card runs one. */
+			UWORD working = board_cpu_overclock();
+
 			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
 				"CPU %u MHz",
 				(state & ZZ_CFG_CPU_CLOCK_DEEP) ? 400U :
-				(state & ZZ_CFG_CPU_CLOCK_LOW) ? 500U : 667U);
+				(state & ZZ_CFG_CPU_CLOCK_LOW) ? 500U :
+				working ? (unsigned)working : 667U);
+		}
 	}
 	if (board.has_rasterix_clock)
 		snprintf(buf_clocks + n, sizeof(buf_clocks) - n, "%sRasterIX %s",

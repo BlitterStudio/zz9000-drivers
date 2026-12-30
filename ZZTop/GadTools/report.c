@@ -162,6 +162,7 @@ static BOOL write_report(BPTR out)
 {
 	struct gt_feature features[GT_FEATURE_COUNT];
 	char version[64];
+	UWORD overclock;
 	UWORD i;
 
 	board_fw_version_text(version, sizeof(version));
@@ -169,6 +170,11 @@ static BOOL write_report(BPTR out)
 			ZZTOP_RELEASE, ZZTOP_DATE, version))
 		return FALSE;
 	if (!board.fw_build[0] && !report_line(out, "Build: not reported by card\n"))
+		return FALSE;
+	/* A card working above its boot clock says so: it matters for support. */
+	overclock = board_cpu_overclock();
+	if (overclock && !report_line(out, "CPU overclock: %u MHz\n",
+			(unsigned)overclock))
 		return FALSE;
 	if (!report_line(out, "Bus: Zorro %s\nAdvanced controls: %s\n\nFeatures\n",
 			board.zorro == 3 ? "III" : "II", gt_advanced() ? "on" : "off"))

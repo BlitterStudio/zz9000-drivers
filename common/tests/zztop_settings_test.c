@@ -637,6 +637,50 @@ static void test_cpu_clock_live_field(void)
 		"reloaded model shows the saved policy");
 }
 
+/* The overclock is a boot-time key: absent means 667 MHz, a choice needs a
+ * power cycle, going back to 667 removes the line, and an unrelated save
+ * keeps a line that is there. */
+static void test_cpu_overclock_field(void)
+{
+	reset("int2 = off\n");
+	check(!cfg.edit.cpu_overclock_present &&
+		cfg.edit.cpu_overclock == ZZCFG_CPU_OVERCLOCK_MIN,
+		"absent key shows the boot clock");
+	settings_set(CFG_INT2, 1);
+	check(settings_save() == FWUP_OK, "unrelated save succeeds");
+	check(strstr(card, "cpu_overclock") == NULL,
+		"the boot clock is not persisted unless chosen");
+
+	settings_set(CFG_CPU_OVERCLOCK, 800);
+	check(settings_dirty_count() == 1, "choosing a clock is dirty");
+	check((settings_restart_fields() & CFG_POWER_CYCLE_FIELDS &
+			CFG_BIT(CFG_CPU_OVERCLOCK)) != 0,
+		"the overclock waits for a power cycle");
+	settings_clear(CFG_CPU_OVERCLOCK);
+	check(settings_dirty_count() == 0,
+		"going back to the boot clock clears the edit");
+	settings_set(CFG_CPU_OVERCLOCK, 800);
+	check(settings_save() == FWUP_OK, "overclock save succeeds");
+	check(has_line(card, "cpu_overclock = 800"), "overclock written");
+	check(cfg.saved.cpu_overclock_present && cfg.saved.cpu_overclock == 800,
+		"reloaded model shows the saved clock");
+	check((settings_restart_fields() & CFG_BIT(CFG_CPU_OVERCLOCK)) != 0,
+		"the saved overclock keeps the power cycle reminder");
+
+	settings_set(CFG_INT2, 0);
+	check(settings_save() == FWUP_OK, "a later unrelated save succeeds");
+	check(has_line(card, "cpu_overclock = 800"),
+		"an unrelated save keeps the overclock line");
+
+	settings_clear(CFG_CPU_OVERCLOCK);
+	check(settings_dirty_count() == 1, "removing the overclock is dirty");
+	check(settings_save() == FWUP_OK, "removal save succeeds");
+	check(strstr(card, "cpu_overclock") == NULL, "overclock line removed");
+	check(!cfg.saved.cpu_overclock_present &&
+		cfg.saved.cpu_overclock == ZZCFG_CPU_OVERCLOCK_MIN,
+		"reloaded model is back at the boot clock");
+}
+
 /* The Zorro III write path is live like the clocks: the path in use shows
  * whatever the file says, a choice is written and needs no reboot, and a
  * save made on Safe keeps Safe. */
@@ -814,6 +858,7 @@ int main(void)
 	test_gamma_live_field();
 	test_rasterix_clock_live_field();
 	test_cpu_clock_live_field();
+	test_cpu_overclock_field();
 	test_z3_write_live_field();
 	test_z3_write_fastest();
 	test_live_keys_unsupported_preserved();

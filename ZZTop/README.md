@@ -34,8 +34,8 @@ Choose a page from the list at the left. The normal list contains Status,
 Display, Audio, System, Firmware, and its indented Modules child page. Firmware
 without module-status support disables its Modules page. Enable **Settings >
 Advanced controls** to add Capture and Scenes as indented child pages, and
-Diagnostics as an additional page. This choice is kept in `ENV:ZZTopAdvanced`;
-it is a program setting, not a ToolType.
+Diagnostics and Overclock as additional pages. This choice is kept in
+`ENV:ZZTopAdvanced`; it is a program setting, not a ToolType.
 
 On small screens the page title moves into the window title. The footer
 shows the last result or error beside **Revert** and **Save**. The menus
@@ -52,7 +52,7 @@ Changes have one of three effects.
 |---|---|
 | Live | Scanlines, output gamma, the CPU and RasterIX clocks and Zorro III writes where supported, live picture alignment and sampling, capture geometry where supported, and audio controls |
 | After a reboot | Fast RAM |
-| After a power cycle | Native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, and RTG options |
+| After a power cycle | Native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, RTG options, and the CPU overclock |
 
 The title counts unsaved card settings and flags unsaved audio separately.
 It shows `reboot` for Fast RAM or `power off/on` if the card must restart.
@@ -462,11 +462,27 @@ Dynamic register and temperature values refresh twice per second.
 
 **Project > Save report...** works with or without Advanced controls.
 Choose a file for a plain-text copy of the ZZTop version, running firmware
-and build, bus, Advanced controls setting, card features and module states.
+and build, a CPU overclock in use, bus, Advanced controls setting, card
+features and module states.
 The report leaves out the MAC address and local paths. ZZTop does not send
 it anywhere. Copy the file to disk before rebooting if you save it in `RAM:`.
 If you replace a file, ZZTop writes the new report in the same drawer
 before moving the old file. Allow enough space for both.
+
+## Overclock
+
+The Overclock page sets the `cpu_overclock` key of `ZZ9000.CFG`: the clock
+the card's ARM CPU works at. The slider goes from 667 MHz, the default, to
+1100 MHz in steps of 16.67 MHz. At 667 MHz the key is removed from the file.
+The page needs firmware that reads the key; on other firmware the slider is
+disabled and **Save** keeps a `cpu_overclock` line that is already in the
+file.
+
+The setting is saved with **Save** and applies after a power cycle. The page
+shows the clock the card runs at now and its temperature. The Status page
+shows the same clock, and a saved report names an overclock in use. The Zynq-7020 is rated for 667 MHz (speed grade -1) or
+766 MHz (-2); a higher clock is outside the data sheet. After a hang the
+card's watchdog resets it and the firmware starts once at 667 MHz.
 
 ## Settings file fields
 
@@ -489,6 +505,7 @@ Automatic are omitted or commented out when saved.
 | `int2`, `offscreen_bitmaps`, `video_overlay`, `fast_ram` | `on` or `off` |
 | `rasterix_clock` | `auto` (default) or `on` (always on) |
 | `cpu_clock` | `auto` (default), `performance` or `powersave` |
+| `cpu_overclock` | `667..1100` MHz in steps of 16.67 MHz; `667` or no line is the default clock |
 | `zorro3_write` | `fast` (default), `safe` or `fastest` |
 | `mac` | Six hexadecimal octets separated by `:` or `-` |
 | `hdf` | Image filename in the microSD root, or `off` |

@@ -42,6 +42,7 @@ enum cfg_field {
 	CFG_RASTERIX_CLOCK, /* rasterix_clock, 0 = auto, 1 = always on; live */
 	CFG_CPU_CLOCK,      /* cpu_clock, ZZ_CPU_CLOCK_*; live */
 	CFG_Z3_WRITE,       /* zorro3_write, ZZ_Z3_WRITE_*; live */
+	CFG_CPU_OVERCLOCK,  /* cpu_overclock, MHz; absent = 667 MHz */
 	CFG_FIELD_COUNT
 };
 
@@ -54,10 +55,11 @@ enum cfg_field {
 void settings_z3_write_follow_live(void);
 
 /* Only Fast RAM is re-read on a warm reset. Capture adjustments may
- * already be live, depending on the firmware and the running path. */
+ * already be live, depending on the firmware and the running path. The
+ * CPU overclock is read when the card itself starts. */
 #define CFG_POWER_CYCLE_FIELDS (CFG_BIT(CFG_PROFILE) | CFG_BIT(CFG_INT2) | \
 	CFG_BIT(CFG_MAC) | CFG_BIT(CFG_HDF) | CFG_BIT(CFG_OFFSCREEN) | \
-	CFG_BIT(CFG_OVERLAY))
+	CFG_BIT(CFG_OVERLAY) | CFG_BIT(CFG_CPU_OVERCLOCK))
 
 /* ENV: variables the drivers apply over the card file. */
 #define CFG_ENV_INT2   0x0001   /* ENV:ZZ9K_INT2 */

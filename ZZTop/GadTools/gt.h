@@ -34,6 +34,8 @@ enum gt_page_id {
 	GT_PAGE_FIRMWARE,
 	GT_PAGE_MODULES,
 	GT_PAGE_DIAG,
+	/* Last: other pages build gadget ids from their own index. */
+	GT_PAGE_OVERCLOCK,
 	GT_PAGE_COUNT
 };
 

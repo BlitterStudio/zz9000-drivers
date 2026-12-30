@@ -65,6 +65,15 @@ enum zzcfg_vcap_refresh {
  * mac/hdf are C strings holding the raw config value;
  * an empty string means "not configured" and is emitted as a
  * commented-out example line. hdf "off" (any case) disables SD boot. */
+/* cpu_overclock: the firmware rounds a value to the nearest ARM PLL step,
+ * 50/3 MHz. Step 0 is 667 MHz, the last step 1100 MHz. */
+#define ZZCFG_CPU_OVERCLOCK_MIN   667U
+#define ZZCFG_CPU_OVERCLOCK_MAX   1100U
+#define ZZCFG_CPU_OVERCLOCK_STEPS 26U
+/* The clock of a step in MHz, and the step the firmware picks for a clock. */
+UWORD zzcfg_cpu_overclock_mhz(UWORD step);
+UWORD zzcfg_cpu_overclock_step(UWORD mhz);
+
 struct zzcfg_values {
     UWORD videocap_profile;  /* enum zzcfg_videocap_profile */
     UWORD videocap_sample;   /* 0 = average, 1 = even, 2 = odd */
@@ -119,6 +128,12 @@ struct zzcfg_values {
      * stays omitted; a card without clock scaling keeps the line. */
     UWORD cpu_clock;
     UWORD cpu_clock_present;
+    /* ARM CPU overclock: the working clock in MHz, ZZCFG_CPU_OVERCLOCK_MIN
+     * (667, the boot clock: no overclock) to ZZCFG_CPU_OVERCLOCK_MAX. Absent
+     * means 667 MHz and stays omitted; firmware without the key ignores the
+     * line and a card on it keeps the line. */
+    UWORD cpu_overclock;
+    UWORD cpu_overclock_present;
     /* Zorro III bus level: a ZZ_Z3_WRITE_* value. Absent means fast and
      * stays omitted; a card without the setting keeps the line. */
     UWORD zorro3_write;

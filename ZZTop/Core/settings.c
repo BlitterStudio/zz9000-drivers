@@ -57,6 +57,7 @@ static void values_defaults(struct zzcfg_values *v)
 	v->rasterix_clock =
 		(board_rasterix_clock() & ZZ_CFG_RASTERIX_CLOCK_ALWAYS_ON) ? 1 : 0;
 	v->cpu_clock = board_cpu_clock() & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
+	v->cpu_overclock = ZZCFG_CPU_OVERCLOCK_MIN;
 	v->zorro3_write = ZZ_Z3_WRITE_FAST;
 }
 
@@ -138,6 +139,7 @@ BOOL settings_present(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_RASTERIX_CLOCK: return v->rasterix_clock_present != 0;
 	case CFG_CPU_CLOCK:   return v->cpu_clock_present != 0;
 	case CFG_Z3_WRITE:    return v->zorro3_write_present != 0;
+	case CFG_CPU_OVERCLOCK: return v->cpu_overclock_present != 0;
 	case CFG_CROP_H:      return v->videocap_crop_h_present != 0;
 	case CFG_CROP_V:      return v->videocap_crop_v_present != 0;
 	case CFG_PHASE_E7M:   return v->videocap_phase_present != 0;
@@ -162,6 +164,7 @@ LONG settings_value(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_RASTERIX_CLOCK: return v->rasterix_clock;
 	case CFG_CPU_CLOCK:   return v->cpu_clock;
 	case CFG_Z3_WRITE:    return v->zorro3_write;
+	case CFG_CPU_OVERCLOCK: return v->cpu_overclock;
 	case CFG_CROP_H:      return v->videocap_crop_h;
 	case CFG_CROP_V:      return v->videocap_crop_v;
 	case CFG_PHASE_E7M:   return v->videocap_phase;
@@ -234,6 +237,10 @@ static void field_copy(struct zzcfg_values *dst,
 	case CFG_Z3_WRITE:
 		dst->zorro3_write = src->zorro3_write;
 		dst->zorro3_write_present = src->zorro3_write_present;
+		break;
+	case CFG_CPU_OVERCLOCK:
+		dst->cpu_overclock = src->cpu_overclock;
+		dst->cpu_overclock_present = src->cpu_overclock_present;
 		break;
 	case CFG_CROP_H:
 		dst->videocap_crop_h = src->videocap_crop_h;
@@ -340,6 +347,10 @@ void settings_set(enum cfg_field f, LONG value)
 		v->zorro3_write = (UWORD)value;
 		v->zorro3_write_present = 1;
 		break;
+	case CFG_CPU_OVERCLOCK:
+		v->cpu_overclock = (UWORD)value;
+		v->cpu_overclock_present = 1;
+		break;
 	case CFG_CROP_H:
 		v->videocap_crop_h = (UWORD)value;
 		v->videocap_crop_h_present = 1;
@@ -412,6 +423,10 @@ void settings_clear(enum cfg_field f)
 	case CFG_RASTERIX_CLOCK: v->rasterix_clock_present = 0; break;
 	case CFG_CPU_CLOCK:   v->cpu_clock_present = 0; break;
 	case CFG_Z3_WRITE:    v->zorro3_write_present = 0; break;
+	case CFG_CPU_OVERCLOCK:
+		v->cpu_overclock = ZZCFG_CPU_OVERCLOCK_MIN;
+		v->cpu_overclock_present = 0;
+		break;
 	case CFG_CROP_H:      v->videocap_crop_h_present = 0; break;
 	case CFG_CROP_V:      v->videocap_crop_v_present = 0; break;
 	case CFG_PHASE_E7M:   v->videocap_phase_present = 0; break;
