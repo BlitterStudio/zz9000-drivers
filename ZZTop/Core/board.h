@@ -75,8 +75,9 @@ BOOL board_has_cap(UWORD bit);     /* ZZ_FW_CAP_* */
 
 /* Health and peripherals. Temperatures are tenths of a degree C and
  * voltages hundredths of a volt, both straight from the XADC registers. */
+#define BOARD_TEMP_UNAVAILABLE (-32768)
 struct board_health {
-	WORD temp_tenths;           /* current, lightly smoothed */
+	WORD temp_tenths;           /* smoothed, or BOARD_TEMP_UNAVAILABLE */
 	WORD temp_min_tenths;       /* since start or last reset (raw) */
 	WORD temp_max_tenths;
 	UWORD vccaux_centi;
@@ -131,6 +132,10 @@ BOOL board_set_cpu_clock(UWORD policy);
  * cpu_overclock plan, 0 while it works at 667 MHz and without
  * board.has_cpu_overclock. Only ZZ9000.CFG changes it, at a cold boot. */
 UWORD board_cpu_overclock(void);
+
+/* Actual ARM CPU clock and thermal limit, config key 53 (ZZ_CFG_CPU_THERMAL_*).
+ * 0 on firmware that does not report it and without board.has_cpu_clock. */
+UWORD board_cpu_thermal(void);
 
 /* Zorro III bus level. board_z3_write returns the level in use, a
  * ZZ_Z3_WRITE_* value, and 0 without board.has_z3_write. The setter

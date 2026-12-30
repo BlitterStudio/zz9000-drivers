@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "cpu_clock_text.h"
 #include "settings.h"
 #include "gt.h"
 #include "layout.h"
@@ -85,34 +86,25 @@ static void refresh_live(void)
 	UWORD working = board_cpu_overclock();
 	UWORD running = working ? working : ZZCFG_CPU_OVERCLOCK_MIN;
 	UWORD state = board_cpu_clock();
-	UWORD policy = state & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
-	UWORD now = (state & ZZ_CFG_CPU_CLOCK_DEEP) ? 400U :
-		(state & ZZ_CFG_CPU_CLOCK_LOW) ? 500U : running;
 
-	/* Only Auto idles: a lower clock under another policy is forced or
-	 * still changing over. */
 	if (!board.has_cpu_clock)
 		snprintf(running_text, sizeof(running_text), "%s", "Not reported");
 	else if (state & BOARD_CPU_CLOCK_LOST)
 		snprintf(running_text, sizeof(running_text), "%s",
 			"CPU clock control lost");
-	else if (now != running && policy == ZZ_CPU_CLOCK_AUTO)
-		snprintf(running_text, sizeof(running_text),
-			"%u MHz, idle (%u MHz at work)", (unsigned)now,
-			(unsigned)running);
-	else if (now != running && policy == ZZ_CPU_CLOCK_POWERSAVE)
-		snprintf(running_text, sizeof(running_text),
-			"%u MHz (power saving)", (unsigned)now);
 	else
-		snprintf(running_text, sizeof(running_text), "%u MHz",
-			(unsigned)now);
+		cpu_clock_running_text(running_text, sizeof(running_text),
+			state, working, board_cpu_thermal());
 	gt_page_set_text(g_running, running_text);
 
 	board_sample_health(&health);
-	snprintf(temperature_text, sizeof(temperature_text),
-		"%d.%d C (highest %d.%d C)",
-		health.temp_tenths / 10, health.temp_tenths % 10,
-		health.temp_max_tenths / 10, health.temp_max_tenths % 10);
+	if (health.temp_tenths == BOARD_TEMP_UNAVAILABLE)
+		snprintf(temperature_text, sizeof(temperature_text), "Sensor fault");
+	else
+		snprintf(temperature_text, sizeof(temperature_text),
+			"%d.%d C (highest %d.%d C)",
+			health.temp_tenths / 10, health.temp_tenths % 10,
+			health.temp_max_tenths / 10, health.temp_max_tenths % 10);
 	gt_page_set_text(g_temperature, temperature_text);
 
 	if (!cfg.supported)

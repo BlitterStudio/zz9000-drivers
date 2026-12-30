@@ -129,11 +129,14 @@ static void diag_refresh_registers(void)
 		memcpy(shown, values, sizeof(values));
 		shown_valid = TRUE;
 	}
-	snprintf(diag_temperature_text, sizeof(diag_temperature_text),
-		"Temp: %d.%d C (%d.%d-%d.%d)",
-		health.temp_tenths / 10, health.temp_tenths % 10,
-		health.temp_min_tenths / 10, health.temp_min_tenths % 10,
-		health.temp_max_tenths / 10, health.temp_max_tenths % 10);
+	if (health.temp_tenths == BOARD_TEMP_UNAVAILABLE)
+		snprintf(diag_temperature_text, sizeof(diag_temperature_text), "Temp: sensor fault");
+	else
+		snprintf(diag_temperature_text, sizeof(diag_temperature_text),
+			"Temp: %d.%d C (%d.%d-%d.%d)",
+			health.temp_tenths / 10, health.temp_tenths % 10,
+			health.temp_min_tenths / 10, health.temp_min_tenths % 10,
+			health.temp_max_tenths / 10, health.temp_max_tenths % 10);
 	gt_page_set_text(diag_temperature, diag_temperature_text);
 }
 

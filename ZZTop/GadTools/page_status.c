@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "cpu_clock_text.h"
 #include "settings.h"
 #include "audio.h"
 #include "zztop.h"
@@ -123,17 +124,10 @@ static void refresh_clocks(void)
 		if (state & BOARD_CPU_CLOCK_LOST)
 			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
 				"CPU control lost");
-		else {
-			/* The working clock is the overclock plan when the
-			 * card runs one. */
-			UWORD working = board_cpu_overclock();
-
-			n = (size_t)snprintf(buf_clocks, sizeof(buf_clocks),
-				"CPU %u MHz",
-				(state & ZZ_CFG_CPU_CLOCK_DEEP) ? 400U :
-				(state & ZZ_CFG_CPU_CLOCK_LOW) ? 500U :
-				working ? (unsigned)working : 667U);
-		}
+		else
+			n = (size_t)cpu_clock_status_text(buf_clocks,
+				sizeof(buf_clocks), state, board_cpu_overclock(),
+				board_cpu_thermal());
 	}
 	if (board.has_rasterix_clock)
 		snprintf(buf_clocks + n, sizeof(buf_clocks) - n, "%sRasterIX %s",
@@ -153,11 +147,14 @@ static void refresh_health(void)
 		refresh_clocks();
 	board_sample_health(&h);
 	refresh_features();
-	snprintf(buf_temp, sizeof(buf_temp),
-		"%d.%d C  (%d.%d to %d.%d range)",
-		h.temp_tenths / 10, h.temp_tenths % 10,
-		h.temp_min_tenths / 10, h.temp_min_tenths % 10,
-		h.temp_max_tenths / 10, h.temp_max_tenths % 10);
+	if (h.temp_tenths == BOARD_TEMP_UNAVAILABLE)
+		snprintf(buf_temp, sizeof(buf_temp), "Sensor fault");
+	else
+		snprintf(buf_temp, sizeof(buf_temp),
+			"%d.%d C  (%d.%d to %d.%d range)",
+			h.temp_tenths / 10, h.temp_tenths % 10,
+			h.temp_min_tenths / 10, h.temp_min_tenths % 10,
+			h.temp_max_tenths / 10, h.temp_max_tenths % 10);
 	gt_page_set_text(g_temp, buf_temp);
 
 	snprintf(buf_voltages, sizeof(buf_voltages), "Core %u.%02u V,  Aux %u.%02u V",
