@@ -146,6 +146,7 @@ BOOL settings_present(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_HEIGHT:      return v->videocap_height_present != 0;
 	case CFG_MAC:         return v->mac[0] != '\0';
 	case CFG_HDF:         return v->hdf[0] != '\0';
+	case CFG_HDMI_AUDIO:  return v->hdmi_audio_present != 0;
 	case CFG_FAST_RAM:    return v->fast_ram_present && !v->fast_ram_invalid;
 	default:              return TRUE;    /* always written */
 	}
@@ -171,6 +172,7 @@ LONG settings_value(const struct zzcfg_values *v, enum cfg_field f)
 	case CFG_INT2:        return v->int2;
 	case CFG_OFFSCREEN:   return v->offscreen_bitmaps;
 	case CFG_OVERLAY:     return v->video_overlay;
+	case CFG_HDMI_AUDIO:  return v->hdmi_audio;
 	case CFG_FAST_RAM:    return v->fast_ram;
 	default:              return 0;
 	}
@@ -234,6 +236,10 @@ static void field_copy(struct zzcfg_values *dst,
 	case CFG_Z3_WRITE:
 		dst->zorro3_write = src->zorro3_write;
 		dst->zorro3_write_present = src->zorro3_write_present;
+		break;
+	case CFG_HDMI_AUDIO:
+		dst->hdmi_audio = src->hdmi_audio;
+		dst->hdmi_audio_present = src->hdmi_audio_present;
 		break;
 	case CFG_CROP_H:
 		dst->videocap_crop_h = src->videocap_crop_h;
@@ -340,6 +346,10 @@ void settings_set(enum cfg_field f, LONG value)
 		v->zorro3_write = (UWORD)value;
 		v->zorro3_write_present = 1;
 		break;
+	case CFG_HDMI_AUDIO:
+		v->hdmi_audio = value ? 1 : 0;
+		v->hdmi_audio_present = 1;
+		break;
 	case CFG_CROP_H:
 		v->videocap_crop_h = (UWORD)value;
 		v->videocap_crop_h_present = 1;
@@ -412,6 +422,10 @@ void settings_clear(enum cfg_field f)
 	case CFG_RASTERIX_CLOCK: v->rasterix_clock_present = 0; break;
 	case CFG_CPU_CLOCK:   v->cpu_clock_present = 0; break;
 	case CFG_Z3_WRITE:    v->zorro3_write_present = 0; break;
+	case CFG_HDMI_AUDIO:
+		v->hdmi_audio = 0;
+		v->hdmi_audio_present = 0;
+		break;
 	case CFG_CROP_H:      v->videocap_crop_h_present = 0; break;
 	case CFG_CROP_V:      v->videocap_crop_v_present = 0; break;
 	case CFG_PHASE_E7M:   v->videocap_phase_present = 0; break;
@@ -474,7 +488,12 @@ static ULONG staged_restart_fields(void)
 
 ULONG settings_restart_fields(void)
 {
-	return (cfg.restart & ~live_crop_fields()) | staged_restart_fields();
+	ULONG staged = staged_restart_fields();
+
+	/* Default and explicit Off differ on disk but both select DVI. */
+	if (cfg.edit.hdmi_audio == cfg.saved.hdmi_audio)
+		staged &= ~CFG_BIT(CFG_HDMI_AUDIO);
+	return (cfg.restart & ~live_crop_fields()) | staged;
 }
 
 const char *settings_system_note(void)
@@ -634,11 +653,13 @@ BOOL settings_validate(enum cfg_field *bad, char *msg, UWORD size)
 
 static struct zzcfg_values save_values;
 
-/* An absent Fast RAM key boots as off, so only the effective value counts
- * towards a reboot. A poisoned line stays different from a clean one. */
+/* Fast RAM and HDMI audio default to off. A poisoned Fast RAM line
+ * stays different from a clean one. */
 static BOOL restart_equal(const struct zzcfg_values *a,
 	const struct zzcfg_values *b, enum cfg_field f)
 {
+	if (f == CFG_HDMI_AUDIO)
+		return a->hdmi_audio == b->hdmi_audio;
 	if (f == CFG_FAST_RAM && !a->fast_ram_invalid && !b->fast_ram_invalid)
 		return (a->fast_ram_present && a->fast_ram) ==
 			(b->fast_ram_present && b->fast_ram);
