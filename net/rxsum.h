@@ -6,11 +6,17 @@
  * For a stack that offers SANA-II's direct buffer (S2_DMACopyToBuff32): the
  * frame then crosses the Zorro bus once and is written once, where staging
  * writes it twice (window to db_RxStage, db_RxStage to the stack's buffer).
+ *
+ * The sum is for a stack that asks for it with S2_PN_RxSum. That tag is a
+ * PrismNet extension, not part of SANA-II; a stack that does not pass it
+ * gets the plain copy (zznet_read_copy).
  */
 #ifndef ZZNET_RXSUM_H
 #define ZZNET_RXSUM_H
 
 #include <stdint.h>
+#include <string.h>
+#include <string.h>
 
 static inline uint32_t zznet_sum_fold(uint32_t sum)
 {
@@ -81,7 +87,9 @@ static inline uint16_t zznet_read_sum(const volatile uint8_t *src, uint8_t *dst,
 #endif
 		while (longs--) {
 			uint32_t v = *(const volatile uint32_t *)src;
-			*(uint32_t *)dst = v;
+			/* `dst` may sit 2 bytes off a longword here (leading
+			 * word taken, or a caller's own choice). */
+			memcpy(dst, &v, sizeof v);
 			sum += v;
 			sum += (sum < v);
 			src += 4; dst += 4;
@@ -104,6 +112,92 @@ static inline uint16_t zznet_read_sum(const volatile uint8_t *src, uint8_t *dst,
 		sum += w;
 	}
 	return (uint16_t)zznet_sum_fold(sum);
+}
+
+/* The same read without the sum, for a reader that has no use for it. */
+static inline void zznet_read_copy(const volatile uint8_t *src, uint8_t *dst,
+                                   uint32_t n)
+{
+	if (((uintptr_t)src & 2) && n >= 2) {
+		*(uint16_t *)dst = *(const volatile uint16_t *)src;
+		src += 2; dst += 2; n -= 2;
+	}
+
+	if (((uintptr_t)src & 3) == 0) {
+		uint32_t longs = n >> 2;
+
+#if defined(__mc68000__) || defined(__m68k__)
+		if (longs >= 8) {
+			register uint32_t *d __asm__("a0") = (uint32_t *)dst;
+			register const volatile uint32_t *s __asm__("a1") =
+				(const volatile uint32_t *)src;
+			register uint32_t cnt __asm__("d0") = (longs >> 3) - 1;
+
+			__asm__ volatile(
+				"1:	movem.l (%1)+,%%d1-%%d7/%%a2\n"
+				"	movem.l %%d1-%%d7/%%a2,(%0)\n"
+				"	lea 32(%0),%0\n"
+				"	dbra %2,1b\n"
+				: "+a"(d), "+a"(s), "+d"(cnt)
+				:
+				: "d1", "d2", "d3", "d4", "d5", "d6", "d7", "a2", "cc", "memory");
+			dst = (uint8_t *)d;
+			src = (const volatile uint8_t *)s;
+			longs &= 7;
+		}
+#endif
+		while (longs--) {
+			uint32_t v = *(const volatile uint32_t *)src;
+			memcpy(dst, &v, sizeof v);
+			src += 4; dst += 4;
+		}
+		n &= 3;
+	}
+
+	while (n >= 2) {
+		*(uint16_t *)dst = *(const volatile uint16_t *)src;
+		src += 2; dst += 2; n -= 2;
+	}
+	if (n)
+		*dst = *src;
+}
+
+/* The two functions a stack may offer for its own buffer. device.c defines
+ * ZZNET_OWN_TYPES and supplies them with the registers SANA-II passes
+ * arguments in; a host test uses plain C functions. */
+#ifndef ZZNET_OWN_TYPES
+typedef void *(*zznet_own_ask)(void *cookie);
+typedef void (*zznet_own_sum)(void *cookie, uint32_t sum, uint32_t len);
+typedef uint32_t zznet_own_len;
+#endif
+
+/* Deliver `len` bytes of cooked payload at `src` into the reader's own
+ * buffer. Returns 1 when the buffer was filled, 0 when the reader offers
+ * none for this request (no function, NULL, or not longword aligned) and
+ * the caller has to take another path.
+ *
+ * `*req_len` is the request's ios2_DataLength. It is set before the reader
+ * is asked: SANA-II R3 gives the size of the buffer in terms of that field,
+ * and a reused request still holds the length of the packet before.
+ *
+ * The sum is taken only for a reader that asks for it (`sum`). */
+static inline int zznet_read_own(void *cookie, zznet_own_len *req_len,
+                                 zznet_own_ask ask, zznet_own_sum sum,
+                                 const volatile uint8_t *src, uint32_t len)
+{
+	uint8_t *own;
+
+	if (!ask)
+		return 0;
+	*req_len = len;
+	own = (uint8_t *)(*ask)(cookie);
+	if (!own || ((uintptr_t)own & 3))
+		return 0;
+	if (sum)
+		(*sum)(cookie, zznet_read_sum(src, own, len), len);
+	else
+		zznet_read_copy(src, own, len);
+	return 1;
 }
 
 #endif /* ZZNET_RXSUM_H */

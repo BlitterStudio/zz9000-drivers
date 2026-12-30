@@ -295,6 +295,11 @@ jobs:
         run: |
           tools/amiga-docker.sh net \
             sh -c 'make'
+      # The host tests only take the C loops of net/rxsum.h; run the same
+      # test natively under vamos for the m68k read-and-sum block.
+      - name: m68k read-and-sum test
+        run: |
+          net/tests/rxsum_m68k.sh
       - uses: actions/upload-artifact@v7
         with:
           name: ZZ9000Net.device

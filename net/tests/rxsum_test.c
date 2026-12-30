@@ -69,6 +69,11 @@ static int every_length_copies_and_sums(void)
 				CHECK(memcmp(dst, src, n) == 0);
 				CHECK(dst[-1] == GUARD && dst[n] == GUARD);
 				CHECK(same_sum(got, reference_sum(src, n)));
+
+				memset(dst_base, GUARD, sizeof(dst_area));
+				zznet_read_copy(src, dst, n);
+				CHECK(memcmp(dst, src, n) == 0);
+				CHECK(dst[-1] == GUARD && dst[n] == GUARD);
 			}
 		}
 	}
@@ -91,10 +96,106 @@ static int carries_are_kept(void)
 	return EXIT_SUCCESS;
 }
 
+/* A stand-in for a stack's read request and its two functions. */
+struct fake_req {
+	uint32_t data_length;      /* ios2_DataLength */
+	uint8_t *buffer;           /* what the stack hands out, or NULL */
+	uint32_t capacity;         /* taken from data_length when asked */
+	unsigned asked, summed;
+	uint32_t sum, sum_len;
+};
+
+static void *fake_ask(void *cookie)
+{
+	struct fake_req *r = cookie;
+
+	r->asked++;
+	r->capacity = r->data_length;
+	return r->buffer;
+}
+
+static void fake_sum(void *cookie, uint32_t sum, uint32_t len)
+{
+	struct fake_req *r = cookie;
+
+	r->summed++;
+	r->sum = sum;
+	r->sum_len = len;
+}
+
+/* A short packet and then a full one on the same request: the reader must
+ * see the new length when it is asked for its buffer, not the one before. */
+static int length_is_set_before_the_reader_is_asked(void)
+{
+	static uint32_t src_area[(MAX_LEN + 16) / 4];
+	static uint32_t dst_area[(MAX_LEN + 16) / 4];
+	static const uint32_t lens[] = { 46, 1500, 28, 1500 };
+	uint8_t *src = (uint8_t *)src_area + 2;
+	struct fake_req r;
+	uint32_t i, seed = 777;
+
+	for (i = 0; i < sizeof(src_area); i++) {
+		seed = seed * 1103515245u + 12345u;
+		((uint8_t *)src_area)[i] = (uint8_t)(seed >> 16);
+	}
+	memset(&r, 0, sizeof(r));
+	r.buffer = (uint8_t *)dst_area;
+	for (i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+		memset(dst_area, GUARD, sizeof(dst_area));
+		CHECK(zznet_read_own(&r, &r.data_length, fake_ask, fake_sum,
+		                     src, lens[i]) == 1);
+		CHECK(r.asked == i + 1 && r.summed == i + 1);
+		CHECK(r.capacity == lens[i]);
+		CHECK(r.data_length == lens[i] && r.sum_len == lens[i]);
+		CHECK(memcmp(dst_area, src, lens[i]) == 0);
+		CHECK(((uint8_t *)dst_area)[lens[i]] == GUARD);
+		CHECK(same_sum((uint16_t)r.sum, reference_sum(src, lens[i])));
+	}
+	return EXIT_SUCCESS;
+}
+
+/* No sum function: the packet is copied and nothing is summed. No buffer
+ * function, a NULL buffer or one off a longword: nothing is written and the
+ * caller is told to take another path. */
+static int other_readers_take_the_right_path(void)
+{
+	static uint32_t src_area[64];
+	static uint32_t dst_area[64];
+	uint8_t *src = (uint8_t *)src_area;
+	struct fake_req r;
+	uint32_t i;
+
+	for (i = 0; i < sizeof(src_area); i++)
+		src[i] = (uint8_t)(i * 7 + 1);
+
+	memset(&r, 0, sizeof(r));
+	r.buffer = (uint8_t *)dst_area;
+	memset(dst_area, GUARD, sizeof(dst_area));
+	CHECK(zznet_read_own(&r, &r.data_length, fake_ask, NULL, src, 200) == 1);
+	CHECK(r.asked == 1 && r.summed == 0 && r.capacity == 200);
+	CHECK(memcmp(dst_area, src, 200) == 0);
+	CHECK(((uint8_t *)dst_area)[200] == GUARD);
+
+	memset(dst_area, GUARD, sizeof(dst_area));
+	CHECK(zznet_read_own(&r, &r.data_length, NULL, fake_sum, src, 100) == 0);
+	CHECK(r.asked == 1 && r.summed == 0);
+
+	r.buffer = NULL;
+	CHECK(zznet_read_own(&r, &r.data_length, fake_ask, fake_sum, src, 100) == 0);
+	r.buffer = (uint8_t *)dst_area + 2;
+	CHECK(zznet_read_own(&r, &r.data_length, fake_ask, fake_sum, src, 100) == 0);
+	CHECK(r.asked == 3 && r.summed == 0);
+	for (i = 0; i < sizeof(dst_area); i++)
+		CHECK(((uint8_t *)dst_area)[i] == GUARD);
+	return EXIT_SUCCESS;
+}
+
 int main(void)
 {
 	if (every_length_copies_and_sums() ||
-	    carries_are_kept())
+	    carries_are_kept() ||
+	    length_is_set_before_the_reader_is_asked() ||
+	    other_readers_take_the_right_path())
 		return EXIT_FAILURE;
 
 	puts("rxsum_test: OK");

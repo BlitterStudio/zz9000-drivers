@@ -77,6 +77,11 @@ const struct NSDeviceQueryResult NSDQueryAnswer = {
 #include "tx.h"
 #include "readers.h"
 #include "ackprobe.h"
+/* rxsum.h calls the stack's two functions with SANA-II's registers. */
+#define ZZNET_OWN_TYPES
+typedef BMDirectFunc zznet_own_ask;
+typedef BMRxSumFunc zznet_own_sum;
+typedef ULONG zznet_own_len;
 #include "rxsum.h"
 
 #if ZZNET_S2ERR_NO_RESOURCES != S2ERR_NO_RESOURCES || \
@@ -1432,27 +1437,24 @@ SAVEDS void frame_proc() {
       /* A single cooked reader that offers a buffer of its own
        * (S2_DMACopyToBuff32) gets the packet read into it here: one pass
        * over the window in aligned longwords and one write, where staging
-       * writes the frame twice. The sum of what was read costs next to
-       * nothing in that loop and saves a stack that asks for it
-       * (S2_PN_RxSum) its own pass over the packet. A NULL or misaligned
-       * buffer takes the paths below, as does a frame that would not fit
-       * a cooked read (read_frame fails that one). */
+       * writes the frame twice. ios2_DataLength is set before the reader
+       * is asked (zznet_read_own). A reader that also asks for the sum of
+       * what was read (S2_PN_RxSum, a PrismNet extension) gets it from
+       * the same loop and saves its own pass over the packet; one that
+       * does not gets the plain copy. A NULL or misaligned buffer takes
+       * the paths below, as does a frame that would not fit a cooked
+       * read (read_frame fails that one). */
       if (zznet_reader_own_buffer(nmatch,
               (matches[0]->ios2_Req.io_Flags & SANA2IOF_RAW) != 0) &&
           sz >= HW_ETH_HDR_SIZE && sz <= HW_ETH_MAX_STD) {
         struct BufferManagement *bm =
             (struct BufferManagement *)matches[0]->ios2_BufferManagement;
-        UBYTE *own = bm->bm_DirectBuffer ?
-            (UBYTE *)(*bm->bm_DirectBuffer)((void *)matches[0]->ios2_Data) : NULL;
 
-        if (own && ((ULONG)own & 3) == 0) {
-          ULONG len = (ULONG)sz - HW_ETH_HDR_SIZE;
-          ULONG sum = zznet_read_sum(eth + HW_ETH_HDR_SIZE, own, len);
-
-          if (bm->bm_RxSum)
-            (*bm->bm_RxSum)((void *)matches[0]->ios2_Data, sum, len);
-          filled = TRUE;
-        }
+        filled = zznet_read_own((void *)matches[0]->ios2_Data,
+                                &matches[0]->ios2_DataLength,
+                                bm->bm_DirectBuffer, bm->bm_RxSum,
+                                eth + HW_ETH_HDR_SIZE,
+                                (ULONG)sz - HW_ETH_HDR_SIZE) != 0;
       }
 
       if (!filled && !direct && db->db_RxStage && (ULONG)sz + 2 <= RX_STAGE_SIZE)
