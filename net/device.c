@@ -77,6 +77,7 @@ const struct NSDeviceQueryResult NSDQueryAnswer = {
 #include "tx.h"
 #include "readers.h"
 #include "ackprobe.h"
+#include "rxsum.h"
 
 #if ZZNET_S2ERR_NO_RESOURCES != S2ERR_NO_RESOURCES || \
     ZZNET_S2ERR_BAD_STATE != S2ERR_BAD_STATE || \
@@ -438,6 +439,8 @@ SAVEDS LONG DevOpen( ASMR(a1) struct IOSana2Req *ioreq           ASMREG(a1),
 
     if ((bm = (struct BufferManagement*)AllocVec(sizeof(struct BufferManagement), MEMF_CLEAR|MEMF_PUBLIC))) {
       bm->bm_CopyToBuffer = (BMFunc)GetTagData(S2_CopyToBuff, 0, (struct TagItem *)ioreq->ios2_BufferManagement);
+      bm->bm_DirectBuffer = (BMDirectFunc)GetTagData(S2_DMACopyToBuff32, 0, (struct TagItem *)ioreq->ios2_BufferManagement);
+      bm->bm_RxSum = (BMRxSumFunc)GetTagData(S2_PN_RxSum, 0, (struct TagItem *)ioreq->ios2_BufferManagement);
       bm->bm_CopyFromBuffer = (BMFunc)GetTagData(S2_CopyFromBuff, 0, (struct TagItem *)ioreq->ios2_BufferManagement);
 
       ioreq->ios2_BufferManagement = (VOID *)bm;
@@ -723,7 +726,7 @@ static void set_last_start()
   }
 }
 
-ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, USHORT sz, USHORT tp);
+ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, USHORT sz, USHORT tp, BOOL filled);
 ULONG write_frame(DEVBASETYPE *db, struct IOSana2Req *req, UBYTE *frame, int slot);
 static ULONG write_frame_async(DEVBASETYPE *db, struct IOSana2Req *req);
 
@@ -1056,8 +1059,10 @@ static inline UBYTE* zznet_mmio_read_block(volatile UBYTE *src, UBYTE *base, ULO
 
 /* Deliver to one opener. `eth` points at the Ethernet header in the RX
  * window or in the shared staging buffer. `hdr` is the header snapshot
- * frame_proc already took to select readers. */
-ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, USHORT sz, USHORT tp)
+ * frame_proc already took to select readers. `filled`: frame_proc has
+ * already read the payload into the reader's own buffer (see
+ * zznet_reader_own_buffer), so only the request is completed here. */
+ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, USHORT sz, USHORT tp, BOOL filled)
 {
 	struct BufferManagement *bm;
 	volatile UBYTE *frame_ptr;
@@ -1104,7 +1109,9 @@ ULONG read_frame(struct IOSana2Req *req, volatile UBYTE *eth, const ULONG *hdr, 
 	 * on that twice: it reuses db_RxStage for the next frame, and it acks
 	 * the firmware slot (rx_accept) once every reader has been served. */
 	bm = (struct BufferManagement *)req->ios2_BufferManagement;
-	if (!(*bm->bm_CopyToBuffer)((void*)req->ios2_Data, (void*)frame_ptr, datasize)) {
+	if (filled) {
+		req->ios2_Req.io_Error = req->ios2_WireError = 0;
+	} else if (!(*bm->bm_CopyToBuffer)((void*)req->ios2_Data, (void*)frame_ptr, datasize)) {
 		req->ios2_Req.io_Error = S2ERR_SOFTWARE;
 		req->ios2_WireError    = S2WERR_BUFF_ERROR;
 		err = 1;
@@ -1420,8 +1427,35 @@ SAVEDS void frame_proc() {
       BOOL direct = zznet_reader_direct(zznet_z2, nmatch,
           (matches[0]->ios2_Req.io_Flags & SANA2IOF_RAW) != 0);
       BOOL delivered = FALSE, failed = FALSE;
+      BOOL filled = FALSE;
 
-      if (!direct && db->db_RxStage && (ULONG)sz + 2 <= RX_STAGE_SIZE)
+      /* A single cooked reader that offers a buffer of its own
+       * (S2_DMACopyToBuff32) gets the packet read into it here: one pass
+       * over the window in aligned longwords and one write, where staging
+       * writes the frame twice. The sum of what was read costs next to
+       * nothing in that loop and saves a stack that asks for it
+       * (S2_PN_RxSum) its own pass over the packet. A NULL or misaligned
+       * buffer takes the paths below, as does a frame that would not fit
+       * a cooked read (read_frame fails that one). */
+      if (zznet_reader_own_buffer(nmatch,
+              (matches[0]->ios2_Req.io_Flags & SANA2IOF_RAW) != 0) &&
+          sz >= HW_ETH_HDR_SIZE && sz <= HW_ETH_MAX_STD) {
+        struct BufferManagement *bm =
+            (struct BufferManagement *)matches[0]->ios2_BufferManagement;
+        UBYTE *own = bm->bm_DirectBuffer ?
+            (UBYTE *)(*bm->bm_DirectBuffer)((void *)matches[0]->ios2_Data) : NULL;
+
+        if (own && ((ULONG)own & 3) == 0) {
+          ULONG len = (ULONG)sz - HW_ETH_HDR_SIZE;
+          ULONG sum = zznet_read_sum(eth + HW_ETH_HDR_SIZE, own, len);
+
+          if (bm->bm_RxSum)
+            (*bm->bm_RxSum)((void *)matches[0]->ios2_Data, sum, len);
+          filled = TRUE;
+        }
+      }
+
+      if (!filled && !direct && db->db_RxStage && (ULONG)sz + 2 <= RX_STAGE_SIZE)
         eth = zznet_mmio_read_block(eth, db->db_RxStage, sz);
 
       /* Deliver step: one read_frame per opener. Statistics count the
@@ -1429,7 +1463,7 @@ SAVEDS void frame_proc() {
        * got it, one UnknownTypesReceived if no read of its type wanted it
        * (orphan readers or none) or any of the reads failed. */
       for (m = 0; m < nmatch; m++) {
-        ULONG res = read_frame(matches[m], eth, zznet_rx_hdr, sz, packet_type);
+        ULONG res = read_frame(matches[m], eth, zznet_rx_hdr, sz, packet_type, filled);
         if (res == 0) {
           delivered = TRUE;
         } else {
