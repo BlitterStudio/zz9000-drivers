@@ -50,6 +50,7 @@
 #include "zz9000_hw.h"
 #include "videocap_mode.h"
 #include "vblank_irq.h"
+#include "sprite_visibility.h"
 #include "beam_sleep.h"
 
 /* Open the timer once. Each drawing task supplies its own request. */
@@ -151,6 +152,7 @@ char dummies[128];
 #define CARDFLAG_NO_ASYNC_BLIT 16 /* ENV:ZZ9000-NO-ASYNCBLIT */
 #define CARDFLAG_ASYNC_BLIT 32 /* the firmware draws after the acknowledge */
 #define CARDFLAG_BATCH_BLIT 64 /* and takes queued operations from card memory */
+/* 128 is CARDFLAG_LEGACY_SPRITE (sprite_visibility.h). */
 #define ZZ_CARD_DATA_GFXDATA 0
 #define ZZ_CARD_DATA_VCAP_MODE 1
 #define ZZ_CARD_DATA_NSVSYNC 2
@@ -1051,6 +1053,7 @@ int __attribute__((used)) FindCard(__REGA0(struct BoardInfo* b)) {
 	#endif
 		fwrev_major = fwrev >> 8;
 		fwrev_minor = fwrev & 0xFF;
+		b->CardFlags |= zz_sprite_flags(fwrev);
 
 		KPrintF(device_id_string);
 		KPrintF("ZZ9000.card: MNT ZZ9000 found. Zorro version %ld.\n", zorro_version);
@@ -3388,24 +3391,8 @@ BOOL SetSprite(__REGA0(struct BoardInfo *b), __REGD0(BOOL what), __REGD7(RGBFTYP
 
 	MNTZZ9KRegs* registers = (MNTZZ9KRegs*)b->RegisterBase;
 
-	/*
-	 * P96 calls SetSprite(FALSE) with the board's pixel format around every
-	 * pointer image change and screen transition, immediately followed by
-	 * SetSprite(TRUE). The firmware drops position updates while the sprite
-	 * is hidden, so honouring those calls historically left a stuck or
-	 * missing pointer; keep the sprite shown for them.
-	 *
-	 * When the pointer leaves this board (a native screen comes to the
-	 * front with DISPLAYCHAIN=NO), P96 instead calls SetSprite(FALSE,
-	 * RGBFB_NONE) and makes no other driver call; measured with rtg.library
-	 * 43.756 on an A4000. Hide the sprite then, otherwise it stays frozen on
-	 * the RTG output (issue #111). The next SetSprite(TRUE) shows it again.
-	 */
-	if (!what && format == RGBFB_NONE) {
-		zzwrite16(&registers->sprite_bitmap, 2);
-		return TRUE;
-	}
-	zzwrite16(&registers->sprite_bitmap, 1);
+	zzwrite16(&registers->sprite_bitmap,
+		zz_sprite_command(b->CardFlags, what, format == RGBFB_NONE));
 	return TRUE;
 }
 

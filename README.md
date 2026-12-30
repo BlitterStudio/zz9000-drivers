@@ -89,6 +89,10 @@ has no effect, and `BORDERBLANK` affects appearance only. `SYSTEM2SCREENBLITS`
 can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
 
+With firmware 3.0 or newer, the driver honours Picasso96 requests to hide
+the hardware pointer even when the screen stays open. With 2.9.x it keeps
+the pointer visible during image changes so it doesn't disappear.
+
 On Zorro III the driver sends rectangle coordinates and sizes in pairs.
 This saves two bus writes per accelerated fill, invert or copy, and a third
 when the driver can send both bitmap pitches together. It needs no setting
