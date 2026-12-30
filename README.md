@@ -171,6 +171,20 @@ open at once, for example a TCP/IP stack and ShapeShifter's network driver.
 Up to eight of them each get their own copy of a received frame of a type they
 read. `S2_READORPHAN` requests get the frames that no program reads.
 
+A stack that passes SANA-II R3's `S2_DMACopyToBuff32` gets a received packet
+read from the card straight into its own buffer, when it is the only reader of
+that packet and the read is not `SANA2IOF_RAW`. Its `S2_CopyToBuff` function is
+not called for such a packet.
+
+`S2_PN_RxSum` is not a SANA-II tag. It is an extension defined by
+[PrismNet](https://github.com/lainejones/PrismNet/blob/main/port/include/prismnet/sana2defs.h)
+(`TAG_USER + 0x504E0001`), and the driver uses it only for a stack that passes
+it together with `S2_DMACopyToBuff32`. After filling the stack's buffer the
+driver calls the function with `a0` = the request's `ios2_Data`, `d0` = the
+16-bit one's complement sum of the bytes it stored (not inverted) and `d1` =
+their count, so the stack need not read the packet again for its TCP or UDP
+checksum. Other stacks are not affected.
+
 For Roadshow and AmiNetXDuo, see [network setup](installer/README.md#network-and-audio)
 to install the DHCP template or tune the receive queue without replacing
 your existing interface file.

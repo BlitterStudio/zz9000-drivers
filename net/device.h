@@ -158,11 +158,16 @@ void DevTermIO( DEVBASETYPE*, struct IORequest * );
 
 typedef BOOL (*BMFunc)(void* a __asm("a0"), void* b __asm("a1"), long c __asm("d0"));
 
+typedef void* (*BMDirectFunc)(void* cookie __asm("a0"));
+typedef void (*BMRxSumFunc)(void* cookie __asm("a0"), ULONG sum __asm("d0"), ULONG len __asm("d1"));
+
 typedef struct BufferManagement
 {
   struct MinNode   bm_Node;
   BMFunc           bm_CopyFromBuffer;
   BMFunc           bm_CopyToBuffer;
+  BMDirectFunc     bm_DirectBuffer;   /* S2_DMACopyToBuff32, optional */
+  BMRxSumFunc      bm_RxSum;          /* S2_PN_RxSum, optional */
 } BufferManagement;
 
 struct HWFrame {
