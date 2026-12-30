@@ -22,7 +22,7 @@
 
 struct board board;
 
-static WORD temp_smooth = -32768;   /* sentinel: no sample yet */
+static WORD temp_smooth = BOARD_TEMP_UNAVAILABLE;
 static WORD temp_min = 32767;
 static WORD temp_max = -32768;
 
@@ -186,14 +186,17 @@ void board_sample_health(struct board_health *out)
 
 	/* Light exponential smoothing for display (the XADC reading jitters
 	 * by a few tenths); min/max track raw samples. */
-	if (temp_smooth == -32768)
-		temp_smooth = t;
-	else
-		temp_smooth = (WORD)((t + 9 * (LONG)temp_smooth + 5) / 10);
-	if (t < temp_min) temp_min = t;
-	if (t > temp_max) temp_max = t;
-
-	out->temp_tenths = temp_smooth;
+	if (t < -400 || t > 1250) {
+		out->temp_tenths = BOARD_TEMP_UNAVAILABLE;
+	} else {
+		if (temp_smooth == BOARD_TEMP_UNAVAILABLE)
+			temp_smooth = t;
+		else
+			temp_smooth = (WORD)((t + 9 * (LONG)temp_smooth + 5) / 10);
+		if (t < temp_min) temp_min = t;
+		if (t > temp_max) temp_max = t;
+		out->temp_tenths = temp_smooth;
+	}
 	out->temp_min_tenths = temp_min;
 	out->temp_max_tenths = temp_max;
 	out->vccaux_centi = board_read16(ZZ_REG_VOLTAGE_AUX);
@@ -213,7 +216,7 @@ void board_reset_temp_range(void)
 {
 	temp_min = 32767;
 	temp_max = -32768;
-	if (temp_smooth != -32768) {
+	if (temp_smooth != BOARD_TEMP_UNAVAILABLE) {
 		temp_min = temp_smooth;
 		temp_max = temp_smooth;
 	}
@@ -284,6 +287,16 @@ UWORD board_cpu_overclock(void)
 	if (!board.has_cpu_overclock)
 		return 0;
 	value = query_live(ZZ_CFG_KEY_CPU_OVERCLOCK, &present);
+	return present == 1 ? value : 0;
+}
+
+UWORD board_cpu_thermal(void)
+{
+	UWORD value, present = 0;
+
+	if (!board.has_cpu_clock)
+		return 0;
+	value = query_live(ZZ_CFG_KEY_CPU_THERMAL, &present);
 	return present == 1 ? value : 0;
 }
 

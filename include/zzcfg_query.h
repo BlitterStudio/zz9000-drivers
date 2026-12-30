@@ -129,9 +129,19 @@
 /* ARM CPU overclock, runtime only. Present on firmware that reads the
  * cpu_overclock key of ZZ9000.CFG. The value is the working clock in MHz
  * while the card runs that plan (683..1100), and 0 while it works at
- * 667 MHz. With a value, a clear ZZ_CFG_CPU_CLOCK_LOW bit in key 48 means
+ * 667 MHz. Without key 53, a clear ZZ_CFG_CPU_CLOCK_LOW bit in key 48 means
  * this clock. Only the file changes it, at the next cold boot. */
 #define ZZ_CFG_KEY_CPU_OVERCLOCK   52
+/* Actual ARM CPU clock, query only, runtime only. Present on firmware with
+ * the CPU temperature limit while it has clock control. Bits 10..0 are the
+ * MHz the CPU runs at now, idle steps and a clock change in progress
+ * included. Bits 15..14 name the thermal limit while it lowers the user's
+ * working clock: 0 none, 1 900 MHz, 2 667 MHz, 3 500 MHz. Auto can idle
+ * below the limit with the code set; Power saving reports 0. Bits 13..11 are
+ * reserved. */
+#define ZZ_CFG_KEY_CPU_THERMAL     53
+#define ZZ_CFG_CPU_THERMAL_MHZ_MASK     0x07ffU
+#define ZZ_CFG_CPU_THERMAL_CODE_SHIFT   14
 /* Live Zorro III bus level, runtime only. Present on a Zorro III bitstream
  * that carries more than the safe write path. The value is one of the levels
  * below. */

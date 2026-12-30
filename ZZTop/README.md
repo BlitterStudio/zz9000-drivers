@@ -108,7 +108,8 @@ without work to reach 400 MHz. It shows:
 - in the **Clocks** row, where supported, the ARM CPU frequency and whether
   the RasterIX clock is awake or asleep. In **Auto** the first reading after
   you open the page usually shows the [working clock](#clocks) and later
-  ones show the idle frequency. **CPU
+  ones show the idle frequency. **(thermal)** after the frequency means the
+  [temperature limit](#temperature-limit) is in effect. **CPU
   control lost** means the firmware can no longer change or report the CPU
   clock until the card restarts; and
 - a notice for pending changes.
@@ -308,6 +309,9 @@ says **Unavailable**, ZZTop preserves its setting in `ZZ9000.CFG`.
 - **Performance** keeps the CPU at the working clock.
 - **Power saving** keeps it at 500 MHz even under load.
 
+The [temperature limit](#temperature-limit) can hold **Auto** and
+**Performance** below the working clock.
+
 **RasterIX clock** controls the 3D renderer on Zorro III cards with clock
 gating. **Auto** stops the clock when idle. **Always on** keeps it running.
 
@@ -315,6 +319,27 @@ gating. **Auto** stops the clock when idle. **Always on** keeps it running.
 In Auto, the display updates every 6 seconds so the redraws allow deep idle.
 If the PLL fails to lock, the CPU stays at 500 MHz and clock control is
 unavailable until the card restarts.
+
+### Temperature limit
+
+Firmware with a CPU temperature limit lowers the CPU clock while the card is
+hot. **Running at** then shows the current speed and **thermal limit**:
+
+| Running at | Meaning |
+|---|---|
+| `900 MHz (thermal limit)` | The CPU runs at the limit. |
+| `400 MHz, idle, thermal limit 900` | **Auto** is below the limit for lack of work. |
+| `1000 MHz, thermal limit 900` | The clock has not reached the limit's speed yet. |
+
+The limit does not change your clock policy, the overclock setting or
+`ZZ9000.CFG`. The temperatures and speeds are listed under
+[ARM CPU temperature limit](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/configuration.md#arm-cpu-temperature-limit)
+in the firmware manual. Firmware without this limit reports none, and ZZTop
+shows the speed alone.
+
+**Sensor fault** means the card returned a reading outside the sensor
+range. ZZTop excludes it from the temperature range. Check the cooling
+and sensor before running the card above its rated speed.
 
 ### CPU overclock
 
