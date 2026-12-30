@@ -142,6 +142,10 @@
 /* Fast, plus the write acknowledged before the data strobes and the read-ahead
  * line for card memory. A bitstream without them selects Fast instead. */
 #define ZZ_Z3_WRITE_FASTEST        3
+/* The file's hdmi_audio request as parsed at boot: 0 off, 1 on. Absent when
+ * the file does not set it, and on firmware without the key. It does not
+ * report whether the card is sending HDMI audio. */
+#define ZZ_CFG_KEY_HDMI_AUDIO      51
 /* Room for the longest build id text, "e584154ba767 (modified)". */
 #define ZZ_CFG_BUILD_ID_TEXT_SIZE  24
 

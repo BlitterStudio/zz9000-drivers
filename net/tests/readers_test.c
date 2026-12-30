@@ -114,6 +114,15 @@ static int only_one_cooked_zorro2_reader_is_direct(void)
 	return EXIT_SUCCESS;
 }
 
+static int only_one_cooked_reader_gets_its_own_buffer(void)
+{
+	CHECK(zznet_reader_own_buffer(1, 0));
+	CHECK(!zznet_reader_own_buffer(0, 0));
+	CHECK(!zznet_reader_own_buffer(2, 0));
+	CHECK(!zznet_reader_own_buffer(1, 0x80)); /* SANA2IOF_RAW */
+	return EXIT_SUCCESS;
+}
+
 int main(void)
 {
 	if (single_opener_takes_first_request_only() ||
@@ -121,7 +130,8 @@ int main(void)
 	    open_count_above_readers_is_an_upper_bound() ||
 	    cap_stops_at_max_readers() ||
 	    empty_queue_takes_nothing() ||
-	    only_one_cooked_zorro2_reader_is_direct())
+	    only_one_cooked_zorro2_reader_is_direct() ||
+	    only_one_cooked_reader_gets_its_own_buffer())
 		return EXIT_FAILURE;
 	puts("readers_test: ok");
 	return EXIT_SUCCESS;

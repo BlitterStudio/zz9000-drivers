@@ -22,8 +22,8 @@ short for its font, ZZTop does not open and says how many lines are missing.
 `asl.library` opens the file and drawer requesters. **Check online**
 needs a running TCP/IP stack (`bsdsocket.library`) and AmiSSL 6.1 or later;
 without AmiSSL 6 it is disabled and the rest of ZZTop works as usual.
-`zz9k.library` is optional, but the audio controls need its advertised audio
-capability.
+The live mixer needs `zz9k.library` with audio support. You can edit the
+HDMI audio setting without it.
 
 ## Starting ZZTop
 
@@ -50,9 +50,9 @@ Changes have one of three effects.
 
 | Effect | Settings |
 |---|---|
-| Live | Scanlines, output gamma, the CPU and RasterIX clocks and Zorro III writes where supported, live picture alignment and sampling, capture geometry where supported, and audio controls |
+| Live | Scanlines, output gamma, the CPU and RasterIX clocks and Zorro III writes where supported, live picture alignment and sampling, capture geometry where supported, and mixer controls |
 | After a reboot | Fast RAM |
-| After a power cycle | Native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, RTG options, and the CPU overclock |
+| After a power cycle | HDMI audio, native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, and RTG options |
 
 The title counts unsaved card settings and flags unsaved audio separately.
 It shows `reboot` for Fast RAM or `power off/on` if the card must restart.
@@ -62,10 +62,10 @@ save the original values again.
 **Save** checks the MAC address, SD image name and capture settings first.
 If a check fails, ZZTop opens the relevant page and shows the reason in the
 footer. For a bad address or file name it puts the cursor in that field.
-If the checks pass, ZZTop saves audio,
-repairs any non-audio settings that the firmware audio save replaced, rereads
-`ZZ9000.CFG`, merges only the changed non-audio fields, then writes the merged
-file. The status line says reboot when only Fast RAM changed, and power-cycle
+If the checks pass, ZZTop saves the mixer settings and restores any other
+settings the firmware overwrote. It then rereads `ZZ9000.CFG` and writes
+only your changes into the latest file.
+The status line says reboot when only Fast RAM changed, and power-cycle
 when any other boot-time setting changed.
 
 **Revert** restores the saved live capture, scanline, gamma, CPU clock,
@@ -179,7 +179,20 @@ value acknowledged by the card.
 
 ## Audio
 
-Audio controls the ZZ9000AX mixer live. It requires the daughterboard,
+### HDMI audio
+
+**HDMI audio** shows the setting for the next cold boot. **On** sends the
+ZZ9000AX line-out mix to HDMI as well. Choose **Off** for DVI output or
+**Default (off)** to remove the `hdmi_audio` line. Click **Save**, then
+switch the Amiga off and on.
+
+A stock ZZ9000AX installation lacks the digital connection to the HDMI
+transmitter. ZZTop cannot detect that connection. Before choosing **On**,
+check the [wiring, firmware, bitstream and display requirements](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/configuration.md#hdmi-audio).
+
+### Mixer
+
+The live mixer requires the ZZ9000AX daughterboard,
 `zz9k.library`, the firmware audio-control capability, and a responding
 control-state request. The page identifies the missing condition. **Retry** is
 available only for a transient audio-control-plane response failure.
@@ -486,7 +499,7 @@ card's watchdog resets it and the firmware starts once at 667 MHz.
 
 ## Settings file fields
 
-ZZTop reads and writes the following current non-audio fields. Values marked
+ZZTop reads and writes the following settings. Values marked
 Automatic are omitted or commented out when saved.
 
 | Field | Values |
@@ -503,6 +516,7 @@ Automatic are omitted or commented out when saved.
 | `scanline_parity` | `0` or `1` |
 | `gamma` | `0.20..5.00`; set live on the Display page or with `ZZGamma` |
 | `int2`, `offscreen_bitmaps`, `video_overlay`, `fast_ram` | `on` or `off` |
+| `hdmi_audio` | `on` or `off` (default). ZZTop also reads `1` and `0`. |
 | `rasterix_clock` | `auto` (default) or `on` (always on) |
 | `cpu_clock` | `auto` (default), `performance` or `powersave` |
 | `cpu_overclock` | `667..1100` MHz in steps of 16.67 MHz; `667` or no line is the default clock |

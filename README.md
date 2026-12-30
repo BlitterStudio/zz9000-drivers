@@ -89,6 +89,10 @@ has no effect, and `BORDERBLANK` affects appearance only. `SYSTEM2SCREENBLITS`
 can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
 
+With firmware 3.0 or newer, the driver honours Picasso96 requests to hide
+the hardware pointer even when the screen stays open. With 2.9.x it keeps
+the pointer visible during image changes so it doesn't disappear.
+
 On Zorro III the driver sends rectangle coordinates and sizes in pairs.
 This saves two bus writes per accelerated fill, invert or copy, and a third
 when the driver can send both bitmap pitches together. It needs no setting
@@ -167,6 +171,20 @@ open at once, for example a TCP/IP stack and ShapeShifter's network driver.
 Up to eight of them each get their own copy of a received frame of a type they
 read. `S2_READORPHAN` requests get the frames that no program reads.
 
+A stack that passes SANA-II R3's `S2_DMACopyToBuff32` gets a received packet
+read from the card straight into its own buffer, when it is the only reader of
+that packet and the read is not `SANA2IOF_RAW`. Its `S2_CopyToBuff` function is
+not called for such a packet.
+
+`S2_PN_RxSum` is not a SANA-II tag. It is an extension defined by
+[PrismNet](https://github.com/lainejones/PrismNet/blob/main/port/include/prismnet/sana2defs.h)
+(`TAG_USER + 0x504E0001`), and the driver uses it only for a stack that passes
+it together with `S2_DMACopyToBuff32`. After filling the stack's buffer the
+driver calls the function with `a0` = the request's `ios2_Data`, `d0` = the
+16-bit one's complement sum of the bytes it stored (not inverted) and `d1` =
+their count, so the stack need not read the packet again for its TCP or UDP
+checksum. Other stacks are not affected.
+
 For Roadshow and AmiNetXDuo, see [network setup](installer/README.md#network-and-audio)
 to install the DHCP template or tune the receive queue without replacing
 your existing interface file.
@@ -195,6 +213,7 @@ GitHub for a newer firmware release and install the complete bundle.
 | Drawing behind the CPU | On Zorro III, the driver uses the card's drawing queue and batches commands when the firmware supports it. The [installer manual](installer/README.md#picasso96-drawing-behind-the-cpu) covers compatibility and how to turn it off. |
 | Zorro II warm reset | `ZZ9000.card` 2.16 writes each blitter register at least once after a reset. Earlier versions could skip a write of 0 and leave a value from before the reset on the card. The fix is in the driver and needs no particular firmware. |
 | Zorro III writes | The **Safe**, **Fast** and **Fastest** choice in ZZTop 3.3 needs a Zorro III card whose firmware and bitstream have the `zorro3_write` setting. A bitstream that cannot run **Fastest** selects **Fast**, and firmware that does not know **Fastest** keeps its current level. See [Zorro III writes](ZZTop/README.md#zorro-iii-writes). |
+| [HDMI audio](ZZTop/README.md#hdmi-audio) | ZZTop 3.5 adds `hdmi_audio` to the Audio page. Older versions drop the line when they rewrite `ZZ9000.CFG`. |
 | Newer `ZZ9000.CFG` lines | ZZTop 3.3 keeps `zorro3_write`, `cpu_clock` and `rasterix_clock`. The ZZTop in 3.0.0-rc2 and earlier releases removes them when it saves. |
 | Video windows (PIP) | `ZZ9000.card` accepts the packed 4:2:2 formats `RGBFB_YUV422CGX`, `RGBFB_YUV422` and `RGBFB_YUV422PC`. On Zorro III with Picasso96 3.7 or newer it also accepts planar 4:2:0 (`RGBFB_YUV420P`), which needs firmware with the same support. See the firmware's [native PIP manual](https://github.com/BlitterStudio/zz9000-firmware/blob/master/docs/native-p96-pip.md). |
 | Audio | A ZZ9000AX daughterboard for AHI, MHI, and AX tools. The AHI hardware mixing modes also need firmware that advertises the voice engine and `zz9k.library` revision 42 or newer; see [ZZ9000AX audio](ahi/README.md#hardware-mixing-modes). |

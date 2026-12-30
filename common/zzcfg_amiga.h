@@ -120,6 +120,12 @@ struct zzcfg_values {
      * disable accelerated paths for anyone who opens Settings. */
     UWORD offscreen_bitmaps; /* 0-1, default 1 */
     UWORD video_overlay;     /* 0-1, default 1 */
+    /* HDMI stereo opt-in: 0 = off, 1 = on. Absent means off and stays
+     * omitted; an explicit off or on is kept. It must stay before
+     * audio_active: the audio save guard takes every field from there
+     * on from the file the firmware just wrote. */
+    UWORD hdmi_audio;
+    UWORD hdmi_audio_present;
     /* RasterIX renderer clock: 0 = auto, 1 = on (always on). Absent means
      * auto and stays omitted; a card without clock gating keeps the line. */
     UWORD rasterix_clock;

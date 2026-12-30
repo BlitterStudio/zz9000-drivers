@@ -695,6 +695,17 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
             else if (zzcfg_str_eq_ci(value, "off") ||
                      zzcfg_str_eq_ci(value, "0"))
                 v->video_overlay = 0;
+        } else if (zzcfg_str_eq_ci(key, "hdmi_audio")) {
+            /* The firmware takes the whole value, so trailing text
+             * makes the line invalid. */
+            if (extra_value) continue;
+            if (zzcfg_str_eq_ci(value, "on") || zzcfg_str_eq_ci(value, "1"))
+                v->hdmi_audio = 1;
+            else if (zzcfg_str_eq_ci(value, "off") ||
+                     zzcfg_str_eq_ci(value, "0"))
+                v->hdmi_audio = 0;
+            else continue;
+            v->hdmi_audio_present = 1;
         } else if (zzcfg_str_eq_ci(key, "mac")) {
             if (strlen(value) < sizeof(v->mac))
                 strcpy(v->mac, value);
@@ -1096,6 +1107,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
     const char *profile_prefix = v->videocap_profile_present ? "" : "#";
     char video_config[128];
     char fast_ram_config[24];
+    char hdmi_audio_config[24];
     char rasterix_config[24];
     char cpu_clock_config[32];
     char cpu_overclock_config[28];
@@ -1122,6 +1134,13 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
             "fast_ram = %s\n", v->fast_ram ? "on" : "off");
     } else {
         fast_ram_config[0] = '\0';
+    }
+
+    if (v->hdmi_audio_present) {
+        snprintf(hdmi_audio_config, sizeof(hdmi_audio_config),
+            "hdmi_audio = %s\n", v->hdmi_audio ? "on" : "off");
+    } else {
+        hdmi_audio_config[0] = '\0';
     }
 
     if (v->rasterix_clock_present) {
@@ -1203,6 +1222,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         fast_ram_config,
         v->offscreen_bitmaps ? "on" : "off",
         v->video_overlay ? "on" : "off",
+        hdmi_audio_config,
         rasterix_config,
         cpu_clock_config,
         cpu_overclock_config,
