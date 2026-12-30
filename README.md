@@ -79,6 +79,12 @@ has no effect, and `BORDERBLANK` affects appearance only. `SYSTEM2SCREENBLITS`
 can help on Zorro III; leave it at its default on Zorro II. A program that
 requires a planar RTG screen needs `EmulatePlanar=On`.
 
+The [issue 566 test driver](https://github.com/BlitterStudio/zz9000-firmware/issues/566)
+lets Picasso96 enable buffered CPU writes to the Zorro II frame buffer
+on a 68040 or 68060. The range excludes the registers and Ethernet transmit
+window. `Version LIBS:Picasso96/ZZ9000.card FULL` ends in `RC3 issue 566 test`.
+Keep the original RC3 driver so you can switch back if you see drawing errors.
+
 On Zorro III the driver sends rectangle coordinates and sizes in pairs.
 This saves two bus writes per accelerated fill, invert or copy, and a third
 when the driver can send both bitmap pitches together. It needs no setting
