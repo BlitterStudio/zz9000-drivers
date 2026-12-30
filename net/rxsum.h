@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Read a received packet from the RX window straight into a reader's own
- * buffer and take its Internet checksum in the same pass. No Amiga headers.
+ * Read from the RX window into the staging buffer or a reader's own
+ * buffer, optionally taking the Internet checksum. No Amiga headers.
  *
  * For a stack that offers SANA-II's direct buffer (S2_DMACopyToBuff32): the
  * frame then crosses the Zorro bus once and is written once, where staging
@@ -15,7 +15,6 @@
 #define ZZNET_RXSUM_H
 
 #include <stdint.h>
-#include <string.h>
 #include <string.h>
 
 static inline uint32_t zznet_sum_fold(uint32_t sum)
@@ -47,9 +46,8 @@ static inline uint16_t zznet_read_sum(const volatile uint8_t *src, uint8_t *dst,
 		uint32_t longs = n >> 2;
 
 #if defined(__mc68000__) || defined(__m68k__)
-		/* 32 bytes per block, as zznet_copy_blocks. ADDX keeps the carry
-		 * from block to block: MOVEM, LEA, MOVE to a data register and
-		 * DBRA leave X alone. */
+		/* ADDX keeps the carry between 32-byte blocks. MOVEM, LEA,
+		 * MOVE to a data register and DBRA leave X alone. */
 		if (longs >= 8) {
 			register uint32_t *d __asm__("a0") = (uint32_t *)dst;
 			register const volatile uint32_t *s __asm__("a1") =
@@ -114,7 +112,10 @@ static inline uint16_t zznet_read_sum(const volatile uint8_t *src, uint8_t *dst,
 	return (uint16_t)zznet_sum_fold(sum);
 }
 
-/* The same read without the sum, for a reader that has no use for it. */
+/* Plain copy for staged frames and direct reads without a checksum.
+ * On a 68060 reading the Zorro III window, a per-longword loop spends
+ * as much time on instructions as on the bus. MOVEM copies 32 bytes
+ * per iteration using eight registers. */
 static inline void zznet_read_copy(const volatile uint8_t *src, uint8_t *dst,
                                    uint32_t n)
 {
