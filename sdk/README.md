@@ -68,7 +68,9 @@ The ZZ9000 app runtime requires:
 - `zz9k.library` revision 36 or later, which `aar.library` uses only to reach
   the board's mailbox;
 - `mmu.library` 41 or later, to map the card's shared buffers
-  cache-inhibited.
+  cache-inhibited. The 68EC030 of some A4000/030 models has no MMU and does
+  not need it: `aar.library` sets one of the CPU's access control registers
+  instead. The 68EC040 and 68EC060 are not supported.
 
 See the
 [aar-run manual](https://github.com/BlitterStudio/aar/blob/main/client/run/README.md),
