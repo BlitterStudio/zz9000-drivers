@@ -989,77 +989,12 @@ static const struct zznet_rx_io zznet_rx_hw = {
 
 /* Stage a full Ethernet frame. Match the source's two-byte phase in
  * Fast RAM so the bulk of the copy uses aligned longwords on both sides. */
-/* 32 bytes per block, eight registers in and out: on a 68060 reading the
- * Zorro III RX window the per-longword loop spends as much on instructions
- * as on the bus.  `blocks` is at least 1. */
-static void zznet_copy_blocks(ULONG *dst, volatile ULONG *src, ULONG blocks)
+static inline UBYTE *zznet_mmio_read_block(volatile UBYTE *src, UBYTE *base, ULONG n)
 {
-	register ULONG *d __asm__("a0") = dst;
-	register volatile ULONG *s __asm__("a1") = src;
-	register ULONG n __asm__("d0") = blocks;
+	UBYTE *dst = base + ((ULONG)src & 2);
 
-	__asm__ volatile(
-		"1:	movem.l (%1)+,%%d1-%%d7/%%a2\n"
-		"	movem.l %%d1-%%d7/%%a2,(%0)\n"
-		"	lea 32(%0),%0\n"
-		"	subq.l #1,%2\n"
-		"	bne.s 1b\n"
-		: "+a"(d), "+a"(s), "+d"(n)
-		:
-		: "d1", "d2", "d3", "d4", "d5", "d6", "d7", "a2", "cc", "memory");
-}
-
-static inline UBYTE* zznet_mmio_read_block(volatile UBYTE *src, UBYTE *base, ULONG n) {
-	/* Caller contract: `base` is longword-aligned (enforced at AllocVec
-	 * time in DevOpen). The frame starts at slot+4 or slot+6, so
-	 * the copy starts at `base` or `base + 2` respectively. After the
-	 * leading-word branch fires (if any), both src and dst are
-	 * longword-aligned, and they stay that way through the longword
-	 * loop — so every typed wide access in this function lands on an
-	 * aligned address. */
-	UBYTE *dst = base + ((ULONG)src & 2);   /* match source 2-byte phase */
-	UBYTE *dst_start = dst;
-
-	if (n == 0) return dst_start;
-
-	/* Consume a leading 2-byte misalignment once — but only when at
-	 * least 2 bytes remain. A stray 1-byte payload (runt frame) would
-	 * otherwise underflow the unsigned `n` and walk the longword loop
-	 * across the whole FPGA window. For n == 1 we fall straight through
-	 * to the final single-byte copy below. */
-	if (((ULONG)src & 2) && n >= 2) {
-		*(USHORT*)dst = *(volatile USHORT*)src;
-		src += 2; dst += 2; n -= 2;
-	}
-
-	/* Bulk longword stream runs only when src is actually 4-aligned. If
-	 * the leading-word branch was skipped because n < 2, src is still
-	 * 2-aligned and we drop straight to the byte tail. */
-	if (((ULONG)src & 3) == 0) {
-		volatile ULONG *ls = (volatile ULONG*)src;
-		ULONG          *ld = (ULONG*)dst;
-		ULONG longs = n >> 2;
-		if (longs >= 8) {
-			zznet_copy_blocks(ld, ls, longs >> 3);
-			ld += longs & ~7UL;
-			ls += longs & ~7UL;
-			longs &= 7;
-		}
-		while (longs--) *ld++ = *ls++;
-		src = (volatile UBYTE*)ls;
-		dst = (UBYTE*)ld;
-		n &= 3;
-	}
-
-	if (n >= 2) {
-		*(USHORT*)dst = *(volatile USHORT*)src;
-		src += 2; dst += 2; n -= 2;
-	}
-	if (n) {
-		*dst = *src;
-	}
-
-	return dst_start;
+	zznet_read_copy(src, dst, n);
+	return dst;
 }
 
 /* Deliver to one opener. `eth` points at the Ethernet header in the RX
