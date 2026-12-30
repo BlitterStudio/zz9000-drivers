@@ -316,6 +316,38 @@ static void test_fast_ram_default_off_restart(void)
 		"writing the default needs no reboot");
 }
 
+static void test_hdmi_audio_cold_boot(void)
+{
+	reset("int2 = off\n");
+	settings_set(CFG_HDMI_AUDIO, 0);
+	check(settings_dirty_count() == 1 && !settings_restart_fields(),
+		"explicit HDMI off changes the file but not the output");
+	settings_clear(CFG_HDMI_AUDIO);
+	check(!settings_dirty_count(), "Default undoes explicit off");
+
+	settings_set(CFG_HDMI_AUDIO, 1);
+	check(settings_restart_fields() == CFG_BIT(CFG_HDMI_AUDIO),
+		"enabling HDMI audio needs a power cycle");
+	check(settings_save() == FWUP_OK && has_line(card, "hdmi_audio = on"),
+		"save HDMI audio without a mixer");
+	check(cfg.saved.hdmi_audio && !settings_dirty_count() &&
+		strstr(settings_saved_message(), "off and on"),
+		"saved HDMI audio still needs a power cycle");
+	settings_set(CFG_HDMI_AUDIO, 0);
+	settings_reset(CFG_HDMI_AUDIO);
+	check(cfg.edit.hdmi_audio && !settings_dirty_count(),
+		"reset restores the saved HDMI audio choice");
+	settings_set(CFG_HDMI_AUDIO, 0);
+	check(settings_save() == FWUP_OK && has_line(card, "hdmi_audio = off") &&
+		!settings_restart_fields(), "explicit off returns to the boot default");
+
+	reset("hdmi_audio = on\n");
+	settings_clear(CFG_HDMI_AUDIO);
+	check(settings_save() == FWUP_OK && !cfg.saved.hdmi_audio_present &&
+		settings_restart_fields() == CFG_BIT(CFG_HDMI_AUDIO),
+		"clearing HDMI on restores DVI after a power cycle");
+}
+
 static void test_invalid_system_fields(void)
 {
 	enum cfg_field bad;
@@ -340,10 +372,12 @@ static void test_save_merges_over_fresh_card(void)
 
 	/* Another writer (the firmware audio Save, a manual edit) changes
 	 * the card after ZZTop loaded it. */
-	card_set("int2 = off\nhdf = game.hdf\n");
+	card_set("int2 = off\nhdf = game.hdf\nhdmi_audio = on\n");
 
 	check(settings_save() == FWUP_OK, "save succeeds");
 	check(has_line(card, "int2 = on"), "edited key written");
+	check(has_line(card, "hdmi_audio = on"),
+		"an unrelated save keeps a newer HDMI audio setting");
 	check(has_line(card, "hdf = game.hdf"),
 		"key changed by another writer survives the save");
 	check(settings_dirty_count() == 0, "model reloaded after save");
@@ -367,14 +401,14 @@ static void test_guard_restores_keys_reverted_by_audio_save(void)
 	int before;
 
 	/* ZZTop saved INT2 earlier in this boot... */
-	reset("int2 = on\nhdf = game.hdf\n");
+	reset("int2 = on\nhdf = game.hdf\nhdmi_audio = off\n");
 	{
 		struct settings_guard guard;
 
 		check(settings_guard_begin(&guard), "snapshot taken");
 		/* ...then the firmware audio Save rewrote the file from its
 		 * cold-boot parse (INT2 off, no hdf) plus new audio keys. */
-		card_set("int2 = off\naudio_baseline = 9248\n");
+		card_set("int2 = off\nhdmi_audio = on\naudio_baseline = 9248\n");
 		before = saves_seen;
 		check(settings_guard_end(&guard) == FWUP_OK, "guard repair saved");
 		card_sync_saves();
@@ -382,6 +416,8 @@ static void test_guard_restores_keys_reverted_by_audio_save(void)
 	}
 	check(has_line(card, "int2 = on"), "reverted key restored");
 	check(has_line(card, "hdf = game.hdf"), "dropped key restored");
+	check(has_line(card, "hdmi_audio = off"),
+		"mixer save cannot restore the boot-time HDMI audio choice");
 	check(strstr(card, "audio_baseline = 9248") != NULL,
 		"new audio keys from the firmware kept");
 }
@@ -803,6 +839,7 @@ int main(void)
 	test_capture_restart();
 	test_staged_crop_reset_restart();
 	test_fast_ram_default_off_restart();
+	test_hdmi_audio_cold_boot();
 	test_invalid_system_fields();
 	test_save_merges_over_fresh_card();
 	test_untouched_absent_native_key_stays_absent();
