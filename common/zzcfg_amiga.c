@@ -189,6 +189,26 @@ static int zzcfg_parse_u12(const char *s, UWORD *out)
     return 1;
 }
 
+/* ARM PLL multiplier 40 + step, half of it times the 33.33 MHz reference:
+ * the same rounding as the firmware (cpu_clock.c). */
+UWORD zzcfg_cpu_overclock_mhz(UWORD step)
+{
+    if (step > ZZCFG_CPU_OVERCLOCK_STEPS)
+        step = ZZCFG_CPU_OVERCLOCK_STEPS;
+    return (UWORD)(((40U + step) * 50U + 1U) / 3U);
+}
+
+UWORD zzcfg_cpu_overclock_step(UWORD mhz)
+{
+    UWORD multiplier = (UWORD)((mhz * 3UL + 25UL) / 50UL);
+
+    if (multiplier <= 40U)
+        return 0;
+    if (multiplier > 40U + ZZCFG_CPU_OVERCLOCK_STEPS)
+        return ZZCFG_CPU_OVERCLOCK_STEPS;
+    return (UWORD)(multiplier - 40U);
+}
+
 static int zzcfg_parse_u16(const char *s, UWORD *out)
 {
     ULONG value = 0;
@@ -614,6 +634,15 @@ void zzcfg_parse_text(const char *text, UWORD len, struct zzcfg_values *v)
             } else if (zzcfg_str_eq_ci(value, "powersave")) {
                 v->cpu_clock = ZZ_CPU_CLOCK_POWERSAVE;
                 v->cpu_clock_present = 1;
+            }
+        } else if (zzcfg_str_eq_ci(key, "cpu_overclock")) {
+            UWORD mhz;
+
+            if (zzcfg_parse_u16(value, &mhz) &&
+                mhz >= ZZCFG_CPU_OVERCLOCK_MIN &&
+                mhz <= ZZCFG_CPU_OVERCLOCK_MAX) {
+                v->cpu_overclock = mhz;
+                v->cpu_overclock_present = 1;
             }
         } else if (zzcfg_str_eq_ci(key, "zorro3_write")) {
             /* The firmware boots on Safe when any zorro3_write line holds
@@ -1081,6 +1110,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
     char hdmi_audio_config[24];
     char rasterix_config[24];
     char cpu_clock_config[32];
+    char cpu_overclock_config[28];
     char z3_write_config[24];
     int n;
 
@@ -1127,6 +1157,13 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         cpu_clock_config[0] = '\0';
     }
 
+    if (v->cpu_overclock_present) {
+        snprintf(cpu_overclock_config, sizeof(cpu_overclock_config),
+            "cpu_overclock = %u\n", (unsigned)v->cpu_overclock);
+    } else {
+        cpu_overclock_config[0] = '\0';
+    }
+
     if (v->zorro3_write_present) {
         snprintf(z3_write_config, sizeof(z3_write_config),
             "zorro3_write = %s\n",
@@ -1156,10 +1193,11 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         "%s"
         "offscreen_bitmaps = %s\n"
         "video_overlay = %s\n"
-        "%s"
-        "%s"
-        "%s"
-        "%s"
+        "%s" /* hdmi_audio */
+        "%s" /* rasterix_clock */
+        "%s" /* cpu_clock */
+        "%s" /* cpu_overclock */
+        "%s" /* zorro3_write */
         "%smac = %s\n"
         "%shdf = %s\n",
         video_config,
@@ -1188,6 +1226,7 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         hdmi_audio_config,
         rasterix_config,
         cpu_clock_config,
+        cpu_overclock_config,
         z3_write_config,
         v->mac[0] ? "" : "#", v->mac[0] ? v->mac : "68:82:F2:00:00:01",
         v->hdf[0] ? "" : "#", v->hdf[0] ? v->hdf : ZZCFG_HDF_DEFAULT);

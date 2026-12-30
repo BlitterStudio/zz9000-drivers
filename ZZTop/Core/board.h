@@ -33,6 +33,9 @@ struct board {
 	/* The card has the Zorro III bus level setting (config key 50
 	 * present); fixed per boot and read once at startup. */
 	BOOL has_z3_write;
+	/* The firmware reads the cpu_overclock key (config key 52 present);
+	 * fixed per boot and read once at startup. */
+	BOOL has_cpu_overclock;
 	/* Build id text from zzcfg_build_id_text, read once at startup; empty
 	 * when the firmware reports none. */
 	char fw_build[ZZ_CFG_BUILD_ID_TEXT_SIZE];
@@ -123,6 +126,11 @@ void board_set_rasterix_clock(BOOL always_on);
  * readback, not the instantaneous frequency. */
 UWORD board_cpu_clock(void);
 BOOL board_set_cpu_clock(UWORD policy);
+
+/* ARM CPU overclock. The working clock in MHz while the card runs the
+ * cpu_overclock plan, 0 while it works at 667 MHz and without
+ * board.has_cpu_overclock. Only ZZ9000.CFG changes it, at a cold boot. */
+UWORD board_cpu_overclock(void);
 
 /* Zorro III bus level. board_z3_write returns the level in use, a
  * ZZ_Z3_WRITE_* value, and 0 without board.has_z3_write. The setter

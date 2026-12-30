@@ -31,11 +31,12 @@ Start `ZZTop` from Workbench. It has no command-line options or Workbench
 ToolTypes.
 
 Choose a page from the list at the left. The normal list contains Status,
-Display, Audio, System, Firmware, and its indented Modules child page. Firmware
-without module-status support disables its Modules page. Enable **Settings >
-Advanced controls** to add Capture and Scenes as indented child pages, and
-Diagnostics as an additional page. This choice is kept in `ENV:ZZTopAdvanced`;
-it is a program setting, not a ToolType.
+Display, Audio, System, [Clocks](#clocks), Firmware, and Modules. Clocks sits
+under System and Modules under Firmware. Firmware without module-status
+support disables its Modules page. **Settings > Advanced controls** adds
+Capture, Scenes and Diagnostics and unlocks the CPU overclock slider on
+cards that support it. This choice is kept in
+`ENV:ZZTopAdvanced`; it is a program setting, not a ToolType.
 
 On small screens the page title moves into the window title. The footer
 shows the last result or error beside **Revert** and **Save**. The menus
@@ -52,7 +53,7 @@ Changes have one of three effects.
 |---|---|
 | Live | Scanlines, output gamma, the CPU and RasterIX clocks and Zorro III writes where supported, live picture alignment and sampling, capture geometry where supported, and mixer controls |
 | After a reboot | Fast RAM |
-| After a power cycle | HDMI audio, native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, and RTG options |
+| After a power cycle | HDMI audio, native-output profile, capture adjustments that cannot apply live, interrupt, MAC address, SD-card boot image, RTG options, and the CPU overclock |
 
 The title counts unsaved card settings and flags unsaved audio separately.
 It shows `reboot` for Fast RAM or `power off/on` if the card must restart.
@@ -104,10 +105,10 @@ without work to reach 400 MHz. It shows:
   `VCCAUX`;
 - ZZ9000AX/audio availability and native-video signal information;
 - SD-card boot state and `ZZ9000.CFG` read status and size;
-- under **Clocks**, where supported, the ARM CPU frequency (400, 500, or
-  667 MHz) and whether the RasterIX clock is awake or asleep. The values are
-  read just before an update, so in **Auto** the first reading after you open
-  the page is usually 667 MHz and later ones show the idle frequency. **CPU
+- in the **Clocks** row, where supported, the ARM CPU frequency and whether
+  the RasterIX clock is awake or asleep. In **Auto** the first reading after
+  you open the page usually shows the [working clock](#clocks) and later
+  ones show the idle frequency. **CPU
   control lost** means the firmware can no longer change or report the CPU
   clock until the card restarts; and
 - a notice for pending changes.
@@ -235,9 +236,10 @@ calibration.
 
 ## System
 
-The CPU clock, RasterIX clock, and Zorro III writes choices apply at once. Fast
-RAM applies after a reboot, and the other System settings apply after a power
-cycle. The page is disabled when firmware configuration support is unavailable.
+Zorro III writes apply at once. Fast RAM applies after a reboot, and the other
+System settings apply after a power cycle. The page is disabled when firmware
+configuration support is unavailable. For CPU and RasterIX settings, select
+[Clocks](#clocks) below System.
 
 | Group | Controls and settings |
 |---|---|
@@ -247,8 +249,6 @@ cycle. The page is disabled when firmware configuration support is unavailable.
 | SD card boot | **Boot from an SD card image** and an image filename in the microSD root. An empty setting leaves the firmware default, `zz9000.hdf`; disabled boot writes `hdf = off`. |
 | Graphics | **Off-screen bitmaps in card memory (for incompatible software)** and **Video overlay window (needed by in-window ZZPlay)**. Both default to on. |
 | Memory | **Zorro III Fast RAM**, with a status that shows On, Off, a pending reboot, or a fail-closed boot result. |
-| CPU clock | **Auto** (the default) runs the card's ARM CPU at 667 MHz while busy, at 500 MHz after 500 ms without work, and at 400 MHz after 5 seconds without work. Drawing on the card's screen, SDK requests, bursts of network traffic and audio in use count as work. On cards whose clock setup cannot provide 400 MHz, Auto stops at 500 MHz. If the PLL fails to lock, the CPU stays at 500 MHz and clock control is unavailable until the card restarts. **Performance** keeps it at 667 MHz. **Power saving** keeps it at 500 MHz. Choose a policy and click **Save** to keep it across cold boots. Without a `cpu_clock` line, the firmware uses Auto. On cards without clock control, ZZTop hides the choice and preserves any existing line. |
-| RasterIX clock | **Auto** (the default) stops the 3D renderer's clock while it is idle; **Always on** keeps it running. The control appears only on a Zorro III card whose firmware and bitstream support clock gating, and is labelled **RasterIX** when it shares a row with **CPU clock**. Save writes `rasterix_clock = auto` or `on`; on other cards ZZTop keeps an existing line unchanged. |
 
 `ENV:ZZ9K_INT2` and a valid `ENV:ZZ9K_MAC` override their card-file values.
 Only active overrides have buttons. **Copy value** copies the override into
@@ -292,6 +292,42 @@ leaves the file as it is.
 Fast RAM is fail-closed. The firmware leaves it disabled after a malformed,
 truncated, missing, unreadable, slow, or failed configuration read. A saved
 Fast RAM change takes effect at the next reboot.
+
+## Clocks
+
+Select **Clocks** under **System**. The CPU and RasterIX policies apply
+immediately. Click **Save** to keep them across cold boots. If a control
+says **Unavailable**, ZZTop preserves its setting in `ZZ9000.CFG`.
+
+**CPU clock** sets the ARM CPU policy:
+
+- **Auto** (the default) uses the working clock, normally 667 MHz, while
+  busy. It drops to 500 MHz after 500 ms without work and to 400 MHz after
+  5 seconds if the card supports that speed. Drawing, SDK requests, bursts
+  of network traffic and audio in use count as work.
+- **Performance** keeps the CPU at the working clock.
+- **Power saving** keeps it at 500 MHz even under load.
+
+**RasterIX clock** controls the 3D renderer on Zorro III cards with clock
+gating. **Auto** stops the clock when idle. **Always on** keeps it running.
+
+**Running at** shows the CPU speed alongside a temperature readout.
+In Auto, the display updates every 6 seconds so the redraws allow deep idle.
+If the PLL fails to lock, the CPU stays at 500 MHz and clock control is
+unavailable until the card restarts.
+
+### CPU overclock
+
+Enable **Settings > Advanced controls** to change the working clock.
+The **Overclock** slider runs from 667 to 1100 MHz in steps of 16.67 MHz.
+Click **Save**, then power-cycle the Amiga. Returning the slider to 667 MHz
+removes `cpu_overclock` from `ZZ9000.CFG`. On older firmware the slider
+stays disabled and **Save** keeps any existing line.
+
+The Zynq-7020 is rated for 667 MHz (speed grade -1) or 766 MHz (-2).
+Higher clocks exceed the chip's rating. After a watchdog reset the firmware
+skips the overclock for one boot. A saved report lists the working clock
+when the card has an overclock plan.
 
 ## Firmware
 
@@ -475,7 +511,8 @@ Dynamic register and temperature values refresh twice per second.
 
 **Project > Save report...** works with or without Advanced controls.
 Choose a file for a plain-text copy of the ZZTop version, running firmware
-and build, bus, Advanced controls setting, card features and module states.
+and build, a CPU overclock in use, bus, Advanced controls setting, card
+features and module states.
 The report leaves out the MAC address and local paths. ZZTop does not send
 it anywhere. Copy the file to disk before rebooting if you save it in `RAM:`.
 If you replace a file, ZZTop writes the new report in the same drawer
@@ -503,6 +540,7 @@ Automatic are omitted or commented out when saved.
 | `hdmi_audio` | `on` or `off` (default). ZZTop also reads `1` and `0`. |
 | `rasterix_clock` | `auto` (default) or `on` (always on) |
 | `cpu_clock` | `auto` (default), `performance` or `powersave` |
+| `cpu_overclock` | `667..1100` MHz in steps of 16.67 MHz; `667` or no line is the default clock |
 | `zorro3_write` | `fast` (default), `safe` or `fastest` |
 | `mac` | Six hexadecimal octets separated by `:` or `-` |
 | `hdf` | Image filename in the microSD root, or `off` |

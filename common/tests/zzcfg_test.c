@@ -122,7 +122,7 @@ static const char *firmware_keys[] = {
     "videocap_width", "videocap_height",
     "scanline_mode", "scanline_parity", "gamma", "int2", "mac",
     "offscreen_bitmaps", "video_overlay", "hdmi_audio", "rasterix_clock",
-    "cpu_clock", "zorro3_write", "hdf", NULL
+    "cpu_clock", "cpu_overclock", "zorro3_write", "hdf", NULL
 };
 
 static void test_capture_phase_preservation(void)
@@ -211,6 +211,8 @@ static void defaults(struct zzcfg_values *v)
     v->rasterix_clock_present = 1;
     v->cpu_clock = ZZ_CPU_CLOCK_PERFORMANCE;
     v->cpu_clock_present = 1;
+    v->cpu_overclock = 767;
+    v->cpu_overclock_present = 1;
     v->zorro3_write_present = 1;
 }
 
@@ -592,6 +594,83 @@ static void test_cpu_clock(void)
           "a later bad cpu_clock line does not undo a valid one");
 }
 
+/* cpu_overclock: a clock in MHz, kept as written; the firmware rounds it
+ * to its PLL steps, and the step helpers here use the same rounding. */
+static void test_cpu_overclock(void)
+{
+    static const struct {
+        const char *input;
+        UWORD mhz;
+        const char *line;
+    } good[] = {
+        { "cpu_overclock = 667\n", 667, "cpu_overclock = 667" },
+        { "CPU_Overclock = 767\n", 767, "cpu_overclock = 767" },
+        { "cpu_overclock = 790\n", 790, "cpu_overclock = 790" },
+        { "cpu_overclock = 1100\n", 1100, "cpu_overclock = 1100" }
+    };
+    static const char *bad[] = { "666", "1101", "fast", "-800", "800MHz", "70000" };
+    static const struct { UWORD mhz, step; } steps[] = {
+        { 0, 0 }, { 667, 0 }, { 674, 0 }, { 675, 1 }, { 683, 1 }, { 691, 1 }, { 692, 2 },
+        { 700, 2 }, { 767, 6 }, { 790, 7 }, { 800, 8 }, { 1000, 20 },
+        { 1100, 26 }, { 1108, 26 }, { 2000, 26 }, { 65535, 26 }
+    };
+    const char *later_bad = "cpu_overclock = 900\ncpu_overclock = 5000\n";
+    struct zzcfg_values staged, reloaded;
+    char text[ZZCFG_MAX_SIZE], input[64];
+    UWORD len;
+    unsigned i;
+
+    for (i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        zzcfg_parse_text(good[i].input, (UWORD)strlen(good[i].input), &staged);
+        check(staged.cpu_overclock_present &&
+              staged.cpu_overclock == good[i].mhz,
+              "cpu_overclock is read");
+        len = zzcfg_generate(&staged, text, sizeof(text));
+        check(len > 0 && has_exact_line(text, good[i].line),
+              "cpu_overclock is written in canonical form");
+        memset(&reloaded, 0, sizeof(reloaded));
+        zzcfg_parse_text(text, len, &reloaded);
+        check(reloaded.cpu_overclock_present &&
+              reloaded.cpu_overclock == good[i].mhz,
+              "cpu_overclock survives a round trip");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    len = zzcfg_generate(&staged, text, sizeof(text));
+    check(len > 0 && strstr(text, "cpu_overclock") == NULL,
+          "an absent cpu_overclock stays absent");
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&staged, 0, sizeof(staged));
+        snprintf(input, sizeof(input), "cpu_overclock = %s\n", bad[i]);
+        zzcfg_parse_text(input, (UWORD)strlen(input), &staged);
+        check(!staged.cpu_overclock_present,
+              "a cpu_overclock value out of range leaves the key absent");
+    }
+
+    memset(&staged, 0, sizeof(staged));
+    zzcfg_parse_text(later_bad, (UWORD)strlen(later_bad), &staged);
+    check(staged.cpu_overclock_present && staged.cpu_overclock == 900,
+          "a later bad cpu_overclock line does not undo a valid one");
+
+    /* 27 steps of 50/3 MHz from 667 to 1100. */
+    check(zzcfg_cpu_overclock_mhz(0) == 667 &&
+          zzcfg_cpu_overclock_mhz(1) == 683 &&
+          zzcfg_cpu_overclock_mhz(6) == 767 &&
+          zzcfg_cpu_overclock_mhz(8) == 800 &&
+          zzcfg_cpu_overclock_mhz(20) == 1000 &&
+          zzcfg_cpu_overclock_mhz(26) == 1100 &&
+          zzcfg_cpu_overclock_mhz(200) == 1100,
+          "cpu_overclock steps are the firmware's PLL clocks");
+    for (i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
+        check(zzcfg_cpu_overclock_step(steps[i].mhz) == steps[i].step,
+              "a clock maps to the step the firmware rounds it to");
+    for (i = 0; i <= ZZCFG_CPU_OVERCLOCK_STEPS; i++)
+        check(zzcfg_cpu_overclock_step(zzcfg_cpu_overclock_mhz((UWORD)i)) == i,
+              "every step maps back to itself");
+}
+
 static void test_zorro3_write(void)
 {
     static const struct {
@@ -957,6 +1036,7 @@ int main(void)
     test_hdmi_audio();
     test_rasterix_clock();
     test_cpu_clock();
+    test_cpu_overclock();
     test_zorro3_write();
     test_fast_ram_status();
     test_hdf_gadget_off();
