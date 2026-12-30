@@ -88,6 +88,15 @@ struct IOSana2Req
 #define S2_CopyToBuff   (S2_Dummy + 1)
 #define S2_CopyFromBuff (S2_Dummy + 2)
 #define S2_PacketFilter (S2_Dummy + 3)
+/* SANA-II R3 direct buffer: void *func(a0 = ios2_Data) returns the longword
+ * aligned buffer the packet of this read goes into, or NULL for none. */
+#define S2_DMACopyToBuff32 (S2_Dummy + 8)
+/* Receive sum, an extension PrismNet defines (not part of SANA-II; a stack
+ * that does not pass the tag gets nothing new):
+ * void func(a0 = ios2_Data, d0 = sum, d1 = length), called after a direct
+ * buffer was filled and before the request is replied. `sum` is the 16-bit
+ * one's complement sum, not inverted, of the `length` bytes stored. */
+#define S2_PN_RxSum     (TAG_USER + 0x504E0001)
 
 struct Sana2DeviceQuery
 {

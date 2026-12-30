@@ -41,4 +41,13 @@ static inline int zznet_reader_direct(int zorro2, unsigned readers, int raw)
 	return zorro2 && readers == 1 && !raw;
 }
 
+/* One cooked reader may get the packet read straight into a buffer of its
+ * own (S2_DMACopyToBuff32), on either bus: the window is then read once,
+ * in aligned longwords, by the driver. A RAW reader wants the Ethernet
+ * header in front, and several readers share the staged copy. */
+static inline int zznet_reader_own_buffer(unsigned readers, int raw)
+{
+	return readers == 1 && !raw;
+}
+
 #endif /* ZZNET_READERS_H */

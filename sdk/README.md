@@ -43,6 +43,17 @@ if the DataType supplies RGB pixels and the Picasso96 screen matches the
 card's framebuffer. Masked and transparent pictures stay in software.
 The viewer also keeps the software bitmap in case a card draw fails.
 
+## Scrolling pictures in MultiView
+
+You can keep AmigaOS `picture.datatype` 47.19. With `zz9k-picture.datatype`
+42.154, MultiView can scroll RGBA PNGs quickly when every pixel is opaque.
+On a 32-bit Workbench screen, the DataType keeps alpha blending enabled
+if even one pixel uses transparency.
+
+Opening a picture larger than the window can take longer. When Picasso96
+puts the bitmap in graphics memory, the card can copy the visible area
+as you scroll.
+
 ## Build and package
 
 `sdk/build.sh` reads `SDK_REF` and uses `ZZ9000_SDK`, a sibling `zz9000-firmware/sdk` checkout, or a clone in `sdk/work/zz9000-firmware`. Unless `SDK_SKIP_BUILD=1`, it runs the SDK's `scripts/build-m68k-amigaos.sh` and `scripts/package-m68k-amigaos.sh --skip-build`, then copies the selected payloads to `sdk/out/` in installer layout. `SDK_REF` holds the pinned firmware commit.

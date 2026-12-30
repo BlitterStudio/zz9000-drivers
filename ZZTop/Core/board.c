@@ -72,6 +72,7 @@ BOOL board_find(void)
 	struct Library *ExpansionBase;
 	struct ConfigDev *cd;
 	UWORD rasterix_present = 0, cpu_clock_present = 0, z3_present = 0;
+	UWORD overclock_present = 0;
 
 	ExpansionBase = OpenLibrary((CONST_STRPTR)"expansion.library", 0);
 	if (!ExpansionBase) return FALSE;
@@ -98,11 +99,14 @@ BOOL board_find(void)
 			&cpu_clock_present);
 		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_Z3_WRITE,
 			&z3_present);
+		(void)zzcfg_query((ULONG)board.regs, ZZ_CFG_KEY_CPU_OVERCLOCK,
+			&overclock_present);
 	}
 	Permit();
 	board.has_rasterix_clock = rasterix_present == 1;
 	board.has_cpu_clock = cpu_clock_present == 1;
 	board.has_z3_write = z3_present == 1;
+	board.has_cpu_overclock = overclock_present == 1;
 	board.fw_rc = running_candidate();
 	return TRUE;
 }
@@ -271,6 +275,16 @@ UWORD board_cpu_clock(void)
 		return (UWORD)(BOARD_CPU_CLOCK_LOST | last_policy);
 	last_policy = value & ZZ_CFG_CPU_CLOCK_POLICY_MASK;
 	return value;
+}
+
+UWORD board_cpu_overclock(void)
+{
+	UWORD value, present = 0;
+
+	if (!board.has_cpu_overclock)
+		return 0;
+	value = query_live(ZZ_CFG_KEY_CPU_OVERCLOCK, &present);
+	return present == 1 ? value : 0;
 }
 
 BOOL board_set_cpu_clock(UWORD policy)
