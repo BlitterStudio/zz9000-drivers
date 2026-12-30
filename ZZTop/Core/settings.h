@@ -43,6 +43,7 @@ enum cfg_field {
 	CFG_CPU_CLOCK,      /* cpu_clock, ZZ_CPU_CLOCK_*; live */
 	CFG_Z3_WRITE,       /* zorro3_write, ZZ_Z3_WRITE_*; live */
 	CFG_HDMI_AUDIO,     /* hdmi_audio, absent = off; cold boot */
+	CFG_CPU_OVERCLOCK,  /* cpu_overclock, MHz; absent = 667 MHz */
 	CFG_FIELD_COUNT
 };
 
@@ -59,7 +60,7 @@ void settings_z3_write_follow_live(void);
  * CPU overclock is read when the card itself starts. */
 #define CFG_POWER_CYCLE_FIELDS (CFG_BIT(CFG_PROFILE) | CFG_BIT(CFG_INT2) | \
 	CFG_BIT(CFG_MAC) | CFG_BIT(CFG_HDF) | CFG_BIT(CFG_OFFSCREEN) | \
-	CFG_BIT(CFG_OVERLAY) | CFG_BIT(CFG_HDMI_AUDIO))
+	CFG_BIT(CFG_OVERLAY) | CFG_BIT(CFG_HDMI_AUDIO) | CFG_BIT(CFG_CPU_OVERCLOCK))
 
 /* ENV: variables the drivers apply over the card file. */
 #define CFG_ENV_INT2   0x0001   /* ENV:ZZ9K_INT2 */

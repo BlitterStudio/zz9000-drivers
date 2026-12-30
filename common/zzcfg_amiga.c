@@ -1193,10 +1193,11 @@ UWORD zzcfg_generate(const struct zzcfg_values *v, char *out, UWORD outsz)
         "%s"
         "offscreen_bitmaps = %s\n"
         "video_overlay = %s\n"
-        "%s"
-        "%s"
-        "%s"
-        "%s"
+        "%s" /* hdmi_audio */
+        "%s" /* rasterix_clock */
+        "%s" /* cpu_clock */
+        "%s" /* cpu_overclock */
+        "%s" /* zorro3_write */
         "%smac = %s\n"
         "%shdf = %s\n",
         video_config,

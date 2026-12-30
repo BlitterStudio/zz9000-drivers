@@ -33,7 +33,7 @@ struct board {
 	/* The card has the Zorro III bus level setting (config key 50
 	 * present); fixed per boot and read once at startup. */
 	BOOL has_z3_write;
-	/* The firmware reads the cpu_overclock key (config key 51 present);
+	/* The firmware reads the cpu_overclock key (config key 52 present);
 	 * fixed per boot and read once at startup. */
 	BOOL has_cpu_overclock;
 	/* Build id text from zzcfg_build_id_text, read once at startup; empty

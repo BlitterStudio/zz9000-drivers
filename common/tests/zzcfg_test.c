@@ -122,7 +122,7 @@ static const char *firmware_keys[] = {
     "videocap_width", "videocap_height",
     "scanline_mode", "scanline_parity", "gamma", "int2", "mac",
     "offscreen_bitmaps", "video_overlay", "hdmi_audio", "rasterix_clock",
-    "cpu_clock", "zorro3_write", "hdf", NULL
+    "cpu_clock", "cpu_overclock", "zorro3_write", "hdf", NULL
 };
 
 static void test_capture_phase_preservation(void)

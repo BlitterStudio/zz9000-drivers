@@ -36,28 +36,12 @@ enum {
 	G_FAST_RAM,
 	G_FAST_RAM_STATUS,
 	G_FAST_RAM_NOTE,
-	G_RASTERIX,
-	G_CPU_CLOCK,
 	G_Z3_WRITE
 };
 
 static const char *const int_labels[] = {
 	"INT6 (default)",
 	"INT2",
-	NULL
-};
-
-/* Indexed by ZZ_CPU_CLOCK_*. */
-static const char *const cpu_clock_labels[] = {
-	"Auto",
-	"Performance",
-	"Power saving",
-	NULL
-};
-
-static const char *const rasterix_labels[] = {
-	"Auto",
-	"Always on",
 	NULL
 };
 
@@ -92,8 +76,6 @@ static struct Gadget *g_overlay;
 static struct Gadget *g_fast_ram;
 static struct Gadget *g_fast_ram_status;
 static struct Gadget *g_fast_ram_note;
-static struct Gadget *g_rasterix;   /* NULL without clock gating */
-static struct Gadget *g_cpu_clock;  /* NULL without clock scaling */
 static struct Gadget *g_z3_write;   /* NULL without the bus level setting */
 
 static char mac_text[ZZCFG_MAC_CHARS + 3];
@@ -190,12 +172,6 @@ static void sync_controls(void)
 		GTCB_Checked, cfg.edit.video_overlay, TAG_END);
 	GT_SetGadgetAttrs(g_fast_ram, gt_render_window(g_fast_ram), NULL,
 		GTCB_Checked, cfg.edit.fast_ram, TAG_END);
-	if (g_rasterix)
-		GT_SetGadgetAttrs(g_rasterix, gt_render_window(g_rasterix), NULL,
-			GTCY_Active, cfg.edit.rasterix_clock ? 1 : 0, TAG_END);
-	if (g_cpu_clock)
-		GT_SetGadgetAttrs(g_cpu_clock, gt_render_window(g_cpu_clock), NULL,
-			GTCY_Active, cfg.edit.cpu_clock, TAG_END);
 	if (g_z3_write)
 		GT_SetGadgetAttrs(g_z3_write, gt_render_window(g_z3_write), NULL,
 			GTCY_Active, z3_write_index(cfg.edit.zorro3_write), TAG_END);
@@ -253,12 +229,6 @@ static BOOL create(struct gt_page *page)
 {
 	struct gt_form f;
 	static const char *const sys_labels[] = { "Interrupt", NULL };
-	static const char *const cpu_labels[] = {
-		"Interrupt", "CPU clock", NULL
-	};
-	static const char *const raster_labels[] = {
-		"Interrupt", "RasterIX clock", NULL
-	};
 	WORD left, width, half;
 	WORD use_w, rem_w, env_note_w;
 	WORD mac_chk_w, hdf_chk_w, fast_chk_w;
@@ -284,8 +254,7 @@ static BOOL create(struct gt_page *page)
 	struct NewGadget ng;
 
 	gt_page_begin(page);
-	gt_form_init(&f, page, board.has_cpu_clock ? cpu_labels :
-		board.has_rasterix_clock ? raster_labels : sys_labels);
+	gt_form_init(&f, page, sys_labels);
 	left = f.left;
 	width = f.width;
 	half = (WORD)((width - 8) / 2);
@@ -294,17 +263,13 @@ static BOOL create(struct gt_page *page)
 	supported_text[0] = '\0';
 	g_supported = gt_add_note(page, G_SUPPORTED, left, 0, width, supported_text);
 
-	/* Row 1: Interrupt, which shares it with the Zorro III bus level
-	 * where the card has the setting: there is no free row for it. */
+	/* Row 1: Interrupt and the optional Zorro III bus level. */
 	if (board.has_z3_write) {
-		struct gt_form cell;
+		struct gt_form cell = f;
 		/* The longest choice plus the cycle glyph. */
 		WORD z3_w = (WORD)(gt_max_text_width(z3_write_labels) + 36);
 		WORD z3_left = (WORD)(left + width - z3_w);
 
-		/* Its own label column: the page's is as wide as the clock
-		 * labels of row 10 and would leave Interrupt too little. */
-		gt_form_init(&cell, page, sys_labels);
 		/* The Interrupt cycle ends before the other label. */
 		cell.ctrl_width = (WORD)(z3_left -
 			gt_text_width("Zorro III writes") - 16 - cell.ctrl_left);
@@ -379,39 +344,11 @@ static BOOL create(struct gt_page *page)
 	fast_ram_note_text[0] = '\0';
 	g_fast_ram_note = gt_add_note(page, G_FAST_RAM_NOTE, left, 9, width, fast_ram_note_text);
 
-	/* Row 10: clock policies, only where the card supports them. The
-	 * window already has this row for the Scenes page, but small screens
-	 * have no room for another, so two controls share it. */
-	if (board.has_cpu_clock && board.has_rasterix_clock) {
-		struct gt_form cell = f;
-		/* The longest choice plus the cycle glyph. */
-		WORD ras_w = (WORD)(gt_text_width("Always on") + 36);
-
-		cell.ctrl_left = (WORD)(left + width - ras_w);
-		cell.ctrl_width = ras_w;
-		g_rasterix = gt_form_cycle(&cell, G_RASTERIX, 10, "RasterIX",
-			rasterix_labels);
-		/* The CPU cycle ends before the RasterIX label. */
-		cell.ctrl_width = (WORD)(cell.ctrl_left -
-			gt_text_width("RasterIX") - 16 - f.ctrl_left);
-		cell.ctrl_left = f.ctrl_left;
-		g_cpu_clock = gt_form_cycle(&cell, G_CPU_CLOCK, 10, "CPU clock",
-			cpu_clock_labels);
-	} else if (board.has_cpu_clock) {
-		g_cpu_clock = gt_form_cycle(&f, G_CPU_CLOCK, 10, "CPU clock",
-			cpu_clock_labels);
-	} else if (board.has_rasterix_clock) {
-		g_rasterix = gt_form_cycle(&f, G_RASTERIX, 10, "RasterIX clock",
-			rasterix_labels);
-	}
-
-	page->rows = 11;
+	page->rows = 10;
 	return g_supported && g_int && g_int_help && g_int_env && g_int_use &&
 		g_int_remove && g_mac_builtin && g_mac && g_mac_env && g_mac_use &&
 		g_mac_remove && g_hdf_enable && g_hdf && g_offscreen && g_overlay &&
 		g_fast_ram && g_fast_ram_status && g_fast_ram_note &&
-		(!board.has_rasterix_clock || g_rasterix) &&
-		(!board.has_cpu_clock || g_cpu_clock) &&
 		(!board.has_z3_write || g_z3_write);
 }
 
@@ -497,20 +434,6 @@ static void gadget(UWORD id, UWORD code)
 	case G_FAST_RAM:
 		settings_set(CFG_FAST_RAM, code ? 1 : 0);
 		break;
-	case G_RASTERIX:
-		if (code < 2) {
-			board_set_rasterix_clock(code == 1);
-			settings_set(CFG_RASTERIX_CLOCK, code);
-		}
-		break;
-	case G_CPU_CLOCK:
-		if (code <= ZZ_CPU_CLOCK_POWERSAVE) {
-			if (board_set_cpu_clock(code))
-				settings_set(CFG_CPU_CLOCK, code);
-			else
-				gt_status("Could not change the CPU clock policy.");
-		}
-		break;
 	case G_Z3_WRITE:
 		/* The register applies the choice without writing card memory,
 		 * so Safe takes effect before Save sends the file. */
@@ -546,7 +469,7 @@ struct gt_page gt_page_system = {
 	0,
 	NULL,
 	NULL,
-	11,
+	10,
 	create,
 	show,
 	NULL,

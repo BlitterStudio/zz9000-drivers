@@ -123,15 +123,15 @@
 #define ZZ_CFG_CPU_CLOCK_DEEP           0x0008U
 /* CPU clock policies, as reported above and written to
  * ZZ_REG_CPU_CLOCK. */
-#define ZZ_CPU_CLOCK_AUTO          0   /* default: 667 MHz busy, 500 or 400 MHz idle */
-#define ZZ_CPU_CLOCK_PERFORMANCE   1   /* 667 MHz */
+#define ZZ_CPU_CLOCK_AUTO          0   /* default: working clock busy, 500 or 400 MHz idle */
+#define ZZ_CPU_CLOCK_PERFORMANCE   1   /* working clock */
 #define ZZ_CPU_CLOCK_POWERSAVE     2   /* 500 MHz */
 /* ARM CPU overclock, runtime only. Present on firmware that reads the
  * cpu_overclock key of ZZ9000.CFG. The value is the working clock in MHz
  * while the card runs that plan (683..1100), and 0 while it works at
  * 667 MHz. With a value, a clear ZZ_CFG_CPU_CLOCK_LOW bit in key 48 means
  * this clock. Only the file changes it, at the next cold boot. */
-#define ZZ_CFG_KEY_CPU_OVERCLOCK   51
+#define ZZ_CFG_KEY_CPU_OVERCLOCK   52
 /* Live Zorro III bus level, runtime only. Present on a Zorro III bitstream
  * that carries more than the safe write path. The value is one of the levels
  * below. */

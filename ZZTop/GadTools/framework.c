@@ -891,15 +891,10 @@ void gt_set_advanced(BOOL on)
 	advanced_mode = on;
 	SetVar((STRPTR)advanced_env, on ? (STRPTR)advanced_yes : (STRPTR)advanced_no,
 		1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
-	if (!advanced_mode && (gt_pages[current_page]->flags & GT_PAGE_ADVANCED)) {
-		/* The nearest page before it that stays in the list: showing
-		 * an advanced one would switch the setting back on. */
-		UWORD page = current_page;
-
-		while (page && (gt_pages[page]->flags & GT_PAGE_ADVANCED))
-			page--;
-		gt_show_page(page);
-	}
+	if (!advanced_mode && (gt_pages[current_page]->flags & GT_PAGE_ADVANCED))
+		gt_show_page(current_page ? (UWORD)(current_page - 1) : 0);
+	else if (current_page == GT_PAGE_CLOCKS)
+		gt_pages[current_page]->sync();
 	item = ItemAddress(menu_strip, FULLMENUNUM(2, 0, NOSUB));
 	if (item) {
 		if (window)

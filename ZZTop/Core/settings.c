@@ -240,6 +240,10 @@ static void field_copy(struct zzcfg_values *dst,
 		dst->zorro3_write = src->zorro3_write;
 		dst->zorro3_write_present = src->zorro3_write_present;
 		break;
+	case CFG_CPU_OVERCLOCK:
+		dst->cpu_overclock = src->cpu_overclock;
+		dst->cpu_overclock_present = src->cpu_overclock_present;
+		break;
 	case CFG_HDMI_AUDIO:
 		dst->hdmi_audio = src->hdmi_audio;
 		dst->hdmi_audio_present = src->hdmi_audio_present;
@@ -349,6 +353,10 @@ void settings_set(enum cfg_field f, LONG value)
 		v->zorro3_write = (UWORD)value;
 		v->zorro3_write_present = 1;
 		break;
+	case CFG_CPU_OVERCLOCK:
+		v->cpu_overclock = (UWORD)value;
+		v->cpu_overclock_present = 1;
+		break;
 	case CFG_HDMI_AUDIO:
 		v->hdmi_audio = value ? 1 : 0;
 		v->hdmi_audio_present = 1;
@@ -425,6 +433,10 @@ void settings_clear(enum cfg_field f)
 	case CFG_RASTERIX_CLOCK: v->rasterix_clock_present = 0; break;
 	case CFG_CPU_CLOCK:   v->cpu_clock_present = 0; break;
 	case CFG_Z3_WRITE:    v->zorro3_write_present = 0; break;
+	case CFG_CPU_OVERCLOCK:
+		v->cpu_overclock = ZZCFG_CPU_OVERCLOCK_MIN;
+		v->cpu_overclock_present = 0;
+		break;
 	case CFG_HDMI_AUDIO:
 		v->hdmi_audio = 0;
 		v->hdmi_audio_present = 0;
@@ -504,9 +516,7 @@ const char *settings_system_note(void)
 	if (!cfg.supported)
 		return "These settings need firmware 2.3+.";
 	if (board.has_z3_write)
-		return "Z3/clocks: live. Fast RAM: reboot. Others: power-cycle.";
-	if (board.has_cpu_clock || board.has_rasterix_clock)
-		return "Clocks: live. Fast RAM: reboot. Others: power-cycle.";
+		return "Z3: live. Fast RAM: reboot. Others: power-cycle.";
 	return "Other settings: power-cycle. Fast RAM: reboot.";
 }
 

@@ -11,10 +11,10 @@ extern struct gt_page gt_page_capture;
 extern struct gt_page gt_page_audio;
 extern struct gt_page gt_page_tuning;
 extern struct gt_page gt_page_system;
+extern struct gt_page gt_page_clocks;
 extern struct gt_page gt_page_firmware;
 extern struct gt_page gt_page_modules;
 extern struct gt_page gt_page_diag;
-extern struct gt_page gt_page_overclock;
 
 struct gt_page *gt_pages[GT_PAGE_COUNT] = {
 	&gt_page_status,
@@ -23,8 +23,8 @@ struct gt_page *gt_pages[GT_PAGE_COUNT] = {
 	&gt_page_audio,
 	&gt_page_tuning,
 	&gt_page_system,
+	&gt_page_clocks,
 	&gt_page_firmware,
 	&gt_page_modules,
-	&gt_page_diag,
-	&gt_page_overclock
+	&gt_page_diag
 };
