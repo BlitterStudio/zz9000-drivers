@@ -35,6 +35,7 @@
 #include "compiler.h"
 #include "mcast.h"
 #include "tx.h"
+#include "txmap.h"
 #include <dos/dos.h>
 #include <exec/lists.h>
 #include <exec/libraries.h>
@@ -97,6 +98,7 @@ struct devbase {
 	 * owned by the firmware, so their slots must retire before reuse. */
 	struct zznet_tx_state db_Tx;
 	struct SignalSemaphore db_TxSem;
+	struct zznet_txmap db_TxMap;
 
 	struct DevUnit db_Units[MAX_UNITS]; /* unused in construct */
 };

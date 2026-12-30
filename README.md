@@ -171,6 +171,21 @@ open at once, for example a TCP/IP stack and ShapeShifter's network driver.
 Up to eight of them each get their own copy of a received frame of a type they
 read. `S2_READORPHAN` requests get the frames that no program reads.
 
+The [issue 348 test build](https://github.com/BlitterStudio/zz9000-drivers/issues/348)
+changes the write mode of the four transmit slots on Zorro II. It needs a
+68040 or 68060 with a working MMU and `mmu.library` V41 or newer already
+in memory. The slots stay cache inhibited. The CPU can start the next write
+sooner (nonserialized on a 68040, imprecise on a 68060). The driver skips
+the change if the MMU context is busy or the slots do not occupy complete,
+writable, cache-inhibited pages in the usual serialized or precise mode.
+It leaves pages with private MMU descriptors alone.
+
+The driver restores the mode when the last program closes it. If that fails,
+the driver stays resident and retries on the next open. It skips tuning for
+that session and retries at close if needed.
+Back up `Devs:Networks/ZZ9000Net.device` before testing. To roll back, put
+the original file back and reboot.
+
 A stack that passes SANA-II R3's `S2_DMACopyToBuff32` gets a received packet
 read from the card straight into its own buffer, when it is the only reader of
 that packet and the read is not `SANA2IOF_RAW`. Its `S2_CopyToBuff` function is

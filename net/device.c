@@ -107,6 +107,8 @@ static BOOL zznet_z2 = FALSE;
 static BOOL zznet_rx_split = FALSE;
 #define ZZ9K_RX 0x2000
 #define ZZ9K_TX 0x8000
+_Static_assert(ZZ9K_TX + ZZNET_TX_SLOTS * ZZNET_TX_SLOT_SIZE == ZZ_BUFFER_OFFSET,
+               "TX mapping must end at the shared buffer");
 #define ZZ9K_TX_STATUS 0x68
 /* ETH_RX_META: bit 13 = shifted TX slots (ETH_TX bit 14) understood. */
 #define ZZ9K_RX_META 0xA6
@@ -454,12 +456,8 @@ SAVEDS LONG DevOpen( ASMR(a1) struct IOSana2Req *ioreq           ASMREG(a1),
       ioreq->ios2_Req.io_Device = (struct Device *)db;
 
       if (!first_open) {
-        /* Secondary opener — hardware and worker process are already up.
-         * Defensive: explicitly verify first-open init actually completed
-         * (db_Proc and db_interrupt set) instead of trusting lib_OpenCnt
-         * as a proxy. Under AmigaOS Forbid()-serialized OpenDevice this
-         * race isn't reachable, but the explicit check is cheap and
-         * protects against a future caller that opens without Forbid(). */
+        /* First open and last close can sleep waiting for the worker.
+         * Accept another opener only while both resources are live. */
         if (db->db_Proc && db->db_interrupt) {
           ok  = 1;
           ret = 0;
@@ -628,9 +626,10 @@ SAVEDS BPTR DevClose(   ASMR(a1) struct IORequest *ioreq        ASMREG(a1),
 		}
 	}
 
-	db->db_Lib.lib_OpenCnt--;
-
-  if (db->db_Lib.lib_OpenCnt == 0) {
+  /* Keep the last reference until the worker has restored the TX mapping.
+   * Waiting for it can break Forbid: neither expunge nor a new first open
+   * may take over this device base in the meantime. */
+  if (db->db_Lib.lib_OpenCnt == 1) {
     /* Last opener gone — disable HW IRQ, tear down worker process.
      * Previously the IRQ was disabled on every close, which killed
      * Roadshow's RX if a diagnostic tool opened+closed the device. */
@@ -666,6 +665,7 @@ SAVEDS BPTR DevClose(   ASMR(a1) struct IORequest *ioreq        ASMREG(a1),
     }
   }
 
+	db->db_Lib.lib_OpenCnt--;
 	ioreq->io_Device = (0);
 	ioreq->io_Unit   = (struct Unit *)(-1);
 
@@ -685,7 +685,9 @@ SAVEDS BPTR DevExpunge( ASMR(a6) DEVBASEP                        ASMREG(a6) )
 {
 	BPTR seglist = db->db_SegList;
 
-	if( db->db_Lib.lib_OpenCnt )
+	/* Never wait for an MMU lock here. If restoring the mapping failed,
+	 * keep the owner resident for a retry on the next last close. */
+	if (db->db_Lib.lib_OpenCnt || db->db_TxMap.mmu)
 	{
 		db->db_Lib.lib_Flags |= LIBF_DELEXP;
 		return (0);
@@ -1103,8 +1105,7 @@ ULONG write_frame(DEVBASETYPE *db, struct IOSana2Req *req, UBYTE *frame, int slo
 		/* Build the 14-byte Ethernet header. Using memcpy (non-volatile
 		 * frame pointer) lets libc / the compiler emit move.l where the
 		 * alignment permits; forcing word stores here costs Zorro III
-		 * bandwidth versus the baseline. The reg write below is volatile
-		 * and serves as the commit barrier before we kick TX. */
+		 * bandwidth versus the baseline. */
 		*((USHORT*)(frame + 12)) = (USHORT)req->ios2_PacketType;
 		memcpy(frame,     req->ios2_DstAddr, HW_ADDRFIELDSIZE);
 		memcpy(frame + 6, HW_MAC,            HW_ADDRFIELDSIZE);
@@ -1135,6 +1136,10 @@ ULONG write_frame(DEVBASETYPE *db, struct IOSana2Req *req, UBYTE *frame, int slo
 				rxv_tx_seq_max = end;
 		}
 	}
+
+	/* Drain buffered writes before either ETH_TX kick, including when
+	 * another program already mapped the TX window imprecise. */
+	__asm volatile("nop" : : : "memory");
 
 	if (slot >= 0) {
 		/* Queued, not sent: the bus cycle returns at once and the slot
@@ -1245,6 +1250,7 @@ SAVEDS void frame_proc() {
   init->error = 0;
   db = init->db;
   ObtainSemaphore(&db->db_ProcExitSem);
+  zznet_txmap_open(&db->db_TxMap, zznet_z2, ZZ9K_REGS + ZZ9K_TX);
   ReplyMsg((struct Message*)init);
 
   wmask = SIGBREAKF_CTRL_F | SIGBREAKF_CTRL_C;
@@ -1449,6 +1455,7 @@ SAVEDS void frame_proc() {
   if (rx_offset2)
     *(volatile USHORT *)(ZZ9K_REGS + ZZNET_ETH_CONFIG) = ZZNET_ETH_CONFIG_RX_OFFSET2;
 
+  zznet_txmap_close(&db->db_TxMap, ZZ9K_REGS + ZZ9K_TX);
   Forbid();
   ReleaseSemaphore(&db->db_ProcExitSem);
 }
